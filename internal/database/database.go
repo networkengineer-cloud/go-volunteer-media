@@ -237,6 +237,7 @@ func RunMigrations(db *gorm.DB) error {
 		&models.ShiftSlot{},
 		&models.ShiftCoverageRequest{},
 		&models.PendingScheduleChange{},
+		&models.RateLimitCounter{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
