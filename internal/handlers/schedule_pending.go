@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -646,9 +647,8 @@ func ListMyPendingScheduleChanges(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -676,9 +676,8 @@ func CancelMyPendingScheduleChange(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -700,9 +699,8 @@ func ListMemberPendingScheduleChanges(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupIDParam) {
+
+		if !callerCan(c, db, authz.ManageSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
@@ -729,9 +727,8 @@ func CancelMemberPendingScheduleChange(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupIDParam) {
+
+		if !callerCan(c, db, authz.ManageSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
