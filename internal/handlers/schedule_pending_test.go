@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -51,8 +52,18 @@ func doPending(t *testing.T, r *gin.Engine, method, path, body string) *httptest
 	return w
 }
 
+// testToday is scheduleToday for a test database, which never sets
+// shelter_timezone, so the handlers use the default zone.
+func testToday() time.Time {
+	loc, err := shelterclock.ParseZone(shelterclock.DefaultZoneName())
+	if err != nil {
+		panic(err)
+	}
+	return shelterclock.Today(loc)
+}
+
 func dateOffset(days int) time.Time {
-	return scheduleToday().AddDate(0, 0, days)
+	return testToday().AddDate(0, 0, days)
 }
 
 func setupPendingTest(t *testing.T) (*gorm.DB, *models.User, *models.Group) {
@@ -77,7 +88,8 @@ func countPending(db *gorm.DB, userID, groupID uint) int64 {
 }
 
 func TestParseEffectiveDate(t *testing.T) {
-	today := scheduleToday()
+	db := SetupTestDB(t)
+	today := scheduleToday(db)
 	cases := []struct {
 		raw     string
 		future  bool
@@ -90,7 +102,7 @@ func TestParseEffectiveDate(t *testing.T) {
 		{"12/25/2026", false, true},
 	}
 	for _, tc := range cases {
-		_, future, err := parseEffectiveDate(tc.raw)
+		_, future, err := parseEffectiveDate(db, tc.raw)
 		if (err != nil) != tc.wantErr || future != tc.future {
 			t.Errorf("parseEffectiveDate(%q) = future %v, err %v; want future %v, err %v", tc.raw, future, err, tc.future, tc.wantErr)
 		}
@@ -134,7 +146,7 @@ func TestUpdateMySchedule_EffectiveDate(t *testing.T) {
 	})
 
 	t.Run("blank and today apply immediately", func(t *testing.T) {
-		for _, eff := range []string{"", scheduleToday().Format(scheduleDateLayout)} {
+		for _, eff := range []string{"", testToday().Format(scheduleDateLayout)} {
 			db, user, group := setupPendingTest(t)
 			r := pendingScheduleRouter(db, user.ID, false)
 			w := doPending(t, r, "PUT", fmt.Sprintf("/groups/%d/schedule/me", group.ID),
@@ -313,7 +325,7 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 		db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 9, Cadence: "weekly"})
 		tuesday, _ := time.Parse(scheduleDateLayout, nextWeekday(time.Tuesday))
 		orphan := createOpenCoverageRequest(t, db, group.ID, user.ID, 2, 9, tuesday)
-		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: scheduleToday(), CreatedByUserID: user.ID,
+		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: testToday(), CreatedByUserID: user.ID,
 			Added:   []models.PendingScheduleSlot{{DayOfWeek: 5, Hour: 10, Cadence: "weekly"}},
 			Removed: []models.PendingScheduleSlot{{DayOfWeek: 2, Hour: 9, Cadence: "weekly"}}})
 		future := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: dateOffset(30), CreatedByUserID: user.ID,
@@ -364,10 +376,10 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 			Added: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}}
 		db.Create(&bad)
 		// A later change for the same user must wait for the failed one.
-		laterSame := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: scheduleToday(), CreatedByUserID: user.ID,
+		laterSame := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: testToday(), CreatedByUserID: user.ID,
 			Removed: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}}
 		db.Create(&laterSame)
-		db.Create(&models.PendingScheduleChange{UserID: other.ID, GroupID: group.ID, EffectiveDate: scheduleToday(), CreatedByUserID: other.ID,
+		db.Create(&models.PendingScheduleChange{UserID: other.ID, GroupID: group.ID, EffectiveDate: testToday(), CreatedByUserID: other.ID,
 			Added: []models.PendingScheduleSlot{{DayOfWeek: 3, Hour: 9, Cadence: "weekly"}}})
 
 		if err := applyDueScheduleChanges(db, nil); err == nil {
@@ -383,7 +395,7 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 
 	t.Run("reading my schedule applies a due change", func(t *testing.T) {
 		db, user, group := setupPendingTest(t)
-		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: scheduleToday(), CreatedByUserID: user.ID,
+		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: testToday(), CreatedByUserID: user.ID,
 			Added: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}})
 		r := pendingScheduleRouter(db, user.ID, false)
 		w := doPending(t, r, "GET", fmt.Sprintf("/groups/%d/schedule/me", group.ID), "")
@@ -397,7 +409,7 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 
 	t.Run("the background sweep applies due changes", func(t *testing.T) {
 		db, user, group := setupPendingTest(t)
-		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: scheduleToday(), CreatedByUserID: user.ID,
+		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: testToday(), CreatedByUserID: user.ID,
 			Added: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}})
 		stop := StartPendingScheduleSweep(db, time.Hour)
 		deadline := time.Now().Add(5 * time.Second)
@@ -445,7 +457,7 @@ func TestPendingChange_OverviewAndCoverageUseScheduleForEachDate(t *testing.T) {
 	db, user, group := setupPendingTest(t)
 	db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 9, Cadence: "weekly"})
 	db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 5, Hour: 10, Cadence: "weekly"})
-	nextSunday := weekStartOf(scheduleToday()).AddDate(0, 0, 7)
+	nextSunday := weekStartOf(testToday()).AddDate(0, 0, 7)
 	db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: nextSunday.AddDate(0, 0, 3), CreatedByUserID: user.ID,
 		Added:   []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 9, Cadence: "weekly"}, {DayOfWeek: 4, Hour: 11, Cadence: "weekly"}},
 		Removed: []models.PendingScheduleSlot{{DayOfWeek: 2, Hour: 9, Cadence: "weekly"}, {DayOfWeek: 5, Hour: 10, Cadence: "weekly"}}})
@@ -646,7 +658,7 @@ func TestSave_AppliesDueChangeBeforeNewerSave(t *testing.T) {
 	db, user, group := setupPendingTest(t)
 	// A change due today that the sweep hasn't applied yet.
 	db.Create(&models.PendingScheduleChange{
-		UserID: user.ID, GroupID: group.ID, EffectiveDate: scheduleToday(), CreatedByUserID: user.ID,
+		UserID: user.ID, GroupID: group.ID, EffectiveDate: testToday(), CreatedByUserID: user.ID,
 		Added:   []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 9, Cadence: "weekly"}},
 		Removed: []models.PendingScheduleSlot{},
 	})
@@ -774,7 +786,7 @@ func TestImmediateSave_KeepsClaimOnSlotDroppedByPendingChange(t *testing.T) {
 func TestReads_SurviveAFailedDueChange(t *testing.T) {
 	db, user, group := setupPendingTest(t)
 	db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 9, Cadence: "weekly"})
-	db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: scheduleToday(), CreatedByUserID: user.ID,
+	db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: testToday(), CreatedByUserID: user.ID,
 		Added: []models.PendingScheduleSlot{{DayOfWeek: 4, Hour: 11, Cadence: "weekly"}}, Removed: []models.PendingScheduleSlot{}})
 	if err := db.Callback().Create().Before("gorm:create").Register("test:fail_shift_slots", func(tx *gorm.DB) {
 		if tx.Statement.Table == "shift_slots" {
@@ -798,22 +810,33 @@ func TestReads_SurviveAFailedDueChange(t *testing.T) {
 		t.Error("expected the failed change to stay pending")
 	}
 	// The read still shows the schedule in force today, unapplied change included.
-	if got := effectiveKeys(t, db, user.ID, group.ID, scheduleToday()); len(got) != 2 {
+	if got := effectiveKeys(t, db, user.ID, group.ID, testToday()); len(got) != 2 {
 		t.Errorf("expected Tue 9 and Thu 11 in force today, got %v", got)
 	}
 }
 
 func TestScheduleToday_UsesShelterTimeZone(t *testing.T) {
+	db := SetupTestDB(t)
 	for _, tz := range []string{"Pacific/Kiritimati", "Pacific/Pago_Pago"} { // UTC+14, UTC-11
-		t.Setenv("SHELTER_TIMEZONE", tz)
 		loc, err := time.LoadLocation(tz)
 		if err != nil {
 			t.Skipf("no tzdata for %s: %v", tz, err)
 		}
 		y, m, d := time.Now().In(loc).Date()
 		want := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-		if got := scheduleToday(); !got.Equal(want) {
-			t.Errorf("%s: scheduleToday() = %s, want %s", tz, got, want)
+
+		// With no setting, SHELTER_TIMEZONE is the fallback.
+		db.Where("key = ?", shelterclock.SettingKey).Delete(&models.SiteSetting{})
+		t.Setenv("SHELTER_TIMEZONE", tz)
+		if got := scheduleToday(db); !got.Equal(want) {
+			t.Errorf("%s via SHELTER_TIMEZONE: scheduleToday = %s, want %s", tz, got, want)
+		}
+
+		// The site setting wins over the env var.
+		t.Setenv("SHELTER_TIMEZONE", "UTC")
+		db.Create(&models.SiteSetting{Key: shelterclock.SettingKey, Value: tz})
+		if got := scheduleToday(db); !got.Equal(want) {
+			t.Errorf("%s via setting: scheduleToday = %s, want %s", tz, got, want)
 		}
 	}
 }

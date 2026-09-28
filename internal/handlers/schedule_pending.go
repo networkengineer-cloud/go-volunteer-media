@@ -15,6 +15,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -39,21 +40,21 @@ const maxEffectiveDateDays = 366
 
 var errFarEffectiveDate = fmt.Errorf("effective_date cannot be more than %d days ahead", maxEffectiveDateDays)
 
-// scheduleToday is today's date in the shelter's time zone (see
-// shelterLocation), stored as UTC midnight like every other schedule date.
+// scheduleToday is today's date in the shelter's time zone (the
+// shelter_timezone setting, see internal/shelterclock), stored as UTC
+// midnight like every other schedule date.
 // It decides whether a save applies now or is pending, and when a pending
 // change is applied. Using UTC here would turn an evening save "for
 // tomorrow" in the US into a save for today, and apply changes hours before
 // the shelter's day has ended.
-func scheduleToday() time.Time {
-	y, m, d := time.Now().In(shelterLocation()).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+func scheduleToday(db *gorm.DB) time.Time {
+	return shelterclock.Today(shelterclock.Location(db))
 }
 
 // parseEffectiveDate parses an optional YYYY-MM-DD effective date. Blank or
 // today means "apply now" (future=false). A past date is rejected.
-func parseEffectiveDate(raw string) (date time.Time, future bool, err error) {
-	today := scheduleToday()
+func parseEffectiveDate(db *gorm.DB, raw string) (date time.Time, future bool, err error) {
+	today := scheduleToday(db)
 	if raw == "" {
 		return today, false, nil
 	}
@@ -315,7 +316,7 @@ func applyPendingScheduleChange(db *gorm.DB, change models.PendingScheduleChange
 // its later changes are skipped so they can't be applied out of order.
 // Every failure is returned, joined.
 func applyDueScheduleChanges(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) error {
-	q := db.Where("effective_date <= ?", scheduleToday())
+	q := db.Where("effective_date <= ?", scheduleToday(db))
 	if scope != nil {
 		q = scope(q)
 	}
@@ -358,7 +359,7 @@ func writeScheduleForDate(c *gin.Context, db *gorm.DB, userID uint, groupIDParam
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
 		return
 	}
-	date := scheduleToday()
+	date := scheduleToday(db)
 	if raw := c.Query("date"); raw != "" {
 		parsed, err := time.Parse(scheduleDateLayout, raw)
 		if err != nil {
@@ -532,7 +533,7 @@ func saveScheduleRequest(c *gin.Context, db *gorm.DB, targetUserID, groupID uint
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	date, future, err := parseEffectiveDate(req.EffectiveDate)
+	date, future, err := parseEffectiveDate(db, req.EffectiveDate)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

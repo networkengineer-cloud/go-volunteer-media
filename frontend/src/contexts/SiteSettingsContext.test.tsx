@@ -4,8 +4,6 @@ import { SiteSettingsProvider } from './SiteSettingsContext';
 import { useSiteSettings } from '../hooks/useSiteSettings';
 import { settingsApi } from '../api/client';
 
-type GetAllResponse = Awaited<ReturnType<typeof settingsApi.getAll>>;
-
 // Mock the API client
 vi.mock('../api/client', () => ({
   settingsApi: {
@@ -14,6 +12,13 @@ vi.mock('../api/client', () => ({
     uploadHeroImage: vi.fn(),
   },
 }));
+
+type SettingsResponse = Awaited<ReturnType<typeof settingsApi.getAll>>;
+
+// The provider only reads `data`, so the rest of the axios response is omitted.
+function settingsResponse(data: Record<string, string>): SettingsResponse {
+  return { data } as SettingsResponse;
+}
 
 describe('SiteSettingsContext', () => {
   beforeEach(() => {
@@ -28,9 +33,10 @@ describe('SiteSettingsContext', () => {
         site_short_name: 'TestSite',
         site_description: 'Test Description',
         hero_image_url: '/test-hero.jpg',
+        shelter_timezone: 'America/Chicago',
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: mockSettings } as unknown as GetAllResponse);
+      vi.mocked(settingsApi.getAll).mockResolvedValue(settingsResponse(mockSettings));
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,
@@ -78,7 +84,7 @@ describe('SiteSettingsContext', () => {
         // Missing other fields
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: partialSettings } as unknown as GetAllResponse);
+      vi.mocked(settingsApi.getAll).mockResolvedValue(settingsResponse(partialSettings));
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,
@@ -92,6 +98,7 @@ describe('SiteSettingsContext', () => {
       expect(result.current.settings.site_name).toBe('Custom Name');
       expect(result.current.settings.site_short_name).toBe('MyHAWS'); // Default
       expect(result.current.settings.site_description).toBe('MyHAWS Volunteer Portal - Internal volunteer management system');
+      expect(result.current.settings.shelter_timezone).toBe('America/Chicago'); // Default, matching the backend
     });
   });
 
@@ -102,9 +109,10 @@ describe('SiteSettingsContext', () => {
         site_short_name: 'Shared',
         site_description: 'Shared Description',
         hero_image_url: '/shared.jpg',
+        shelter_timezone: 'America/Chicago',
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: mockSettings } as unknown as GetAllResponse);
+      vi.mocked(settingsApi.getAll).mockResolvedValue(settingsResponse(mockSettings));
 
       // Create a single provider instance and render multiple hooks within it
       const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -152,6 +160,7 @@ describe('SiteSettingsContext', () => {
         site_short_name: 'Initial',
         site_description: 'Initial Description',
         hero_image_url: '/initial.jpg',
+        shelter_timezone: 'America/Chicago',
       };
 
       const updatedSettings = {
@@ -159,10 +168,11 @@ describe('SiteSettingsContext', () => {
         site_short_name: 'Updated',
         site_description: 'Updated Description',
         hero_image_url: '/updated.jpg',
+        shelter_timezone: 'America/Chicago',
       };
 
       // First call returns initial settings
-      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: initialSettings } as unknown as GetAllResponse);
+      vi.mocked(settingsApi.getAll).mockResolvedValueOnce(settingsResponse(initialSettings));
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,
@@ -176,7 +186,7 @@ describe('SiteSettingsContext', () => {
       expect(settingsApi.getAll).toHaveBeenCalledTimes(1);
 
       // Second call returns updated settings
-      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: updatedSettings } as unknown as GetAllResponse);
+      vi.mocked(settingsApi.getAll).mockResolvedValueOnce(settingsResponse(updatedSettings));
 
       // Call refetch
       await waitFor(async () => {
@@ -199,9 +209,10 @@ describe('SiteSettingsContext', () => {
         site_short_name: 'Initial',
         site_description: 'Initial Description',
         hero_image_url: '/initial.jpg',
+        shelter_timezone: 'America/Chicago',
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: initialSettings } as unknown as GetAllResponse);
+      vi.mocked(settingsApi.getAll).mockResolvedValueOnce(settingsResponse(initialSettings));
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,

@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { scheduleApi } from '../../api/client';
 import type { ScheduleSlot, CoverageRequestBatchItem, CoverageRequestBatchResult, CoverageRequestPriority } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
+import { useShelterTimeZone } from '../../hooks/useShelterTimeZone';
+import { todayInZone } from '../../utils/shelterTime';
 import DateRangePicker from '../../components/DateRangePicker';
 import { formatSlotRangeLabel, formatDateLabel } from './scheduleGrid';
-import { computeCandidateOccurrences, todayIso } from './coverageOccurrences';
-import type { Occurrence } from './coverageOccurrences';
+import { computeCandidateOccurrences, type Occurrence } from './coverageOccurrences';
 import './RequestCoverageRangeForm.css';
 
 export interface RequestCoverageRangeFormProps {
@@ -58,6 +59,7 @@ function rangeExceedsMaxDays(startDate: string, endDate: string): boolean {
 
 const RequestCoverageRangeForm: React.FC<RequestCoverageRangeFormProps> = ({ groupId, slots, initialStartDate, initialEndDate, initialCheckedHours, onSuccess, onCancel }) => {
   const toast = useToast();
+  const today = todayInZone(useShelterTimeZone());
   const [startDate, setStartDate] = useState(initialStartDate ?? '');
   const [endDate, setEndDate] = useState(initialEndDate ?? '');
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
@@ -67,8 +69,8 @@ const RequestCoverageRangeForm: React.FC<RequestCoverageRangeFormProps> = ({ gro
 
   const rangeTooLong = rangeExceedsMaxDays(startDate, endDate);
   const candidates = useMemo(
-    () => (rangeTooLong ? [] : computeCandidateOccurrences(slots, startDate, endDate)),
-    [slots, startDate, endDate, rangeTooLong]
+    () => (rangeTooLong ? [] : computeCandidateOccurrences(slots, startDate, endDate, today)),
+    [slots, startDate, endDate, rangeTooLong, today]
   );
 
   // Re-derive which occurrences are checked whenever the candidate list
@@ -170,7 +172,7 @@ const RequestCoverageRangeForm: React.FC<RequestCoverageRangeFormProps> = ({ gro
       <DateRangePicker
         startDate={startDate}
         endDate={endDate}
-        min={todayIso()}
+        min={today}
         onChange={(start, end) => {
           setStartDate(start);
           setEndDate(end);

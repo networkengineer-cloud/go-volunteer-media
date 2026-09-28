@@ -212,7 +212,7 @@ func TestCreateCoverageRequest(t *testing.T) {
 	t.Run("rejects a past date", func(t *testing.T) {
 		db := SetupTestDB(t)
 		requester, _, group := setupCoverageTestGroup(t, db)
-		yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+		yesterday := testToday().AddDate(0, 0, -1).Format("2006-01-02")
 
 		body := fmt.Sprintf(`{"date":"%s","hour":10}`, yesterday)
 		w := performCreateCoverageRequest(db, requester.ID, false, group.ID, body)
@@ -1396,7 +1396,7 @@ func TestListCoverageRequests(t *testing.T) {
 	t.Run("excludes a request whose date has since passed", func(t *testing.T) {
 		db := SetupTestDB(t)
 		requester, other, group := setupCoverageTestGroup(t, db)
-		yesterday := time.Now().UTC().AddDate(0, 0, -1).Truncate(24 * time.Hour)
+		yesterday := testToday().AddDate(0, 0, -1)
 		createOpenCoverageRequest(t, db, group.ID, requester.ID, int(yesterday.Weekday()), 10, yesterday)
 
 		w := performListCoverageRequests(db, other.ID, false, group.ID)
@@ -2756,7 +2756,7 @@ func TestReassignShiftsBatch(t *testing.T) {
 		requester, other, group := setupCoverageTestGroup(t, db)
 		admin := CreateTestUser(t, db, "groupadmin", "groupadmin@example.com", "password123", false)
 		AddUserToGroupWithAdmin(t, db, admin.ID, group.ID, true)
-		past := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+		past := testToday().AddDate(0, 0, -1).Format("2006-01-02")
 		body := fmt.Sprintf(`{"from_user_id":%d,"to_user_id":%d,"date":"%s","hours":[10]}`, requester.ID, other.ID, past)
 
 		w := performReassignShiftsBatch(db, admin.ID, false, group.ID, body)

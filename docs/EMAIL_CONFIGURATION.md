@@ -82,7 +82,7 @@ With `WEEKLY_COVERAGE_REMINDER_ENABLED=true`, every Sunday afternoon each group 
 
 ```env
 WEEKLY_COVERAGE_REMINDER_ENABLED=true  # "true" or "1" to enable; off when unset
-SHELTER_TIMEZONE=America/Chicago     # IANA zone that "Sunday afternoon" is measured in (default America/Chicago)
+SHELTER_TIMEZONE=America/Chicago     # seeds the shelter_timezone site setting on first start (default America/Chicago); change it later in Admin -> Site Settings
 WEEKLY_COVERAGE_REMINDER_HOUR=17     # local hour on Sunday to send, 0-23 (default 17, i.e. 5 PM)
 ```
 

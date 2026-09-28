@@ -1,21 +1,19 @@
 import type { ScheduleSlot } from '../../api/client';
+import { DEFAULT_SHELTER_TIMEZONE, todayInZone } from '../../utils/shelterTime';
 import { maxHourFor, weekParity } from './scheduleGrid';
 
-// One calendar occurrence of a recurring slot: a date (YYYY-MM-DD) and hour.
+// One calendar occurrence (date + start hour) of a volunteer's recurring shift.
 export interface Occurrence {
   date: string;
   hour: number;
-}
-
-export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 // computeCandidateOccurrences finds every date within [startDate, endDate]
 // (inclusive, both YYYY-MM-DD) whose weekday matches one of the given
 // slots, paired with that slot's hour - i.e. every real calendar
 // occurrence of the user's recurring pattern within the range. Excludes
-// dates before today, mirroring the backend's own past-date rejection so
+// dates before `today` - the shelter's current date (todayInZone with the
+// shelter_timezone setting) - mirroring the backend's own past-date rejection so
 // the checklist never pre-checks something that would just get skipped
 // server-side.
 //
@@ -32,9 +30,13 @@ export function todayIso(): string {
 //     a box that then silently fails with a "no matching shift slot" skip
 //     reason, and needlessly inflates the candidate count against the
 //     batch cap.
-export function computeCandidateOccurrences(slots: ScheduleSlot[], startDate: string, endDate: string): Occurrence[] {
+export function computeCandidateOccurrences(
+  slots: ScheduleSlot[],
+  startDate: string,
+  endDate: string,
+  today: string = todayInZone(DEFAULT_SHELTER_TIMEZONE),
+): Occurrence[] {
   if (!startDate || !endDate || startDate > endDate) return [];
-  const today = todayIso();
   const [sy, sm, sd] = startDate.split('-').map(Number);
   const [ey, em, ed] = endDate.split('-').map(Number);
   const start = new Date(Date.UTC(sy, sm - 1, sd));

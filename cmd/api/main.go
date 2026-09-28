@@ -187,7 +187,7 @@ func main() {
 	stopCoverageDigestSweep := handlers.StartCoverageDigestSweep(db, emailService, groupMeService, 60*time.Second)
 
 	// Weekly coverage reminder (WEEKLY_COVERAGE_REMINDER_ENABLED): Sunday afternoon (shelter time, see
-	// SHELTER_TIMEZONE / WEEKLY_COVERAGE_REMINDER_HOUR), each scheduling group
+	// the shelter_timezone site setting and WEEKLY_COVERAGE_REMINDER_HOUR), each scheduling group
 	// is emailed the coverage requests still open for the coming week. Safe
 	// with multiple replicas — each group's send is claimed in the database.
 	stopWeeklyCoverageReminder := handlers.StartWeeklyCoverageReminder(db, emailService, 5*time.Minute)
