@@ -239,28 +239,47 @@ az containerapp update \
   --image "${IMAGE_DIGEST}" \
   --revision-suffix "${REVISION_SUFFIX}"
 
-# Give Azure a moment to create the new revision
-sleep 5
+# Check the revision this deploy just created. Azure names it
+# "{app}--{suffix}", so there is no need to guess from `revision list`,
+# whose order is not by creation time: taking "[0]" there reported an
+# older, already-healthy revision instead of the new one.
+AZURE_REVISION="${APP_NAME}--${REVISION_SUFFIX}"
+echo "New revision: ${AZURE_REVISION}"
+echo ""
+echo "Waiting for revision to become healthy (up to 5 minutes)..."
 
-# Get the most recent revision name
-AZURE_REVISION=$(az containerapp revision list \
-  --name "${APP_NAME}" \
-  --resource-group "${RG}" \
-  --query "[0].name" \
-  -o tsv || true)
-
-if [[ -n "${AZURE_REVISION}" ]]; then
-  echo "Active revision: ${AZURE_REVISION}"
-  echo ""
-  echo "Verifying revision health..."
-  az containerapp revision show \
+HEALTH=""
+RUNNING=""
+for _ in $(seq 1 30); do
+  STATE=$(az containerapp revision show \
     --name "${APP_NAME}" \
     --resource-group "${RG}" \
     --revision "${AZURE_REVISION}" \
-    --query "{Name:name,Active:properties.active,Replicas:properties.replicas,Health:properties.healthState,Image:properties.template.containers[0].image}" \
-    -o table
-else
-  echo "Warning: Could not retrieve revision information"
+    --query "[properties.healthState, properties.runningState]" \
+    -o tsv 2>/dev/null | tr '\n' ' ' || true)
+  read -r HEALTH RUNNING <<< "${STATE}"
+  echo "  health=${HEALTH:-unknown} running=${RUNNING:-unknown}"
+  if [[ "${HEALTH}" == "Healthy" && "${RUNNING}" == "Running" ]]; then
+    break
+  fi
+  if [[ "${HEALTH}" == "Unhealthy" || "${RUNNING}" == "Failed" || "${RUNNING}" == "Degraded" ]]; then
+    break
+  fi
+  sleep 10
+done
+
+az containerapp revision show \
+  --name "${APP_NAME}" \
+  --resource-group "${RG}" \
+  --revision "${AZURE_REVISION}" \
+  --query "{Name:name,Active:properties.active,Traffic:properties.trafficWeight,Replicas:properties.replicas,Health:properties.healthState,Running:properties.runningState,Image:properties.template.containers[0].image}" \
+  -o table || true
+
+if [[ "${HEALTH}" != "Healthy" || "${RUNNING}" != "Running" ]]; then
+  echo ""
+  echo "Error: revision ${AZURE_REVISION} did not become healthy (health=${HEALTH:-unknown}, running=${RUNNING:-unknown})"
+  echo "Check logs: az containerapp logs show --name ${APP_NAME} --resource-group ${RG} --revision ${AZURE_REVISION}"
+  exit 1
 fi
 
 echo ""
