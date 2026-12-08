@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -145,4 +146,38 @@ func TestSetSpanAttributes_NoOpWithoutActiveSpan(t *testing.T) {
 	// site invoked outside any request (or in a test with no tracer wired
 	// up).
 	SetSpanAttributes(context.Background(), attribute.String("k", "v"))
+}
+
+func TestNewExporterHTTPClient_EnablesHTTP2PingHealthChecks(t *testing.T) {
+	c := newExporterHTTPClient()
+
+	if c.Timeout != exporterHTTPTimeout {
+		t.Errorf("client timeout = %v, want %v", c.Timeout, exporterHTTPTimeout)
+	}
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport is %T, want *http.Transport", c.Transport)
+	}
+	if !tr.ForceAttemptHTTP2 {
+		t.Error("ForceAttemptHTTP2 is false; the OTLP gateway is reached over HTTP/2")
+	}
+	if tr.Proxy == nil {
+		t.Error("Proxy is nil; HTTPS_PROXY from the environment would be ignored")
+	}
+	if tr.HTTP2 == nil {
+		t.Fatal("HTTP2 config is nil, so dead HTTP/2 connections are never pinged")
+	}
+	if tr.HTTP2.SendPingTimeout <= 0 || tr.HTTP2.PingTimeout <= 0 {
+		t.Errorf("HTTP/2 ping timeouts = %v/%v, want both > 0", tr.HTTP2.SendPingTimeout, tr.HTTP2.PingTimeout)
+	}
+	if total := tr.HTTP2.SendPingTimeout + tr.HTTP2.PingTimeout; total >= time.Minute {
+		t.Errorf("a dead connection would linger %v before being dropped, want under a minute", total)
+	}
+}
+
+func TestNewExporterHTTPClient_ReturnsSeparateTransports(t *testing.T) {
+	a, b := newExporterHTTPClient(), newExporterHTTPClient()
+	if a.Transport == b.Transport {
+		t.Error("exporters share a transport; one wedged connection pool would stall every signal")
+	}
 }
