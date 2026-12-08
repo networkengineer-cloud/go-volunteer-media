@@ -3,9 +3,12 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -58,7 +61,11 @@ func Enabled() bool {
 
 // Init configures global OpenTelemetry trace, metric, and log providers from
 // OTEL_EXPORTER_OTLP_ENDPOINT and the other standard OTEL_EXPORTER_OTLP_*
-// env vars (read automatically by the OTLP exporters). If the endpoint is
+// env vars (read automatically by the OTLP exporters). Exceptions: because
+// each exporter is given its own HTTP client (see newExporterHTTPClient),
+// the _TIMEOUT and TLS (_CERTIFICATE, _CLIENT_CERTIFICATE, _CLIENT_KEY) vars
+// and their per-signal forms have no effect; the request timeout is fixed at
+// exporterHTTPTimeout. No environment sets them today. If the endpoint is
 // unset, Init leaves OTel's default no-op providers in place, so the app
 // behaves identically with zero telemetry configuration (local dev, CI).
 // Telemetry setup failure is never fatal to application startup — Init logs
@@ -150,8 +157,49 @@ func fallback(ctx context.Context) {
 	global.SetLoggerProvider(lognoop.NewLoggerProvider())
 }
 
+// Exporter HTTP settings. The OTLP exporters' built-in transport speaks
+// HTTP/2 to the gateway but never pings the connection, so a connection that
+// dies without a FIN/RST keeps being reused until the kernel gives up on TCP
+// retransmits (~15 minutes on Linux). That is exactly what silenced
+// production metrics on 2026-12-08 from 03:20 to 03:37 UTC while logs and
+// traces, on their own connections, kept flowing. Pinging an idle HTTP/2
+// connection lets the transport notice and drop a dead one in under a
+// minute, so the next export dials a fresh connection.
+const (
+	exporterHTTPTimeout   = 10 * time.Second // matches the exporters' default OTEL_EXPORTER_OTLP_TIMEOUT
+	exporterHTTP2PingIdle = 30 * time.Second // send a ping after this long with no frames received
+	exporterHTTP2PingWait = 15 * time.Second // close the connection if the ping isn't answered in time
+)
+
+// newExporterHTTPClient returns an HTTP client for one OTLP exporter. Each
+// signal gets its own client (and so its own connection pool), as with the
+// exporters' defaults, so one wedged connection can't stall the others.
+// Settings mirror the exporters' built-in transport, plus HTTP/2 health
+// checks. Supplying a client means TLS settings from
+// OTEL_EXPORTER_OTLP_CERTIFICATE / _CLIENT_* env vars are not applied; no
+// environment sets them today.
+func newExporterHTTPClient() *http.Client {
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		HTTP2: &http.HTTP2Config{
+			SendPingTimeout: exporterHTTP2PingIdle,
+			PingTimeout:     exporterHTTP2PingWait,
+		},
+	}
+	return &http.Client{Transport: transport, Timeout: exporterHTTPTimeout}
+}
+
 func initTraces(ctx context.Context, res *resource.Resource) error {
-	exporter, err := otlptracehttp.New(ctx)
+	exporter, err := otlptracehttp.New(ctx, otlptracehttp.WithHTTPClient(newExporterHTTPClient()))
 	if err != nil {
 		return err
 	}
@@ -186,7 +234,7 @@ func traceSampler() sdktrace.Sampler {
 }
 
 func initMetrics(ctx context.Context, res *resource.Resource) error {
-	exporter, err := otlpmetrichttp.New(ctx)
+	exporter, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithHTTPClient(newExporterHTTPClient()))
 	if err != nil {
 		return err
 	}
@@ -202,7 +250,7 @@ func initMetrics(ctx context.Context, res *resource.Resource) error {
 }
 
 func initLogs(ctx context.Context, res *resource.Resource) error {
-	exporter, err := otlploghttp.New(ctx)
+	exporter, err := otlploghttp.New(ctx, otlploghttp.WithHTTPClient(newExporterHTTPClient()))
 	if err != nil {
 		return err
 	}
