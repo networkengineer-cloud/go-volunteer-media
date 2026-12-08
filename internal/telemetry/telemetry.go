@@ -61,7 +61,11 @@ func Enabled() bool {
 
 // Init configures global OpenTelemetry trace, metric, and log providers from
 // OTEL_EXPORTER_OTLP_ENDPOINT and the other standard OTEL_EXPORTER_OTLP_*
-// env vars (read automatically by the OTLP exporters). If the endpoint is
+// env vars (read automatically by the OTLP exporters). Exceptions: because
+// each exporter is given its own HTTP client (see newExporterHTTPClient),
+// the _TIMEOUT and TLS (_CERTIFICATE, _CLIENT_CERTIFICATE, _CLIENT_KEY) vars
+// and their per-signal forms have no effect; the request timeout is fixed at
+// exporterHTTPTimeout. No environment sets them today. If the endpoint is
 // unset, Init leaves OTel's default no-op providers in place, so the app
 // behaves identically with zero telemetry configuration (local dev, CI).
 // Telemetry setup failure is never fatal to application startup — Init logs
