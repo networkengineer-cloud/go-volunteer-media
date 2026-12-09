@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -71,6 +71,10 @@ const existingQuarantinedAnimal = {
 };
 
 describe('AnimalForm', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -309,6 +313,12 @@ describe('AnimalForm', () => {
   });
 
   it('submits a vet-overridden end date entered directly in the new-incident modal', async () => {
+    // The bite date defaults to today, so freeze "today" before the hardcoded
+    // vet-extended end date; otherwise the end date precedes the bite date and
+    // validation blocks the submit.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 5, 1, 12));
+
     const user = userEvent.setup();
     renderAnimalForm();
 
