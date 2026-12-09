@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -71,6 +71,10 @@ const existingQuarantinedAnimal = {
 };
 
 describe('AnimalForm', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -309,6 +313,12 @@ describe('AnimalForm', () => {
   });
 
   it('submits a vet-overridden end date entered directly in the new-incident modal', async () => {
+    // The bite date defaults to today, so freeze "today" before the hardcoded
+    // vet-extended end date; otherwise the end date precedes the bite date and
+    // validation blocks the submit.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 5, 1, 12));
+
     const user = userEvent.setup();
     renderAnimalForm();
 
@@ -323,18 +333,8 @@ describe('AnimalForm', () => {
     const submitButton = screen.getByRole('button', { name: /update animal/i });
     await user.click(submitButton);
 
-    // The bite date defaults to today, so the vet-extended end date must be
-    // relative to today or it eventually precedes the bite date and blocks submit.
-    const extended = new Date();
-    extended.setDate(extended.getDate() + 60);
-    const vetEndDate = [
-      extended.getFullYear(),
-      String(extended.getMonth() + 1).padStart(2, '0'),
-      String(extended.getDate()).padStart(2, '0'),
-    ].join('-');
-
     const modalEndDateInput = await screen.findByLabelText(/quarantine end date/i) as HTMLInputElement;
-    fireEvent.change(modalEndDateInput, { target: { value: vetEndDate } }); // vet-extended
+    fireEvent.change(modalEndDateInput, { target: { value: '2026-08-01' } }); // vet-extended
 
     const incidentTextarea = screen.getByLabelText(/incident details/i);
     await user.type(incidentTextarea, 'Bit a volunteer.');
@@ -345,7 +345,7 @@ describe('AnimalForm', () => {
     await waitFor(() => expect(animalsApi.update).toHaveBeenCalled());
 
     const payload = (animalsApi.update as Mock).mock.calls[0][2];
-    expect(payload.quarantine_end_date).toBe(vetEndDate);
+    expect(payload.quarantine_end_date).toBe('2026-08-01');
   });
 
   it('disables Save & Notify in the new-incident modal when the end date precedes the bite date', async () => {
