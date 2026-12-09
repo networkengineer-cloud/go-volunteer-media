@@ -4,6 +4,8 @@ import { authApi } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { useSiteSettings } from '../hooks/useSiteSettings';
+import { useTheme } from '../hooks/useTheme';
+import type { ThemePreference } from '../contexts/ThemeContext';
 import { getPasswordStrength } from '../utils/passwordStrength';
 import './Settings.css';
 
@@ -48,6 +50,7 @@ const Settings: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { preference: themePreference, setPreference: setThemePreference } = useTheme();
 
   const validatePhoneNumber = (phone: string): boolean => {
     if (!phone.trim()) {
@@ -442,6 +445,37 @@ const Settings: React.FC = () => {
             >
               {savingNotifications ? 'Saving...' : 'Save Email Preferences'}
             </button>
+          </div>
+        </div>
+
+        {/* Appearance Section */}
+        <div className="settings-section">
+          <h2>Appearance</h2>
+          <p className="settings-description">
+            Choose a color theme. This is saved on this device and applies immediately.
+          </p>
+
+          <div className="setting-item">
+            <div className="setting-info">
+              <label htmlFor="theme-preference">
+                <strong>Theme</strong>
+              </label>
+              <p className="setting-help">
+                "Follow system" matches your device's light or dark mode setting.
+              </p>
+            </div>
+            <div className="setting-input-wrapper">
+              <select
+                id="theme-preference"
+                className="setting-input"
+                value={themePreference}
+                onChange={(e) => setThemePreference(e.target.value as ThemePreference)}
+              >
+                <option value="system">Follow system</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
           </div>
         </div>
 
