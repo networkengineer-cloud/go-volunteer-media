@@ -138,9 +138,6 @@ CI has two workflows:
 
 These fail on clean `main`. Do not spend a session proving they are unrelated:
 
-- `frontend/src/pages/AnimalForm.test.tsx` — 1 failing
-- `frontend/src/components/DateRangePicker.test.tsx` — 1 failing (asserts a
-  hardcoded August 2026 date; fails by calendar date, not by code)
 - `go test ./internal/handlers/...` — `TestCreateGroup/accepts_valid_GroupMe_bot_id`
   flakes
 

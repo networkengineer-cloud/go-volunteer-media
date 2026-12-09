@@ -1,8 +1,19 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import DateRangePicker from './DateRangePicker';
 
 describe('DateRangePicker', () => {
+  // With no start date the calendar opens on the current month, so freeze
+  // "today" in August 2026 to keep the hardcoded day buttons in the grid.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 7, 1, 12));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('shows a placeholder when no range is set', () => {
     render(<DateRangePicker startDate="" endDate="" onChange={vi.fn()} />);
     expect(screen.getByRole('button', { name: /select date range/i })).toBeInTheDocument();
