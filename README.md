@@ -187,6 +187,40 @@ This will start:
      volunteer-media:prod
    ```
 
+## Monitoring (Grafana Cloud)
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the API sends traces, metrics and
+logs to Grafana Cloud over OTLP. `docs/METRICS_REVIEW.md` lists every metric
+and what it's for. The dashboard and alert rules live in
+`observability/grafana/`. They aren't provisioned automatically, so import
+them by hand:
+
+1. **Dashboard.** In Grafana go to *Dashboards → New → Import*, upload
+   `observability/grafana/dashboards/service-overview.json`, pick the Grafana
+   Cloud Prometheus data source, then *Import*. Re-importing with the same
+   UID (`gvm-service-overview`) overwrites the previous copy.
+2. **Alert rules.** Go to *Alerting → Alert rules*, then click *Import to
+   Grafana-managed rules* (on newer stacks: *More → Import alert rules*).
+   Choose **Prometheus YAML file** as the import source and upload
+   `observability/grafana/alerts/go-volunteer-media.rules.yaml`. Pick the
+   Grafana Cloud Prometheus data source, set a new target folder (for
+   example `go-volunteer-media`), click *Import*, then *Yes, import*. To
+   re-import after editing the file, import into the same folder: rules with
+   the same group name get overwritten.
+3. **Notifications.** The rules carry `severity: critical|warning` labels.
+   Add a notification policy that routes on `severity` to your contact point.
+   Without one, alerts go to the default policy.
+4. **Check it.** The dashboard's "Metric exports" stat should be above 0,
+   and *Alerting → Alert rules* should list seven `GVM*` rules as Normal.
+
+To test changes to the rules locally, install
+[promtool](https://prometheus.io/download/) and run:
+
+```bash
+promtool check rules observability/grafana/alerts/go-volunteer-media.rules.yaml
+promtool test rules  observability/grafana/alerts/go-volunteer-media.rules.test.yaml
+```
+
 ## Security Features
 
 - JWT-based authentication

@@ -1,0 +1,181 @@
+# promtool unit tests for go-volunteer-media.rules.yaml.
+#   promtool test rules observability/grafana/alerts/go-volunteer-media.rules.test.yaml
+rule_files:
+  - go-volunteer-media.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # Telemetry stops arriving at minute 10; the alert fires once 10 minutes
+  # have passed with no target_info sample. Dev going quiet must not fire.
+  - interval: 1m
+    input_series:
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '1x10 _x20'
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="development"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GVMTelemetryMissing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: GVMTelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: go-volunteer-media
+              deployment_environment_name: production
+            exp_annotations:
+              summary: "go-volunteer-media (prod) has sent no metrics for 10 minutes"
+              description: "Either the app is down or OTLP export to Grafana Cloud is failing. Check the container app's logs for 'opentelemetry reported an internal error'."
+
+  # 10% of requests are 5xx, 1 error/min: fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_route="/api/groups/:id", http_response_status_code="200"}'
+        values: '0+9x30'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_route="/api/groups/:id", http_response_status_code="500"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GVMHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "go-volunteer-media (prod) 5xx ratio above 5% for 10 minutes"
+              description: "10% of requests are failing. Break down by http_route on the Service Overview dashboard."
+
+  # Quiet app, two 500s out of four requests: high ratio but under the
+  # 3-error floor, so it must not fire.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_route="/api/groups/:id", http_response_status_code="200"}'
+        values: '0x5 2x25'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_route="/api/groups/:id", http_response_status_code="500"}'
+        values: '0x5 2x25'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GVMHigh5xxRate
+        exp_alerts: []
+
+  # Every GET takes 1-5s: p95 ~4.8s, fires after 15m. A slow /healthz alone
+  # must not count.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/api/groups/:id", le="1"}'
+        values: '0x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/api/groups/:id", le="5"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/api/groups/:id", le="+Inf"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/api/groups/:id"}'
+        values: '0+10x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GVMSlowP95Latency
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: GVMSlowP95Latency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "go-volunteer-media (prod) GET p95 latency above 2s"
+              description: "p95 is 4.8s. Check DB pool saturation and slow routes on the Service Overview dashboard."
+
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/healthz", le="1"}'
+        values: '0x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/healthz", le="+Inf"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/healthz"}'
+        values: '0+10x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GVMSlowP95Latency
+        exp_alerts: []
+
+  # Pool pinned at max with callers waiting: fires after 10m.
+  - interval: 1m
+    input_series:
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '0+2x30'
+      - series: 'go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '10x30'
+      - series: 'go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '10x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GVMDBPoolSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "go-volunteer-media (prod) DB connection pool is saturated"
+              description: "Requests are waiting for a Postgres connection. Look for slow queries in traces, or raise DB_MAX_OPEN_CONNS."
+
+  # Both sweeps tick for 10 minutes, then the counters freeze (still
+  # exported, value unchanged): fires once 15 flat minutes have passed.
+  - interval: 1m
+    input_series:
+      - series: 'embedding_sweep_heartbeat_total{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '0+1x10 10x20'
+      - series: 'coverage_digest_sweep_heartbeat_total{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '0+1x10 10x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GVMEmbeddingSweepStalled
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: GVMEmbeddingSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "go-volunteer-media (prod) embedding sweep has not ticked for 15 minutes"
+              description: "The reconciliation sweep goroutine has stopped; new animals/comments/updates will not get search embeddings."
+      - eval_time: 10m
+        alertname: GVMCoverageDigestSweepStalled
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: GVMCoverageDigestSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "go-volunteer-media (prod) coverage digest sweep has not ticked for 15 minutes"
+              description: "Shift-coverage announcements will not go out until the app is restarted."
+
+  # Two announcement and one notification recipient fail: one alert per
+  # kind, neither swallowed by the other. Sent-only traffic never fires.
+  - interval: 1m
+    input_series:
+      - series: 'email_announcement_recipients_total{job="go-volunteer-media", deployment_environment_name="production", email_provider="resend", outcome="sent"}'
+        values: '0+5x20'
+      - series: 'email_announcement_recipients_total{job="go-volunteer-media", deployment_environment_name="production", email_provider="resend", outcome="failed"}'
+        values: '0x5 2x15'
+      - series: 'email_notification_recipients_total{job="go-volunteer-media", deployment_environment_name="production", email_provider="resend", outcome="failed"}'
+        values: '0x5 1x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GVMEmailRecipientFailures
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GVMEmailRecipientFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              email_provider: resend
+              kind: announcement
+            exp_annotations:
+              summary: "go-volunteer-media (prod) failed to email 2 announcement recipient(s) in 30 minutes"
+              description: "Check the email provider (resend) status and the app logs for the failing addresses."
+          - exp_labels:
+              severity: warning
+              email_provider: resend
+              kind: notification
+            exp_annotations:
+              summary: "go-volunteer-media (prod) failed to email 1 notification recipient(s) in 30 minutes"
+              description: "Check the email provider (resend) status and the app logs for the failing addresses."
