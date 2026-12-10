@@ -647,9 +647,7 @@ func main() {
 // so that when Recovery catches a panic and writes a 500 response, otelgin's
 // post-c.Next() code (which reads c.Writer.Status() to mark the span as
 // errored) still runs normally instead of being skipped by an unrecovered
-// panic unwinding through its frame. See
-// docs/superpowers/specs/2026-07-10-otel-axiom-observability-design.md for
-// the full reasoning.
+// panic unwinding through its frame.
 //
 // The outer gin.Recovery() exists because the inner one's defer only guards
 // code that runs inside its own c.Next() call — that covers handlers and
