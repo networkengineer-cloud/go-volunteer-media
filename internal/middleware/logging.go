@@ -12,7 +12,7 @@ import (
 // (registered separately in cmd/api/main.go) already emits the standard
 // http.server.request.duration histogram with method/route/status
 // attributes via the same MeterProvider; adding a second, differently-named
-// metric here would just double-count the same signal in Axiom.
+// metric here would just double-count the same signal in Grafana Cloud.
 func LoggingMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Start timer

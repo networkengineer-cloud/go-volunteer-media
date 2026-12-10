@@ -428,7 +428,7 @@ func finishSemanticSearch[T any](ctx context.Context, resourceName string, keywo
 	// request — visibility into whether it's cutting too aggressively
 	// (frequent 0s despite embedded rows existing) without querying
 	// production data directly. The histogram is the always-on aggregate
-	// signal (query it in Axiom instead of enabling DEBUG logging); the
+	// signal (query it in Grafana Cloud instead of enabling DEBUG logging); the
 	// DEBUG log below is for drilling into individual requests once the
 	// histogram flags something worth investigating, and is gated on
 	// logging.Enabled so the WithField chain's allocations (a new Logger +

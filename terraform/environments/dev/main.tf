@@ -124,15 +124,6 @@ resource "azurerm_key_vault_secret" "jwt_secret" {
   depends_on = [azurerm_key_vault_access_policy.terraform]
 }
 
-# Store Axiom API token in Key Vault
-resource "azurerm_key_vault_secret" "axiom_api_token" {
-  name         = "axiom-api-token"
-  value        = var.axiom_api_token
-  key_vault_id = azurerm_key_vault.main.id
-
-  depends_on = [azurerm_key_vault_access_policy.terraform]
-}
-
 # Store Grafana Cloud API token in Key Vault
 resource "azurerm_key_vault_secret" "grafana_api_token" {
   name         = "grafana-api-token"
@@ -443,9 +434,7 @@ resource "azurerm_container_app" "main" {
       }
 
       # Monitoring — OpenTelemetry exported to Grafana Cloud. Grafana's OTLP
-      # gateway takes a single Basic-auth header for all three signals - no
-      # per-signal dataset routing like Axiom needed, so there's no
-      # metrics-specific header/env var pair here anymore.
+      # gateway takes a single Basic-auth header for all three signals.
       env {
         name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
         value = var.grafana_otlp_endpoint
