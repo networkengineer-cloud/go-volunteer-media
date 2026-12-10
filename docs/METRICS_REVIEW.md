@@ -135,9 +135,11 @@ All scoped to `deployment_environment_name="production"`.
 | `GVMHigh5xxRate` | >5% 5xx over 10 min **and** at least 3 errors, for 5 min | critical |
 | `GVMSlowP95Latency` | GET p95 >2s over 10 min with at least 20 requests, for 15 min | warning |
 | `GVMDBPoolSaturated` | >10 pool waits in 10 min and in-use ≥90% of max, for 10 min | warning |
+| `GVMDBPoolWait` | any pool wait in 5 min (earlier warning than `GVMDBPoolSaturated`) | warning |
 | `GVMEmbeddingSweepStalled` | heartbeat didn't increase in 15 min | warning |
 | `GVMCoverageDigestSweepStalled` | heartbeat didn't increase in 15 min | warning |
 | `GVMEmailRecipientFailures` | any announcement or notification recipient failed in 30 min | warning |
+| `GVMAuth401Spike` | >10 HTTP 401s in 15 min, for 5 min (log-based, in `go-volunteer-media.loki-rules.yaml`) | warning |
 
 The sweep alerts check "stopped increasing", not "series absent". The SDK
 keeps exporting a cumulative counter at its last value after the goroutine
