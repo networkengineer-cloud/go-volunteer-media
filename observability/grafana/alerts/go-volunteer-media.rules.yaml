@@ -8,6 +8,15 @@
 #     mimirtool rules load go-volunteer-media.rules.yaml \
 #     --extra-headers "X-Grafana-Alerting-Datasource-UID=<prometheus-ds-uid>"
 #
+# After importing into Grafana:
+# - Imported rules arrive paused; unpause them in the UI.
+# - The `app` label is what the notification policy routes on, so keep it.
+# - In a converted rule `$value` is a string listing all three refIds
+#   (query, prometheus_math, threshold), not a number, so `humanize*` on it
+#   will not render. Edit the three annotations that use it to read
+#   `$values.query.Value` instead. promtool has no `$values`, so this file
+#   keeps `$value`.
+#
 # Metric names assume Grafana Cloud's default OTLP-to-Prometheus translation
 # (dots -> underscores, unit suffix, `_total` on counters). Every rule is
 # scoped to production via the promoted `deployment_environment_name` label.
@@ -29,6 +38,8 @@ groups:
         for: 0m
         labels:
           severity: critical
+          app: go-volunteer-media
+          env: production
         annotations:
           summary: "go-volunteer-media (prod) has sent no metrics for 10 minutes"
           description: "Either the app is down or OTLP export to Grafana Cloud is failing. Check the container app's logs for 'opentelemetry reported an internal error'."
@@ -47,23 +58,28 @@ groups:
         for: 5m
         labels:
           severity: critical
+          app: go-volunteer-media
+          env: production
         annotations:
-          summary: "go-volunteer-media (prod) 5xx ratio above 5% for 10 minutes"
+          summary: "go-volunteer-media (prod) 5xx ratio above 5% for 15 minutes"
           description: "{{ $value | humanizePercentage }} of requests are failing. Break down by http_route on the Service Overview dashboard."
 
-      # 3. Slow reads. GET only, and excludes health probes, static assets and
-      # media streaming, which are slow (or irrelevant) by design. Needs some
-      # traffic so one slow request on an idle app does not page.
+      # 3. Slow reads. GET only, and excludes health probes, static assets,
+      # uploads, media streaming and document downloads, which are slow (or
+      # irrelevant) by design. Needs some traffic so one slow request on an
+      # idle app does not page.
       - alert: GVMSlowP95Latency
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/api/images/.*|/api/videos/.*"}[10m]))
+            sum by (le) (rate(http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/uploads/.*|/api/images/.*|/api/videos/.*|/api/documents/.*|/api/group-documents/.*|/api/script-files/.*"}[10m]))
           ) > 2
           and
-          sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/api/images/.*|/api/videos/.*"}[10m])) >= 20
+          sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/uploads/.*|/api/images/.*|/api/videos/.*|/api/documents/.*|/api/group-documents/.*|/api/script-files/.*"}[10m])) >= 20
         for: 15m
         labels:
           severity: warning
+          app: go-volunteer-media
+          env: production
         annotations:
           summary: "go-volunteer-media (prod) GET p95 latency above 2s"
           description: "p95 is {{ $value | humanizeDuration }}. Check DB pool saturation and slow routes on the Service Overview dashboard."
@@ -78,6 +94,8 @@ groups:
         for: 10m
         labels:
           severity: warning
+          app: go-volunteer-media
+          env: production
         annotations:
           summary: "go-volunteer-media (prod) DB connection pool is saturated"
           description: "Requests are waiting for a Postgres connection. Look for slow queries in traces, or raise DB_MAX_OPEN_CONNS."
@@ -92,6 +110,8 @@ groups:
         for: 0m
         labels:
           severity: warning
+          app: go-volunteer-media
+          env: production
         annotations:
           summary: "go-volunteer-media (prod) embedding sweep has not ticked for 15 minutes"
           description: "The reconciliation sweep goroutine has stopped; new animals/comments/updates will not get search embeddings."
@@ -102,6 +122,8 @@ groups:
         for: 0m
         labels:
           severity: warning
+          app: go-volunteer-media
+          env: production
         annotations:
           summary: "go-volunteer-media (prod) coverage digest sweep has not ticked for 15 minutes"
           description: "Shift-coverage announcements will not go out until the app is restarted."
@@ -119,6 +141,8 @@ groups:
         for: 0m
         labels:
           severity: warning
+          app: go-volunteer-media
+          env: production
         annotations:
           summary: "go-volunteer-media (prod) failed to email {{ $value | humanize }} {{ $labels.kind }} recipient(s) in 30 minutes"
           description: "Check the email provider ({{ $labels.email_provider }}) status and the app logs for the failing addresses."
