@@ -1,0 +1,124 @@
+# Alert rules for go-volunteer-media, in Prometheus rule-file format.
+#
+# Import into Grafana Cloud as Grafana-managed rules:
+#   Alerting -> Alert rules -> More -> Import to Grafana-managed rules,
+#   pick the Grafana Cloud Prometheus data source, upload this file.
+# Or from the command line (imports as Grafana-managed rules):
+#   MIMIR_ADDRESS=<grafana-url>/api/convert/ MIMIR_TENANT_ID=1 MIMIR_AUTH_TOKEN=<sa-token> \
+#     mimirtool rules load go-volunteer-media.rules.yaml \
+#     --extra-headers "X-Grafana-Alerting-Datasource-UID=<prometheus-ds-uid>"
+#
+# Metric names assume Grafana Cloud's default OTLP-to-Prometheus translation
+# (dots -> underscores, unit suffix, `_total` on counters). Every rule is
+# scoped to production via the promoted `deployment_environment_name` label.
+# See docs/METRICS_REVIEW.md for why each rule exists.
+#
+# Validate and unit-test locally:
+#   promtool check rules observability/grafana/alerts/go-volunteer-media.rules.yaml
+#   promtool test rules  observability/grafana/alerts/go-volunteer-media.rules.test.yaml
+groups:
+  - name: go-volunteer-media
+    interval: 1m
+    rules:
+      # 1. No telemetry at all. target_info is written on every metric export,
+      # so its absence means the exporter (or the whole app) has gone quiet -
+      # the 2026-12-08 outage silenced metrics for 17 minutes.
+      - alert: GVMTelemetryMissing
+        expr: |
+          absent_over_time(target_info{job="go-volunteer-media", deployment_environment_name="production"}[10m])
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "go-volunteer-media (prod) has sent no metrics for 10 minutes"
+          description: "Either the app is down or OTLP export to Grafana Cloud is failing. Check the container app's logs for 'opentelemetry reported an internal error'."
+
+      # 2. Server errors. Needs at least 3 errors in the window so a single
+      # 500 on a quiet evening does not page.
+      - alert: GVMHigh5xxRate
+        expr: |
+          (
+            sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m]))
+            /
+            sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production"}[10m]))
+          ) > 0.05
+          and
+          sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m])) >= 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "go-volunteer-media (prod) 5xx ratio above 5% for 10 minutes"
+          description: "{{ $value | humanizePercentage }} of requests are failing. Break down by http_route on the Service Overview dashboard."
+
+      # 3. Slow reads. GET only, and excludes health probes, static assets and
+      # media streaming, which are slow (or irrelevant) by design. Needs some
+      # traffic so one slow request on an idle app does not page.
+      - alert: GVMSlowP95Latency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/api/images/.*|/api/videos/.*"}[10m]))
+          ) > 2
+          and
+          sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/api/images/.*|/api/videos/.*"}[10m])) >= 20
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "go-volunteer-media (prod) GET p95 latency above 2s"
+          description: "p95 is {{ $value | humanizeDuration }}. Check DB pool saturation and slow routes on the Service Overview dashboard."
+
+      # 4. Database pool saturated: callers are queueing for a connection.
+      - alert: GVMDBPoolSaturated
+        expr: |
+          sum(increase(go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production"}[10m])) > 10
+          and
+          max(go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production"})
+            >= 0.9 * max(go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production"})
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "go-volunteer-media (prod) DB connection pool is saturated"
+          description: "Requests are waiting for a Postgres connection. Look for slow queries in traces, or raise DB_MAX_OPEN_CONNS."
+
+      # 5 & 6. Background sweeps. Both tick every 60s and bump a heartbeat
+      # counter. The counter is cumulative, so its series keeps being exported
+      # with a frozen value if the goroutine dies: alert on "stopped
+      # increasing", not on "series absent".
+      - alert: GVMEmbeddingSweepStalled
+        expr: |
+          sum(increase(embedding_sweep_heartbeat_total{job="go-volunteer-media", deployment_environment_name="production"}[15m])) == 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "go-volunteer-media (prod) embedding sweep has not ticked for 15 minutes"
+          description: "The reconciliation sweep goroutine has stopped; new animals/comments/updates will not get search embeddings."
+
+      - alert: GVMCoverageDigestSweepStalled
+        expr: |
+          sum(increase(coverage_digest_sweep_heartbeat_total{job="go-volunteer-media", deployment_environment_name="production"}[15m])) == 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "go-volunteer-media (prod) coverage digest sweep has not ticked for 15 minutes"
+          description: "Shift-coverage announcements will not go out until the app is restarted."
+
+      # 7. Email recipients that did not get their mail. Any failure fires:
+      # the email counters exist because one volunteer silently missed an
+      # announcement, so a ratio threshold would hide exactly that case.
+      - alert: GVMEmailRecipientFailures
+        expr: |
+          sum by (email_provider, kind) (
+            label_replace(increase(email_announcement_recipients_total{job="go-volunteer-media", deployment_environment_name="production", outcome="failed"}[30m]), "kind", "announcement", "", "")
+            or
+            label_replace(increase(email_notification_recipients_total{job="go-volunteer-media", deployment_environment_name="production", outcome="failed"}[30m]), "kind", "notification", "", "")
+          ) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "go-volunteer-media (prod) failed to email {{ $value | humanize }} {{ $labels.kind }} recipient(s) in 30 minutes"
+          description: "Check the email provider ({{ $labels.email_provider }}) status and the app logs for the failing addresses."
