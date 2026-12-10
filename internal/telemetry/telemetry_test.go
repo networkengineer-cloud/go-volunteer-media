@@ -11,6 +11,8 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.28.0"
@@ -47,6 +49,77 @@ func TestBuildResource_IncludesServiceVersion(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected service.version=abc1234 in resource attributes, got %v", res.Attributes())
+	}
+}
+
+func resourceAttr(t *testing.T, ctx context.Context, key attribute.Key) (string, bool) {
+	t.Helper()
+	res, err := buildResource(ctx, "test-service", "test", "abc1234")
+	if err != nil {
+		t.Fatalf("buildResource: %v", err)
+	}
+	v, ok := res.Set().Value(key)
+	return v.AsString(), ok
+}
+
+func TestBuildResource_ServiceInstanceIDFromReplicaName(t *testing.T) {
+	t.Setenv("CONTAINER_APP_REPLICA_NAME", "api--abc123-7d9f-xyz")
+	got, ok := resourceAttr(t, context.Background(), semconv.ServiceInstanceIDKey)
+	if !ok || got != "api--abc123-7d9f-xyz" {
+		t.Fatalf("service.instance.id = %q (present=%v), want replica name", got, ok)
+	}
+}
+
+func TestBuildResource_ServiceInstanceIDFallsBackToHostname(t *testing.T) {
+	t.Setenv("CONTAINER_APP_REPLICA_NAME", "")
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		t.Skip("hostname unavailable on this machine")
+	}
+	got, ok := resourceAttr(t, context.Background(), semconv.ServiceInstanceIDKey)
+	if !ok || got != host {
+		t.Fatalf("service.instance.id = %q (present=%v), want hostname %q", got, ok, host)
+	}
+}
+
+func TestMetricViews_DropHTTPBodySizeHistograms(t *testing.T) {
+	ctx := context.Background()
+	reader := sdkmetric.NewManualReader()
+	opts := []sdkmetric.Option{sdkmetric.WithReader(reader)}
+	for _, v := range metricViews() {
+		opts = append(opts, sdkmetric.WithView(v))
+	}
+	mp := sdkmetric.NewMeterProvider(opts...)
+	defer func() { _ = mp.Shutdown(ctx) }()
+
+	meter := mp.Meter("test")
+	for _, name := range []string{
+		"http.server.request.body.size",
+		"http.server.response.body.size",
+		"http.server.request.duration",
+	} {
+		h, err := meter.Int64Histogram(name)
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		h.Record(ctx, 42)
+	}
+
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &rm); err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	got := map[string]bool{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			got[m.Name] = true
+		}
+	}
+	if got["http.server.request.body.size"] || got["http.server.response.body.size"] {
+		t.Fatalf("body-size histograms should be dropped, got %v", got)
+	}
+	if !got["http.server.request.duration"] {
+		t.Fatalf("other HTTP metrics must still be exported, got %v", got)
 	}
 }
 

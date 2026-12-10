@@ -123,16 +123,34 @@ func Init(ctx context.Context, serviceName, environment, version string) {
 
 // buildResource constructs the OTel resource identifying this process —
 // service name, version (git SHA, or "dev" outside a versioned build), and
-// deployment environment. Split out from Init so it's unit-testable without
-// spinning up real exporters.
+// deployment environment, plus service.instance.id when one is known. Split
+// out from Init so it's unit-testable without spinning up real exporters.
 func buildResource(ctx context.Context, serviceName, environment, version string) (*resource.Resource, error) {
-	return resource.New(ctx,
-		resource.WithAttributes(
-			semconv.ServiceName(serviceName),
-			semconv.ServiceVersion(version),
-			semconv.DeploymentEnvironmentName(environment),
-		),
-	)
+	attrs := []attribute.KeyValue{
+		semconv.ServiceName(serviceName),
+		semconv.ServiceVersion(version),
+		semconv.DeploymentEnvironmentName(environment),
+	}
+	if id := serviceInstanceID(); id != "" {
+		attrs = append(attrs, semconv.ServiceInstanceID(id))
+	}
+	return resource.New(ctx, resource.WithAttributes(attrs...))
+}
+
+// serviceInstanceID identifies this replica so that several replicas
+// exporting the same metric series don't overwrite each other in the
+// backend. Azure Container Apps sets CONTAINER_APP_REPLICA_NAME; elsewhere
+// the hostname is the best stable-per-process identifier. Returns "" when
+// neither is available.
+func serviceInstanceID() string {
+	if name := os.Getenv("CONTAINER_APP_REPLICA_NAME"); name != "" {
+		return name
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return host
 }
 
 // fallback tears down any providers Init already configured before a later
@@ -233,15 +251,39 @@ func initMetrics(ctx context.Context, res *resource.Resource) error {
 	if err != nil {
 		return err
 	}
-	mp := sdkmetric.NewMeterProvider(
+	opts := []sdkmetric.Option{
 		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exporter)),
 		sdkmetric.WithResource(res),
-	)
+	}
+	for _, v := range metricViews() {
+		opts = append(opts, sdkmetric.WithView(v))
+	}
+	mp := sdkmetric.NewMeterProvider(opts...)
 	otel.SetMeterProvider(mp)
 	mu.Lock()
 	shutdownFuncs = append(shutdownFuncs, mp.Shutdown)
 	mu.Unlock()
 	return nil
+}
+
+// droppedInstruments are metrics we don't export. otelgin's HTTP body-size
+// histograms (http_server_{request,response}_body_size_bytes in Prometheus)
+// were ~1,250 of the app's ~2,100 series and nothing reads them.
+var droppedInstruments = []string{
+	"http.server.request.body.size",
+	"http.server.response.body.size",
+}
+
+// metricViews returns the SDK views applied to the MeterProvider.
+func metricViews() []sdkmetric.View {
+	views := make([]sdkmetric.View, 0, len(droppedInstruments))
+	for _, name := range droppedInstruments {
+		views = append(views, sdkmetric.NewView(
+			sdkmetric.Instrument{Name: name},
+			sdkmetric.Stream{Aggregation: sdkmetric.AggregationDrop{}},
+		))
+	}
+	return views
 }
 
 func initLogs(ctx context.Context, res *resource.Resource) error {
