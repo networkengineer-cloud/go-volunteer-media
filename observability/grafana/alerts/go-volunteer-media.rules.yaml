@@ -100,6 +100,21 @@ groups:
           summary: "go-volunteer-media (prod) DB connection pool is saturated"
           description: "Requests are waiting for a Postgres connection. Look for slow queries in traces, or raise DB_MAX_OPEN_CONNS."
 
+      # 4b. Any wait for a pool connection at all. Earlier warning than
+      # GVMDBPoolSaturated: this app normally never waits (max_open is 100),
+      # so even one wait is worth a look.
+      - alert: GVMDBPoolWait
+        expr: |
+          sum(increase(go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production"}[5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          app: go-volunteer-media
+          env: production
+        annotations:
+          summary: "go-volunteer-media (prod) requests waited for a DB connection"
+          description: "The connection pool made callers wait in the last 5 minutes. Check in-use vs max open on the Service Overview dashboard."
+
       # 5 & 6. Background sweeps. Both tick every 60s and bump a heartbeat
       # counter. The counter is cumulative, so its series keeps being exported
       # with a frozen value if the goroutine dies: alert on "stopped

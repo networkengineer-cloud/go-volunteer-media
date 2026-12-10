@@ -204,14 +204,19 @@ them by hand:
    Choose **Prometheus YAML file** as the import source and upload
    `observability/grafana/alerts/go-volunteer-media.rules.yaml`. Pick the
    Grafana Cloud Prometheus data source, set a new target folder (for
-   example `go-volunteer-media`), click *Import*, then *Yes, import*. To
-   re-import after editing the file, import into the same folder: rules with
-   the same group name get overwritten.
-3. **Notifications.** The rules carry `severity: critical|warning` labels.
-   Add a notification policy that routes on `severity` to your contact point.
-   Without one, alerts go to the default policy.
+   example `go-volunteer-media`), click *Import*, then *Yes, import*. Then
+   import `observability/grafana/alerts/go-volunteer-media.loki-rules.yaml`
+   the same way, picking the Grafana Cloud Logs (Loki) data source. To
+   re-import after editing a file, import into the same folder: rules with
+   the same group name get overwritten. Imported rules arrive paused, so
+   unpause them. In the converted rules, edit any annotation that uses
+   `{{ $value }}` to use `{{ $values.query.Value }}`.
+3. **Notifications.** Every rule carries `app: go-volunteer-media` and a
+   `severity: critical|warning` label. Add a notification policy that routes
+   `app=go-volunteer-media` to your contact points. Without one, alerts go to
+   the default policy.
 4. **Check it.** The dashboard's "Metric exports" stat should be above 0,
-   and *Alerting → Alert rules* should list seven `GVM*` rules as Normal.
+   and *Alerting → Alert rules* should list nine `GVM*` rules as Normal.
 
 To test changes to the rules locally, install
 [promtool](https://prometheus.io/download/) and run:

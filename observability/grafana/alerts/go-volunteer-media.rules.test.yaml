@@ -103,6 +103,29 @@ tests:
         alertname: GVMSlowP95Latency
         exp_alerts: []
 
+  # A single wait fires GVMDBPoolWait; a flat wait counter does not.
+  - interval: 1m
+    input_series:
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '0x10 1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GVMDBPoolWait
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: GVMDBPoolWait
+        exp_alerts:
+          - exp_labels:
+              app: go-volunteer-media
+              env: production
+              severity: warning
+            exp_annotations:
+              summary: "go-volunteer-media (prod) requests waited for a DB connection"
+              description: "The connection pool made callers wait in the last 5 minutes. Check in-use vs max open on the Service Overview dashboard."
+      - eval_time: 25m
+        alertname: GVMDBPoolWait
+        exp_alerts: []
+
   # Pool pinned at max with callers waiting: fires after 10m.
   - interval: 1m
     input_series:
