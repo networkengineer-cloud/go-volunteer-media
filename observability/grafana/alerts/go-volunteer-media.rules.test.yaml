@@ -22,6 +22,8 @@ tests:
         alertname: GVMTelemetryMissing
         exp_alerts:
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: critical
               job: go-volunteer-media
               deployment_environment_name: production
@@ -41,9 +43,11 @@ tests:
         alertname: GVMHigh5xxRate
         exp_alerts:
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: critical
             exp_annotations:
-              summary: "go-volunteer-media (prod) 5xx ratio above 5% for 10 minutes"
+              summary: "go-volunteer-media (prod) 5xx ratio above 5% for 15 minutes"
               description: "10% of requests are failing. Break down by http_route on the Service Overview dashboard."
 
   # Quiet app, two 500s out of four requests: high ratio but under the
@@ -79,6 +83,8 @@ tests:
         alertname: GVMSlowP95Latency
         exp_alerts:
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: warning
             exp_annotations:
               summary: "go-volunteer-media (prod) GET p95 latency above 2s"
@@ -111,6 +117,8 @@ tests:
         alertname: GVMDBPoolSaturated
         exp_alerts:
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: warning
             exp_annotations:
               summary: "go-volunteer-media (prod) DB connection pool is saturated"
@@ -132,6 +140,8 @@ tests:
         alertname: GVMEmbeddingSweepStalled
         exp_alerts:
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: warning
             exp_annotations:
               summary: "go-volunteer-media (prod) embedding sweep has not ticked for 15 minutes"
@@ -143,6 +153,8 @@ tests:
         alertname: GVMCoverageDigestSweepStalled
         exp_alerts:
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: warning
             exp_annotations:
               summary: "go-volunteer-media (prod) coverage digest sweep has not ticked for 15 minutes"
@@ -166,6 +178,8 @@ tests:
         alertname: GVMEmailRecipientFailures
         exp_alerts:
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: warning
               email_provider: resend
               kind: announcement
@@ -173,6 +187,8 @@ tests:
               summary: "go-volunteer-media (prod) failed to email 2 announcement recipient(s) in 30 minutes"
               description: "Check the email provider (resend) status and the app logs for the failing addresses."
           - exp_labels:
+              app: go-volunteer-media
+              env: production
               severity: warning
               email_provider: resend
               kind: notification
