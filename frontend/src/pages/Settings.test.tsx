@@ -8,6 +8,7 @@ import type { AxiosResponse } from 'axios';
 import { AuthProvider } from '../contexts/AuthContext';
 import { ToastProvider } from '../contexts/ToastContext';
 import { SiteSettingsProvider } from '../contexts/SiteSettingsContext';
+import { ThemeProvider } from '../contexts/ThemeContext';
 
 // Mock the API client
 vi.mock('../api/client', () => ({
@@ -72,13 +73,15 @@ describe('Settings', () => {
   const renderSettings = () => {
     return render(
       <BrowserRouter>
-        <AuthProvider>
-          <SiteSettingsProvider>
-            <ToastProvider>
-              <Settings />
-            </ToastProvider>
-          </SiteSettingsProvider>
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <SiteSettingsProvider>
+              <ToastProvider>
+                <Settings />
+              </ToastProvider>
+            </SiteSettingsProvider>
+          </AuthProvider>
+        </ThemeProvider>
       </BrowserRouter>
     );
   };
@@ -268,6 +271,28 @@ describe('Settings', () => {
 
       const checkbox = screen.getByLabelText(/receive announcement emails/i);
       expect(checkbox).toHaveAttribute('id', 'email-notifications');
+    });
+  });
+
+  describe('Theme preference', () => {
+    it('lets the user switch from a stored theme back to following the system', async () => {
+      localStorage.setItem('theme', 'dark');
+      const user = userEvent.setup();
+      renderSettings();
+
+      await waitFor(() => {
+        expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
+      });
+
+      const select = screen.getByLabelText(/^theme$/i) as HTMLSelectElement;
+      expect(select.value).toBe('dark');
+
+      await user.selectOptions(select, 'system');
+
+      expect(select.value).toBe('system');
+      await waitFor(() => {
+        expect(localStorage.getItem('theme')).toBeNull();
+      });
     });
   });
 });

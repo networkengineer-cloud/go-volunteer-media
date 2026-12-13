@@ -1,15 +1,27 @@
-import React, { createContext, useState, useEffect, useContext } from 'react';
+import React, { createContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 
 type Theme = 'light' | 'dark';
+export type ThemePreference = Theme | 'system';
 
-interface ThemeContextType {
+export interface ThemeContextType {
   theme: Theme;
+  /** 'system' when no explicit choice is stored and the OS preference is followed. */
+  preference: ThemePreference;
   setTheme: (theme: Theme) => void;
+  setPreference: (preference: ThemePreference) => void;
   toggleTheme: () => void;
 }
 
+const getSystemTheme = (): Theme =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+
+// Export the context so it can be used by the hook in a separate file
+export { ThemeContext };
 
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   // Single localStorage read shared between both state initializers
@@ -28,11 +40,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   );
 
   const [theme, setTheme] = useState<Theme>(() => {
-    if (storedTheme) return storedTheme;
-    return typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-color-scheme: dark)').matches
-      ? 'dark'
-      : 'light';
+    return storedTheme ?? getSystemTheme();
   });
 
   useEffect(() => {
@@ -67,10 +75,6 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, [hasUserPreference]);
 
-  // TODO: Add a "Follow system" option in Settings to allow users to clear the stored
-  // preference and re-enable OS-level theme tracking (setHasUserPreference(false) +
-  // localStorage.removeItem('theme')). Once hasUserPreference is true it persists across
-  // sessions with no user-facing escape hatch.
   const toggleTheme = () => {
     setHasUserPreference(true);
     setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'));
@@ -81,17 +85,24 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setTheme(nextTheme);
   };
 
+  // 'system' clears the stored choice (the effect above removes the localStorage key)
+  // and re-enables OS-level tracking via the media-query listener.
+  const setPreference = (next: ThemePreference) => {
+    if (next === 'system') {
+      setHasUserPreference(false);
+      setTheme(getSystemTheme());
+    } else {
+      setThemePreference(next);
+    }
+  };
+
+  const preference: ThemePreference = hasUserPreference ? theme : 'system';
+
   return (
-    <ThemeContext.Provider value={{ theme, setTheme: setThemePreference, toggleTheme }}>
+    <ThemeContext.Provider
+      value={{ theme, preference, setTheme: setThemePreference, setPreference, toggleTheme }}
+    >
       {children}
     </ThemeContext.Provider>
   );
 };
-
-export function useTheme(): ThemeContextType {
-  const context = useContext(ThemeContext);
-  if (!context) {
-    throw new Error('useTheme must be used within a ThemeProvider');
-  }
-  return context;
-}
