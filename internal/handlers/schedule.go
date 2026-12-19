@@ -559,7 +559,7 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Pending future changes due by the end of the viewed week replace
+		// Pending future changes due by the end of the viewed week change
 		// that member's slots from their effective date on.
 		var pending []models.PendingScheduleChange
 		if err := db.Preload("User").Where("group_id = ? AND effective_date <= ?", groupIDParam, weekEnd).
@@ -577,26 +577,33 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 		}
 		sort.Slice(pendingUsers, func(i, j int) bool { return pendingUsers[i] < pendingUsers[j] })
 
+		// Members with pending changes get their schedule rebuilt per date:
+		// current slots with each change due by then layered on top.
+		currentByUser := make(map[uint][]scheduleSlotInput)
+		for _, s := range slots {
+			if _, ok := pendingByUser[s.UserID]; ok {
+				currentByUser[s.UserID] = append(currentByUser[s.UserID],
+					scheduleSlotInput{DayOfWeek: s.DayOfWeek, Hour: s.Hour, Cadence: s.Cadence})
+			}
+		}
+
 		// slotsOn returns every member's slot on date's weekday under the
 		// schedule in force on that date, sorted by hour.
 		slotsOn := func(date time.Time) []models.ShiftSlot {
 			weekday := int(date.Weekday())
 			out := make([]models.ShiftSlot, 0)
 			for _, s := range slots {
-				if s.DayOfWeek == weekday && latestDueChange(pendingByUser[s.UserID], date) == nil {
+				if _, hasPending := pendingByUser[s.UserID]; s.DayOfWeek == weekday && !hasPending {
 					out = append(out, s)
 				}
 			}
 			for _, uid := range pendingUsers {
-				p := latestDueChange(pendingByUser[uid], date)
-				if p == nil {
-					continue
-				}
-				for _, ps := range p.Slots {
+				changes := pendingByUser[uid]
+				for _, ps := range layerChanges(currentByUser[uid], changes, date) {
 					if ps.DayOfWeek == weekday {
 						out = append(out, models.ShiftSlot{
-							UserID: uid, GroupID: p.GroupID, DayOfWeek: ps.DayOfWeek,
-							Hour: ps.Hour, Cadence: ps.Cadence, User: p.User,
+							UserID: uid, GroupID: changes[0].GroupID, DayOfWeek: ps.DayOfWeek,
+							Hour: ps.Hour, Cadence: ps.Cadence, User: changes[0].User,
 						})
 					}
 				}

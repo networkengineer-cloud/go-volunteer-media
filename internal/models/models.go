@@ -548,7 +548,7 @@ type ShiftSlot struct {
 	Group     Group     `gorm:"foreignKey:GroupID" json:"-"`
 }
 
-// PendingScheduleSlot is one slot inside a PendingScheduleChange snapshot.
+// PendingScheduleSlot is one slot inside a PendingScheduleChange.
 // Same shape and rules as a ShiftSlot's day/hour/cadence.
 type PendingScheduleSlot struct {
 	DayOfWeek int    `json:"day_of_week"`
@@ -556,15 +556,18 @@ type PendingScheduleSlot struct {
 	Cadence   string `json:"cadence"`
 }
 
-// PendingScheduleChange is a whole-schedule replacement a volunteer (or a
-// group admin on their behalf) saved with a future effective date. On
-// EffectiveDate (date-only, UTC midnight) its Slots replace the user's
-// ShiftSlot rows for the group, and the row is deleted. Until then the
-// schedule overview and coverage-request checks treat Slots as the user's
-// schedule for every date on or after EffectiveDate. Stored as a snapshot
-// rather than per-slot date columns so ShiftSlot's unique index stays as is.
-// One pending change per (user, group, date): saving again for the same
-// date replaces it.
+// PendingScheduleChange is a schedule edit a volunteer (or a group admin on
+// their behalf) saved with a future effective date, stored as a diff: Added
+// slots are set (new, or a new cadence for an existing day/hour) and Removed
+// day/hours are cleared. On EffectiveDate (date-only, UTC midnight) the diff
+// is applied to the user's ShiftSlot rows for the group and the row is
+// deleted. Until then the schedule overview and coverage-request checks
+// layer every change due by a date, oldest first, on top of the current
+// slots. Diffs rather than whole-schedule snapshots so that changes for
+// different dates, and immediate edits made in between, don't undo each
+// other; and rather than per-slot date columns so ShiftSlot's unique index
+// stays as is. One pending change per (user, group, date): saving again for
+// the same date merges into it.
 type PendingScheduleChange struct {
 	ID              uint                  `gorm:"primaryKey" json:"id"`
 	CreatedAt       time.Time             `json:"created_at"`
@@ -572,7 +575,8 @@ type PendingScheduleChange struct {
 	UserID          uint                  `gorm:"not null;uniqueIndex:idx_pending_schedule_unique" json:"user_id"`
 	GroupID         uint                  `gorm:"not null;uniqueIndex:idx_pending_schedule_unique;index:idx_pending_schedule_group" json:"group_id"`
 	EffectiveDate   time.Time             `gorm:"not null;uniqueIndex:idx_pending_schedule_unique;index:idx_pending_schedule_date" json:"effective_date"`
-	Slots           []PendingScheduleSlot `gorm:"serializer:json;type:text;not null" json:"slots"`
+	Added           []PendingScheduleSlot `gorm:"serializer:json;type:text;not null" json:"added"`
+	Removed         []PendingScheduleSlot `gorm:"serializer:json;type:text;not null" json:"removed"`
 	CreatedByUserID uint                  `gorm:"not null" json:"created_by_user_id"`
 	User            User                  `gorm:"foreignKey:UserID" json:"-"`
 	Group           Group                 `gorm:"foreignKey:GroupID" json:"-"`

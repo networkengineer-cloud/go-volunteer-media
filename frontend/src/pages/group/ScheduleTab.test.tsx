@@ -114,6 +114,21 @@ describe('ScheduleTab', () => {
     await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(2));
   });
 
+  it('an immediate save refreshes the upcoming changes list', async () => {
+    vi.mocked(scheduleApi.updateMine).mockResolvedValue({
+      data: { slots: [{ day_of_week: 3, hour: 10, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+    vi.mocked(scheduleApi.getMyPending).mockClear();
+    renderScheduleTab(false);
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(await screen.findByRole('cell', { name: 'Wed 10:00 AM' }));
+    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+
+    await waitFor(() => expect(scheduleApi.updateMine).toHaveBeenCalled());
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(2));
+  });
+
   it('shows upcoming changes and cancels one', async () => {
     vi.mocked(scheduleApi.getMyPending).mockResolvedValue({
       data: {

@@ -19,10 +19,13 @@ import (
 
 // Future-dated schedule changes. A schedule save (PUT .../schedule/me or
 // .../schedule/:userId) with an effective_date after today is stored as a
-// PendingScheduleChange snapshot instead of replacing ShiftSlot rows. The
-// snapshot is applied - through replaceGroupScheduleForUser, so orphaned
-// coverage requests are still cancelled - by StartPendingScheduleSweep once
-// the date arrives, or sooner when the user's schedule is next read.
+// PendingScheduleChange diff (what it adds and drops relative to the current
+// schedule the volunteer edited) instead of replacing ShiftSlot rows. The
+// schedule in force on any date is the current slots with every change due
+// by then layered on top, oldest first. A change is applied - through
+// replaceGroupScheduleForUser, so orphaned coverage requests are still
+// cancelled - by StartPendingScheduleSweep once its date arrives, or sooner
+// when the user's schedule is next read.
 
 const scheduleDateLayout = "2006-01-02"
 
@@ -51,22 +54,6 @@ func parseEffectiveDate(raw string) (date time.Time, future bool, err error) {
 	return parsed, parsed.After(today), nil
 }
 
-func toPendingSlots(slots []scheduleSlotInput) []models.PendingScheduleSlot {
-	out := make([]models.PendingScheduleSlot, 0, len(slots))
-	for _, s := range slots {
-		out = append(out, models.PendingScheduleSlot{DayOfWeek: s.DayOfWeek, Hour: s.Hour, Cadence: s.Cadence})
-	}
-	return out
-}
-
-func pendingToInputs(slots []models.PendingScheduleSlot) []scheduleSlotInput {
-	out := make([]scheduleSlotInput, 0, len(slots))
-	for _, s := range slots {
-		out = append(out, scheduleSlotInput{DayOfWeek: s.DayOfWeek, Hour: s.Hour, Cadence: s.Cadence})
-	}
-	return out
-}
-
 func shiftSlotsToInputs(slots []models.ShiftSlot) []scheduleSlotInput {
 	out := make([]scheduleSlotInput, 0, len(slots))
 	for _, s := range slots {
@@ -75,37 +62,123 @@ func shiftSlotsToInputs(slots []models.ShiftSlot) []scheduleSlotInput {
 	return out
 }
 
-// latestDueChange returns the change with the latest EffectiveDate on or
-// before date, or nil. changes must be sorted by EffectiveDate ascending.
-func latestDueChange(changes []models.PendingScheduleChange, date time.Time) *models.PendingScheduleChange {
-	var due *models.PendingScheduleChange
-	for i := range changes {
-		if changes[i].EffectiveDate.After(date) {
-			break
+func sortSlotInputs(s []scheduleSlotInput) {
+	sort.Slice(s, func(i, j int) bool {
+		if s[i].DayOfWeek != s[j].DayOfWeek {
+			return s[i].DayOfWeek < s[j].DayOfWeek
 		}
-		due = &changes[i]
-	}
-	return due
+		return s[i].Hour < s[j].Hour
+	})
 }
 
-// effectiveSlotsForDate returns the slots userID has in groupID on date:
-// the latest pending change due by then if there is one, otherwise the
-// current ShiftSlot rows.
+// slotDiff computes what turns before into after: Added holds slots that are
+// new or have a different cadence, Removed the day/hours no longer present.
+func slotDiff(before, after []scheduleSlotInput) (added, removed []models.PendingScheduleSlot) {
+	beforeMap := make(map[[2]int]string, len(before))
+	for _, s := range before {
+		beforeMap[[2]int{s.DayOfWeek, s.Hour}] = s.Cadence
+	}
+	afterKeys := make(map[[2]int]bool, len(after))
+	added = make([]models.PendingScheduleSlot, 0)
+	removed = make([]models.PendingScheduleSlot, 0)
+	for _, s := range after {
+		key := [2]int{s.DayOfWeek, s.Hour}
+		afterKeys[key] = true
+		if cadence, ok := beforeMap[key]; !ok || cadence != s.Cadence {
+			added = append(added, models.PendingScheduleSlot(s))
+		}
+	}
+	for _, s := range before {
+		if !afterKeys[[2]int{s.DayOfWeek, s.Hour}] {
+			removed = append(removed, models.PendingScheduleSlot(s))
+		}
+	}
+	return added, removed
+}
+
+// applyChangeTo returns base with change's diff applied: Removed day/hours
+// cleared, then Added slots set. Sorted by day and hour.
+func applyChangeTo(base []scheduleSlotInput, change models.PendingScheduleChange) []scheduleSlotInput {
+	m := make(map[[2]int]string, len(base)+len(change.Added))
+	for _, s := range base {
+		m[[2]int{s.DayOfWeek, s.Hour}] = s.Cadence
+	}
+	for _, s := range change.Removed {
+		delete(m, [2]int{s.DayOfWeek, s.Hour})
+	}
+	for _, s := range change.Added {
+		m[[2]int{s.DayOfWeek, s.Hour}] = s.Cadence
+	}
+	out := make([]scheduleSlotInput, 0, len(m))
+	for k, cadence := range m {
+		out = append(out, scheduleSlotInput{DayOfWeek: k[0], Hour: k[1], Cadence: cadence})
+	}
+	sortSlotInputs(out)
+	return out
+}
+
+// mergeChange folds newer's diff into existing (same date): for each
+// day/hour, newer's add or drop wins.
+func mergeChange(existing, newer models.PendingScheduleChange) (added, removed []models.PendingScheduleSlot) {
+	type op struct {
+		slot   models.PendingScheduleSlot
+		remove bool
+	}
+	ops := make(map[[2]int]op)
+	order := make([][2]int, 0)
+	put := func(s models.PendingScheduleSlot, remove bool) {
+		key := [2]int{s.DayOfWeek, s.Hour}
+		if _, seen := ops[key]; !seen {
+			order = append(order, key)
+		}
+		ops[key] = op{slot: s, remove: remove}
+	}
+	for _, ch := range []models.PendingScheduleChange{existing, newer} {
+		for _, s := range ch.Removed {
+			put(s, true)
+		}
+		for _, s := range ch.Added {
+			put(s, false)
+		}
+	}
+	added = make([]models.PendingScheduleSlot, 0)
+	removed = make([]models.PendingScheduleSlot, 0)
+	for _, key := range order {
+		if o := ops[key]; o.remove {
+			removed = append(removed, o.slot)
+		} else {
+			added = append(added, o.slot)
+		}
+	}
+	return added, removed
+}
+
+// layerChanges applies every change due on or before date to base. changes
+// must be sorted by EffectiveDate ascending.
+func layerChanges(base []scheduleSlotInput, changes []models.PendingScheduleChange, date time.Time) []scheduleSlotInput {
+	out := base
+	for _, ch := range changes {
+		if ch.EffectiveDate.After(date) {
+			break
+		}
+		out = applyChangeTo(out, ch)
+	}
+	return out
+}
+
+// effectiveSlotsForDate returns the slots userID has in groupID on date: the
+// current ShiftSlot rows with every pending change due by then layered on.
 func effectiveSlotsForDate(tx *gorm.DB, userID, groupID uint, date time.Time) ([]scheduleSlotInput, error) {
-	var change models.PendingScheduleChange
-	err := tx.Where("user_id = ? AND group_id = ? AND effective_date <= ?", userID, groupID, date).
-		Order("effective_date DESC").First(&change).Error
-	if err == nil {
-		return pendingToInputs(change.Slots), nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
 	var slots []models.ShiftSlot
 	if err := tx.Where("user_id = ? AND group_id = ?", userID, groupID).Find(&slots).Error; err != nil {
 		return nil, err
 	}
-	return shiftSlotsToInputs(slots), nil
+	var changes []models.PendingScheduleChange
+	if err := tx.Where("user_id = ? AND group_id = ? AND effective_date <= ?", userID, groupID, date).
+		Order("effective_date, id").Find(&changes).Error; err != nil {
+		return nil, err
+	}
+	return layerChanges(shiftSlotsToInputs(slots), changes, date), nil
 }
 
 // hasEffectiveSlot reports whether userID's schedule in groupID on date
@@ -124,34 +197,51 @@ func hasEffectiveSlot(tx *gorm.DB, userID, groupID uint, date time.Time, hour in
 	return false, nil
 }
 
-// savePendingScheduleChange stores slots as userID's schedule in groupID
-// from date onward, replacing any pending change already set for that same
-// date. Coverage requests the user made that no longer match their
-// schedule on their date are cancelled, just as an immediate save does.
-func savePendingScheduleChange(db *gorm.DB, userID, groupID, createdBy uint, date time.Time, slots []scheduleSlotInput) (models.PendingScheduleChange, error) {
-	change := models.PendingScheduleChange{
-		UserID:          userID,
-		GroupID:         groupID,
-		EffectiveDate:   date,
-		Slots:           toPendingSlots(slots),
-		CreatedByUserID: createdBy,
-	}
+// savePendingScheduleChange records the edit that turns userID's current
+// schedule in groupID into slots, to take effect on date. An edit already
+// pending for that same date is merged with it (the new save wins per
+// day/hour). Returns nil when there is nothing to store. Coverage requests
+// the user made that no longer match their schedule on their date are
+// cancelled, just as an immediate save does.
+func savePendingScheduleChange(db *gorm.DB, userID, groupID, createdBy uint, date time.Time, slots []scheduleSlotInput) (*models.PendingScheduleChange, error) {
+	var saved *models.PendingScheduleChange
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("user_id = ? AND group_id = ? AND effective_date = ?", userID, groupID, date).
-			Delete(&models.PendingScheduleChange{}).Error; err != nil {
+		var current []models.ShiftSlot
+		if err := tx.Where("user_id = ? AND group_id = ?", userID, groupID).Find(&current).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&change).Error; err != nil {
+		added, removed := slotDiff(shiftSlotsToInputs(current), slots)
+		change := models.PendingScheduleChange{
+			UserID: userID, GroupID: groupID, EffectiveDate: date,
+			Added: added, Removed: removed, CreatedByUserID: createdBy,
+		}
+
+		var existing models.PendingScheduleChange
+		err := tx.Where("user_id = ? AND group_id = ? AND effective_date = ?", userID, groupID, date).First(&existing).Error
+		switch {
+		case err == nil:
+			change.Added, change.Removed = mergeChange(existing, change)
+			if err := tx.Delete(&existing).Error; err != nil {
+				return err
+			}
+		case !errors.Is(err, gorm.ErrRecordNotFound):
 			return err
+		}
+
+		if len(change.Added) > 0 || len(change.Removed) > 0 {
+			if err := tx.Create(&change).Error; err != nil {
+				return err
+			}
+			saved = &change
 		}
 		return cancelOrphanedRequesterCoverageRequests(tx, userID, groupID)
 	})
-	return change, err
+	return saved, err
 }
 
-// applyPendingScheduleChange makes change the user's current schedule and
-// deletes it. Deleting first, and skipping when nothing was deleted, makes
-// this safe when two replicas' sweeps pick up the same row.
+// applyPendingScheduleChange applies change to the user's current schedule
+// and deletes it. Deleting first, and skipping when nothing was deleted,
+// makes this safe when two replicas' sweeps pick up the same row.
 func applyPendingScheduleChange(db *gorm.DB, change models.PendingScheduleChange) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		res := tx.Delete(&models.PendingScheduleChange{}, change.ID)
@@ -161,13 +251,17 @@ func applyPendingScheduleChange(db *gorm.DB, change models.PendingScheduleChange
 		if res.RowsAffected == 0 {
 			return nil
 		}
-		_, err := replaceGroupScheduleForUser(tx, change.UserID, change.GroupID, pendingToInputs(change.Slots))
+		var current []models.ShiftSlot
+		if err := tx.Where("user_id = ? AND group_id = ?", change.UserID, change.GroupID).Find(&current).Error; err != nil {
+			return err
+		}
+		_, err := replaceGroupScheduleForUser(tx, change.UserID, change.GroupID, applyChangeTo(shiftSlotsToInputs(current), change))
 		return err
 	})
 }
 
 // applyDueScheduleChanges applies every pending change whose date has
-// arrived, oldest first so the latest one wins. scope narrows the query
+// arrived, oldest first so later ones layer on top. scope narrows the query
 // (e.g. to one user or group); nil means all.
 func applyDueScheduleChanges(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) error {
 	q := db.Where("effective_date <= ?", todayUTC())
@@ -234,10 +328,10 @@ func StartPendingScheduleSweep(db *gorm.DB, interval time.Duration) (stop func()
 	}
 }
 
-// pendingScheduleChangeResponse is one upcoming change. Added and Removed
-// compare it with the schedule in force the day before it takes effect
-// (current slots, or the previous pending change), so the UI can show a
-// short "what changes" summary.
+// pendingScheduleChangeResponse is one upcoming change. Slots is the whole
+// schedule from its date on; Added and Removed compare that with the
+// schedule in force the day before (current slots plus any earlier pending
+// changes), so the UI can show a short "what changes" summary.
 type pendingScheduleChangeResponse struct {
 	ID              uint                   `json:"id"`
 	EffectiveDate   string                 `json:"effective_date"`
@@ -303,7 +397,7 @@ func listPendingScheduleChanges(db *gorm.DB, userID uint, groupID string) ([]pen
 	out := make([]pendingScheduleChangeResponse, 0, len(changes))
 	prev := shiftSlotsToInputs(current)
 	for _, ch := range changes {
-		next := pendingToInputs(ch.Slots)
+		next := applyChangeTo(prev, ch)
 		added, removed := diffSlots(prev, next)
 		slots := make([]scheduleSlotResponse, 0, len(next))
 		for _, s := range next {
@@ -364,13 +458,15 @@ func saveScheduleRequest(c *gin.Context, db *gorm.DB, targetUserID, groupID uint
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"slots": toScheduleSlotResponses(current),
-		"pending_change": gin.H{
+	resp := gin.H{"slots": toScheduleSlotResponses(current)}
+	// No pending_change when the save matched the current schedule.
+	if change != nil {
+		resp["pending_change"] = gin.H{
 			"id":             change.ID,
 			"effective_date": change.EffectiveDate.Format(scheduleDateLayout),
-		},
-	})
+		}
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 // cancelPendingChange deletes change changeID if it belongs to userID in
@@ -381,13 +477,31 @@ func cancelPendingChange(c *gin.Context, db *gorm.DB, userID uint, groupID strin
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid change ID"})
 		return
 	}
-	res := db.Where("id = ? AND user_id = ? AND group_id = ?", changeID, userID, groupID).
-		Delete(&models.PendingScheduleChange{})
-	if res.Error != nil {
+	groupIDUint, err := strconv.ParseUint(groupID, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
+		return
+	}
+	var deleted int64
+	err = db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("id = ? AND user_id = ? AND group_id = ?", changeID, userID, groupIDUint).
+			Delete(&models.PendingScheduleChange{})
+		if res.Error != nil {
+			return res.Error
+		}
+		deleted = res.RowsAffected
+		if deleted == 0 {
+			return nil
+		}
+		// Coverage requests made for a shift only this change added no
+		// longer have a shift behind them.
+		return cancelOrphanedRequesterCoverageRequests(tx, userID, uint(groupIDUint))
+	})
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to cancel scheduled change"})
 		return
 	}
-	if res.RowsAffected == 0 {
+	if deleted == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Scheduled change not found"})
 		return
 	}

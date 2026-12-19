@@ -183,9 +183,12 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
         : scheduleApi.updateForMember(groupId, selectedUserId, slots, futureDate));
     request
       .then(res => {
+        // Upcoming changes are listed relative to the current schedule, so
+        // refresh them after any save.
+        loadPending();
         if (futureDate !== undefined) {
-          // The current schedule is unchanged until then: put the grid back
-          // to it and show the new change in the upcoming list.
+          // The server echoes the current schedule. It is unchanged unless
+          // the date turned out to be today in UTC, so sync the grid to it.
           const current = res?.data?.slots ?? savedSlots;
           setSelectedSlots(new Map(
             current
@@ -194,8 +197,10 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
           ));
           setSavedSlots(current);
           setEffectiveDate('');
-          toast.showSuccess(`Schedule change saved. It takes effect ${formatDateLabel(futureDate)}.`);
-          loadPending();
+          const pending = res?.data?.pending_change;
+          toast.showSuccess(pending
+            ? `Schedule change saved. It takes effect ${formatDateLabel(pending.effective_date)}.`
+            : 'Schedule saved.');
           return;
         }
         toast.showSuccess('Schedule saved.');

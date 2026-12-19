@@ -138,7 +138,7 @@ The application creates three default groups on first run:
 - `POST /api/groups/:groupId/updates` - Create new update
 
 ### Schedule (groups with scheduling enabled)
-- `GET|PUT /api/groups/:id/schedule/me` - Read or replace your recurring shifts. `PUT` takes `{"slots": [...], "effective_date": "YYYY-MM-DD"}`; leave `effective_date` out (or use today) to apply now, or give a future date to store it as an upcoming change
+- `GET|PUT /api/groups/:id/schedule/me` - Read or replace your recurring shifts. `PUT` takes `{"slots": [...], "effective_date": "YYYY-MM-DD"}`; leave `effective_date` out (or use today) to apply now, or give a future date to store it as an upcoming change. An upcoming change records only what that save adds and drops, so changes for different dates (and edits applied now) stack instead of undoing each other; saving again for the same date merges into that change
 - `GET /api/groups/:id/schedule/me/pending` - Your upcoming changes, each with what it adds and drops
 - `DELETE /api/groups/:id/schedule/me/pending/:changeId` - Cancel an upcoming change
 - `GET|PUT /api/groups/:id/schedule/:userId`, `GET /api/groups/:id/schedule/:userId/pending`, `DELETE /api/groups/:id/schedule/:userId/pending/:changeId` - The same for a member (group admin or site admin)

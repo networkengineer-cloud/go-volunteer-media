@@ -163,7 +163,7 @@ func TestUpdateMySchedule_EffectiveDate(t *testing.T) {
 		}
 	})
 
-	t.Run("saving again for the same date replaces the pending change", func(t *testing.T) {
+	t.Run("saving again for the same date merges into the pending change", func(t *testing.T) {
 		db, user, group := setupPendingTest(t)
 		r := pendingScheduleRouter(db, user.ID, false)
 		eff := dateOffset(5).Format(scheduleDateLayout)
@@ -176,8 +176,8 @@ func TestUpdateMySchedule_EffectiveDate(t *testing.T) {
 		}
 		var changes []models.PendingScheduleChange
 		db.Where("user_id = ?", user.ID).Find(&changes)
-		if len(changes) != 1 || changes[0].Slots[0].Hour != 10 {
-			t.Errorf("expected one pending change with the second save's slots, got %+v", changes)
+		if len(changes) != 1 || len(changes[0].Added) != 2 {
+			t.Errorf("expected one pending change adding both Monday slots, got %+v", changes)
 		}
 	})
 }
@@ -188,11 +188,12 @@ func TestListAndCancelMyPendingScheduleChanges(t *testing.T) {
 	AddUserToGroupWithAdmin(t, db, other.ID, group.ID, false)
 	db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 9, Cadence: "weekly"})
 	first := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: dateOffset(7), CreatedByUserID: user.ID,
-		Slots: []models.PendingScheduleSlot{{DayOfWeek: 2, Hour: 9, Cadence: "weekly"}, {DayOfWeek: 3, Hour: 10, Cadence: "weekly"}}}
+		Added: []models.PendingScheduleSlot{{DayOfWeek: 3, Hour: 10, Cadence: "weekly"}}}
 	second := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: dateOffset(14), CreatedByUserID: user.ID,
-		Slots: []models.PendingScheduleSlot{{DayOfWeek: 3, Hour: 10, Cadence: "biweekly_a"}}}
+		Added:   []models.PendingScheduleSlot{{DayOfWeek: 3, Hour: 10, Cadence: "biweekly_a"}},
+		Removed: []models.PendingScheduleSlot{{DayOfWeek: 2, Hour: 9, Cadence: "weekly"}}}
 	othersChange := models.PendingScheduleChange{UserID: other.ID, GroupID: group.ID, EffectiveDate: dateOffset(7), CreatedByUserID: other.ID,
-		Slots: []models.PendingScheduleSlot{}}
+		Removed: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 9, Cadence: "weekly"}}}
 	for _, ch := range []*models.PendingScheduleChange{&first, &second, &othersChange} {
 		if err := db.Create(ch).Error; err != nil {
 			t.Fatal(err)
@@ -307,9 +308,10 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 		tuesday, _ := time.Parse(scheduleDateLayout, nextWeekday(time.Tuesday))
 		orphan := createOpenCoverageRequest(t, db, group.ID, user.ID, 2, 9, tuesday)
 		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: todayUTC(), CreatedByUserID: user.ID,
-			Slots: []models.PendingScheduleSlot{{DayOfWeek: 5, Hour: 10, Cadence: "weekly"}}})
+			Added:   []models.PendingScheduleSlot{{DayOfWeek: 5, Hour: 10, Cadence: "weekly"}},
+			Removed: []models.PendingScheduleSlot{{DayOfWeek: 2, Hour: 9, Cadence: "weekly"}}})
 		future := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: dateOffset(30), CreatedByUserID: user.ID,
-			Slots: []models.PendingScheduleSlot{}}
+			Removed: []models.PendingScheduleSlot{{DayOfWeek: 5, Hour: 10, Cadence: "weekly"}}}
 		db.Create(&future)
 
 		if err := applyDueScheduleChanges(db, nil); err != nil {
@@ -342,7 +344,7 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 	t.Run("reading my schedule applies a due change", func(t *testing.T) {
 		db, user, group := setupPendingTest(t)
 		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: todayUTC(), CreatedByUserID: user.ID,
-			Slots: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}})
+			Added: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}})
 		r := pendingScheduleRouter(db, user.ID, false)
 		w := doPending(t, r, "GET", fmt.Sprintf("/groups/%d/schedule/me", group.ID), "")
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"day_of_week":1`) {
@@ -356,7 +358,7 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 	t.Run("the background sweep applies due changes", func(t *testing.T) {
 		db, user, group := setupPendingTest(t)
 		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: todayUTC(), CreatedByUserID: user.ID,
-			Slots: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}})
+			Added: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}})
 		stop := StartPendingScheduleSweep(db, time.Hour)
 		deadline := time.Now().Add(5 * time.Second)
 		for countSlots(db, user.ID, group.ID) != 1 && time.Now().Before(deadline) {
@@ -405,7 +407,8 @@ func TestPendingChange_OverviewAndCoverageUseScheduleForEachDate(t *testing.T) {
 	db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 5, Hour: 10, Cadence: "weekly"})
 	nextSunday := weekStartOf(todayUTC()).AddDate(0, 0, 7)
 	db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: nextSunday.AddDate(0, 0, 3), CreatedByUserID: user.ID,
-		Slots: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 9, Cadence: "weekly"}, {DayOfWeek: 4, Hour: 11, Cadence: "weekly"}}})
+		Added:   []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 9, Cadence: "weekly"}, {DayOfWeek: 4, Hour: 11, Cadence: "weekly"}},
+		Removed: []models.PendingScheduleSlot{{DayOfWeek: 2, Hour: 9, Cadence: "weekly"}, {DayOfWeek: 5, Hour: 10, Cadence: "weekly"}}})
 
 	r := pendingScheduleRouter(db, user.ID, false)
 	w := doPending(t, r, "GET", fmt.Sprintf("/groups/%d/schedule/overview?week_start=%s", group.ID, nextSunday.Format(scheduleDateLayout)), "")
@@ -446,11 +449,111 @@ func TestPendingChange_OverviewAndCoverageUseScheduleForEachDate(t *testing.T) {
 func TestRemoveMemberFromGroupDeletesPendingScheduleChanges(t *testing.T) {
 	db, member, group := setupPendingTest(t)
 	db.Create(&models.PendingScheduleChange{UserID: member.ID, GroupID: group.ID, EffectiveDate: dateOffset(3), CreatedByUserID: member.ID,
-		Slots: []models.PendingScheduleSlot{}})
+		Removed: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 9, Cadence: "weekly"}}})
 	if err := removeUserFromGroupAndSchedule(db, member, group); err != nil {
 		t.Fatal(err)
 	}
 	if countPending(db, member.ID, group.ID) != 0 {
 		t.Error("expected pending changes to be deleted with the membership")
+	}
+}
+
+func effectiveKeys(t *testing.T, db *gorm.DB, userID, groupID uint, date time.Time) map[[2]int]string {
+	t.Helper()
+	slots, err := effectiveSlotsForDate(db, userID, groupID, date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[[2]int]string, len(slots))
+	for _, s := range slots {
+		out[[2]int{s.DayOfWeek, s.Hour}] = s.Cadence
+	}
+	return out
+}
+
+// Pending changes are diffs, so changes for different dates, and immediate
+// edits made in between, layer instead of undoing each other.
+func TestPendingChanges_LayerInsteadOfOverwriting(t *testing.T) {
+	put := func(t *testing.T, r *gin.Engine, groupID uint, slots, eff string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"slots":%s}`, slots)
+		if eff != "" {
+			body = fmt.Sprintf(`{"slots":%s,"effective_date":"%s"}`, slots, eff)
+		}
+		if w := doPending(t, r, "PUT", fmt.Sprintf("/groups/%d/schedule/me", groupID), body); w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+	}
+
+	t.Run("an immediate edit is not undone by an earlier-saved future change", func(t *testing.T) {
+		db, user, group := setupPendingTest(t)
+		db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 9, Cadence: "weekly"})
+		r := pendingScheduleRouter(db, user.ID, false)
+		// Plan: add Thu 11 in 10 days. Then, today: drop Tue 9.
+		put(t, r, group.ID, `[{"day_of_week":2,"hour":9},{"day_of_week":4,"hour":11}]`, dateOffset(10).Format(scheduleDateLayout))
+		put(t, r, group.ID, `[]`, "")
+		got := effectiveKeys(t, db, user.ID, group.ID, dateOffset(10))
+		if len(got) != 1 || got[[2]int{4, 11}] != "weekly" {
+			t.Errorf("expected only Thu 11 from day 10, got %v", got)
+		}
+	})
+
+	t.Run("future changes on different dates both apply, and cancelling one keeps the other", func(t *testing.T) {
+		db, user, group := setupPendingTest(t)
+		r := pendingScheduleRouter(db, user.ID, false)
+		put(t, r, group.ID, `[{"day_of_week":1,"hour":9}]`, dateOffset(5).Format(scheduleDateLayout))
+		put(t, r, group.ID, `[{"day_of_week":2,"hour":9}]`, dateOffset(10).Format(scheduleDateLayout))
+		if got := effectiveKeys(t, db, user.ID, group.ID, dateOffset(10)); len(got) != 2 {
+			t.Errorf("expected Mon 9 and Tue 9 from day 10, got %v", got)
+		}
+		if got := effectiveKeys(t, db, user.ID, group.ID, dateOffset(6)); len(got) != 1 || got[[2]int{1, 9}] == "" {
+			t.Errorf("expected only Mon 9 on day 6, got %v", got)
+		}
+
+		var first models.PendingScheduleChange
+		db.Where("user_id = ? AND effective_date = ?", user.ID, dateOffset(5)).First(&first)
+		if w := doPending(t, r, "DELETE", fmt.Sprintf("/groups/%d/schedule/me/pending/%d", group.ID, first.ID), ""); w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+		if got := effectiveKeys(t, db, user.ID, group.ID, dateOffset(10)); len(got) != 1 || got[[2]int{2, 9}] == "" {
+			t.Errorf("expected only Tue 9 after cancelling the first change, got %v", got)
+		}
+	})
+
+	t.Run("a future save that matches the current schedule stores nothing", func(t *testing.T) {
+		db, user, group := setupPendingTest(t)
+		db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 9, Cadence: "weekly"})
+		r := pendingScheduleRouter(db, user.ID, false)
+		w := doPending(t, r, "PUT", fmt.Sprintf("/groups/%d/schedule/me", group.ID),
+			fmt.Sprintf(`{"slots":[{"day_of_week":2,"hour":9}],"effective_date":"%s"}`, dateOffset(3).Format(scheduleDateLayout)))
+		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "pending_change") {
+			t.Errorf("expected 200 without pending_change, got %d: %s", w.Code, w.Body.String())
+		}
+		if countPending(db, user.ID, group.ID) != 0 {
+			t.Error("expected no pending change")
+		}
+	})
+}
+
+func TestCancelPendingChange_CancelsCoverageRequestsOnItsAddedSlot(t *testing.T) {
+	db, user, group := setupPendingTest(t)
+	// A Thursday at least two days out, with the change taking effect the day before.
+	thu, _ := time.Parse(scheduleDateLayout, nextWeekday(time.Thursday))
+	if thu.AddDate(0, 0, -1).Before(dateOffset(1)) {
+		thu = thu.AddDate(0, 0, 7)
+	}
+	change := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: thu.AddDate(0, 0, -1), CreatedByUserID: user.ID,
+		Added: []models.PendingScheduleSlot{{DayOfWeek: 4, Hour: 11, Cadence: "weekly"}}}
+	db.Create(&change)
+	req := createOpenCoverageRequest(t, db, group.ID, user.ID, 4, 11, thu)
+
+	r := pendingScheduleRouter(db, user.ID, false)
+	if w := doPending(t, r, "DELETE", fmt.Sprintf("/groups/%d/schedule/me/pending/%d", group.ID, change.ID), ""); w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var reloaded models.ShiftCoverageRequest
+	db.First(&reloaded, req.ID)
+	if reloaded.Status != models.CoverageRequestCancelled {
+		t.Errorf("expected the request on the cancelled shift to be cancelled, got %s", reloaded.Status)
 	}
 }
