@@ -31,6 +31,7 @@ func setupActivityFeedTestDB(t *testing.T) *gorm.DB {
 		&models.Update{},
 		&models.CommentTag{},
 		&models.ShiftCoverageRequest{},
+		&models.PendingScheduleChange{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)

@@ -346,7 +346,8 @@ func AddUserToGroup(db *gorm.DB) gin.HandlerFunc {
 }
 
 // removeUserFromGroupAndSchedule removes the group membership association
-// and deletes any ShiftSlot rows the user has for that group, in a single
+// and deletes any ShiftSlot and PendingScheduleChange rows the user has for
+// that group, in a single
 // transaction - otherwise a stale schedule would silently reappear if they
 // rejoin the group later. It also blanket-cancels any non-cancelled
 // ShiftCoverageRequest in that group where the user is either the original
@@ -362,6 +363,9 @@ func removeUserFromGroupAndSchedule(db *gorm.DB, user *models.User, group *model
 			return err
 		}
 		if err := tx.Where("user_id = ? AND group_id = ?", user.ID, group.ID).Delete(&models.ShiftSlot{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ? AND group_id = ?", user.ID, group.ID).Delete(&models.PendingScheduleChange{}).Error; err != nil {
 			return err
 		}
 		return tx.Model(&models.ShiftCoverageRequest{}).

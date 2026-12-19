@@ -191,6 +191,11 @@ func main() {
 	// with multiple replicas — each group's send is claimed in the database.
 	stopWeeklyCoverageReminder := handlers.StartWeeklyCoverageReminder(db, emailService, 5*time.Minute)
 
+	// Pending schedule sweep: applies future-dated schedule changes once
+	// their effective date arrives. Safe with multiple replicas — each change
+	// is deleted inside the same transaction that applies it.
+	stopPendingScheduleSweep := handlers.StartPendingScheduleSweep(db, time.Hour)
+
 	// Load embedded frontend assets at startup
 	distFS, err := fs.Sub(frontend.DistFS, "dist")
 	if err != nil {
@@ -468,6 +473,8 @@ func main() {
 			group.PATCH("/weekly-coverage-reminder", handlers.UpdateGroupWeeklyCoverageReminder(db))
 			group.GET("/schedule/me", handlers.GetMySchedule(db))
 			group.PUT("/schedule/me", handlers.UpdateMySchedule(db))
+			group.GET("/schedule/me/pending", handlers.ListMyPendingScheduleChanges(db))
+			group.DELETE("/schedule/me/pending/:changeId", handlers.CancelMyPendingScheduleChange(db))
 			group.GET("/schedule/overview", handlers.GetGroupScheduleOverview(db))
 			group.GET("/schedule/coverage-requests", handlers.ListCoverageRequests(db))
 			group.POST("/schedule/coverage-requests", handlers.CreateCoverageRequest(db))
@@ -482,6 +489,8 @@ func main() {
 			group.DELETE("/schedule/coverage-requests/:requestId", handlers.CancelCoverageRequest(db))
 			group.GET("/schedule/:userId", handlers.GetMemberSchedule(db))
 			group.PUT("/schedule/:userId", handlers.UpdateMemberSchedule(db))
+			group.GET("/schedule/:userId/pending", handlers.ListMemberPendingScheduleChanges(db))
+			group.DELETE("/schedule/:userId/pending/:changeId", handlers.CancelMemberPendingScheduleChange(db))
 
 			// Content moderation - group admin or site admin can view deleted content
 			group.GET("/deleted-comments", handlers.GetDeletedComments(db))
@@ -618,7 +627,7 @@ func main() {
 	// push shutdown past Container Apps' 30s termination grace period. In
 	// parallel the total stays at the longest single wait.
 	var stopSweeps sync.WaitGroup
-	for _, stop := range []func(){stopEmbeddingSweep, stopCoverageDigestSweep, stopWeeklyCoverageReminder} {
+	for _, stop := range []func(){stopEmbeddingSweep, stopCoverageDigestSweep, stopWeeklyCoverageReminder, stopPendingScheduleSweep} {
 		stopSweeps.Go(stop)
 	}
 	stopSweeps.Wait()

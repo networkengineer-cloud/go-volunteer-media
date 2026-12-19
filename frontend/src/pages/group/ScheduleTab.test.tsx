@@ -4,7 +4,7 @@ import ScheduleTab from './ScheduleTab';
 import { scheduleApi, groupsApi } from '../../api/client';
 import { CanceledError } from 'axios';
 import type { AxiosResponse } from 'axios';
-import type { ScheduleResponse, GroupMember, ScheduleOverviewResponse, CoverageRequestListItem } from '../../api/client';
+import type { ScheduleResponse, GroupMember, ScheduleOverviewResponse, CoverageRequestListItem, PendingScheduleChangesResponse } from '../../api/client';
 import { ToastProvider } from '../../contexts/ToastContext';
 
 // DateRangePicker's own calendar-click mechanics are covered by its own
@@ -28,6 +28,10 @@ vi.mock('../../api/client', () => ({
     updateMine: vi.fn(),
     getForMember: vi.fn(),
     updateForMember: vi.fn(),
+    getMyPending: vi.fn(),
+    cancelMyPending: vi.fn(),
+    getMemberPending: vi.fn(),
+    cancelMemberPending: vi.fn(),
     getOverview: vi.fn(),
     listCoverageRequests: vi.fn(),
   },
@@ -49,6 +53,8 @@ describe('ScheduleTab', () => {
     vi.mocked(scheduleApi.getMine).mockResolvedValue({ data: { slots: [] } } as unknown as AxiosResponse<ScheduleResponse>);
     vi.mocked(scheduleApi.updateMine).mockResolvedValue({ data: { slots: [] } } as unknown as AxiosResponse<ScheduleResponse>);
     vi.mocked(groupsApi.getMembers).mockResolvedValue({ data: [] } as unknown as AxiosResponse<GroupMember[]>);
+    vi.mocked(scheduleApi.getMyPending).mockResolvedValue({ data: { changes: [] } } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
+    vi.mocked(scheduleApi.getMemberPending).mockResolvedValue({ data: { changes: [] } } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
     vi.mocked(scheduleApi.getOverview).mockResolvedValue({ data: { slots: [] } } as unknown as AxiosResponse<ScheduleOverviewResponse>);
     vi.mocked(scheduleApi.listCoverageRequests).mockResolvedValue({ data: [] } as unknown as AxiosResponse<CoverageRequestListItem[]>);
   });
@@ -78,6 +84,59 @@ describe('ScheduleTab', () => {
     await waitFor(() => {
       expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, [{ day_of_week: 3, hour: 10, cadence: 'weekly' }]);
     });
+  });
+
+  it('saving with a future effective date sends it and keeps the current schedule in the grid', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const futureIso = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+    vi.mocked(scheduleApi.updateMine).mockResolvedValue({
+      data: { slots: [], pending_change: { id: 7, effective_date: futureIso } },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+
+    vi.mocked(scheduleApi.getMyPending).mockClear();
+    renderScheduleTab(false);
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(1));
+
+    const slot = await screen.findByRole('cell', { name: 'Wed 10:00 AM' });
+    fireEvent.click(slot);
+    fireEvent.change(screen.getByLabelText(/effective from/i), { target: { value: futureIso } });
+    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+
+    await waitFor(() => {
+      expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, [{ day_of_week: 3, hour: 10, cadence: 'weekly' }], futureIso);
+    });
+    // Grid goes back to the (unchanged) current schedule, the date clears,
+    // and the upcoming list is refreshed.
+    await waitFor(() => expect(slot).toHaveAttribute('aria-pressed', 'false'));
+    expect(screen.getByLabelText(/effective from/i)).toHaveValue('');
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows upcoming changes and cancels one', async () => {
+    vi.mocked(scheduleApi.getMyPending).mockResolvedValue({
+      data: {
+        changes: [{
+          id: 5,
+          effective_date: '2099-01-05',
+          slots: [{ day_of_week: 3, hour: 10, cadence: 'weekly' }],
+          added: [{ day_of_week: 3, hour: 10, cadence: 'weekly' }],
+          removed: [{ day_of_week: 2, hour: 9, cadence: 'weekly' }],
+          created_by_user_id: 1,
+        }],
+      },
+    } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
+    vi.mocked(scheduleApi.cancelMyPending).mockResolvedValue({ data: { message: 'ok' } } as unknown as AxiosResponse<{ message: string }>);
+
+    renderScheduleTab(false);
+    const list = await screen.findByRole('region', { name: /upcoming changes/i });
+    expect(within(list).getByText(/adds wed 10:00 am/i)).toBeInTheDocument();
+    expect(within(list).getByText(/drops tue 9:00 am/i)).toBeInTheDocument();
+
+    fireEvent.click(within(list).getByRole('button', { name: /cancel change/i }));
+    await waitFor(() => expect(scheduleApi.cancelMyPending).toHaveBeenCalledWith(1, 5));
+    await waitFor(() => expect(screen.queryByRole('region', { name: /upcoming changes/i })).not.toBeInTheDocument());
   });
 
   it('does not show the volunteer picker for a non-admin member', async () => {

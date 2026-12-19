@@ -322,17 +322,17 @@ func createOneCoverageRequest(db *gorm.DB, groupIDUint, targetUserID uint, date 
 
 	var created models.ShiftCoverageRequest
 	err := db.Transaction(func(tx *gorm.DB) error {
-		var slot models.ShiftSlot
-		if err := tx.Where("user_id = ? AND group_id = ? AND day_of_week = ? AND hour = ?",
-			targetUserID, groupIDUint, int(date.Weekday()), hour).First(&slot).Error; err != nil {
-			return errNoMatchingSlot
+		// The schedule in force on date, so a pending future change counts.
+		hasSlot, err := hasEffectiveSlot(tx, targetUserID, groupIDUint, date, hour)
+		if err != nil {
+			return err
 		}
-		if !slotActiveForWeek(slot.Cadence, weekStartOf(date)) {
+		if !hasSlot {
 			return errNoMatchingSlot
 		}
 
 		var existing models.ShiftCoverageRequest
-		err := tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
+		err = tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
 			groupIDUint, targetUserID, date, hour, models.CoverageRequestCancelled).
 			First(&existing).Error
 		if err == nil {
@@ -878,17 +878,16 @@ func ReassignShiftsBatch(db *gorm.DB, emailService *email.Service, groupMeServic
 		for _, hour := range req.Hours {
 			var created models.ShiftCoverageRequest
 			err := db.Transaction(func(tx *gorm.DB) error {
-				var slot models.ShiftSlot
-				if err := tx.Where("user_id = ? AND group_id = ? AND day_of_week = ? AND hour = ?",
-					req.FromUserID, groupIDUint, int(date.Weekday()), hour).First(&slot).Error; err != nil {
-					return errNoMatchingSlot
+				hasSlot, err := hasEffectiveSlot(tx, req.FromUserID, groupIDUint, date, hour)
+				if err != nil {
+					return err
 				}
-				if !slotActiveForWeek(slot.Cadence, weekStartOf(date)) {
+				if !hasSlot {
 					return errNoMatchingSlot
 				}
 
 				var existing models.ShiftCoverageRequest
-				err := tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
+				err = tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
 					groupIDUint, req.FromUserID, date, hour, models.CoverageRequestCancelled).
 					First(&existing).Error
 				if err == nil {

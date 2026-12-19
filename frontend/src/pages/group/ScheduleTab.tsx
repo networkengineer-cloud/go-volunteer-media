@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { scheduleApi, groupsApi } from '../../api/client';
-import type { GroupMember, ScheduleSlot, ScheduleCadence } from '../../api/client';
+import type { GroupMember, PendingScheduleChange, ScheduleSlot, ScheduleCadence } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
 import SkeletonLoader from '../../components/SkeletonLoader';
 import ErrorState from '../../components/ErrorState';
@@ -10,8 +10,17 @@ import NeedsCoverageList from './NeedsCoverageList';
 import Modal from '../../components/Modal';
 import RequestCoverageRangeForm from './RequestCoverageRangeForm';
 import CadenceLegend from './CadenceLegend';
-import { DAYS, HOURS, slotKey, formatSlotRangeLabel, maxHourFor, nextCadence, rowHeaderFor } from './scheduleGrid';
+import UpcomingScheduleChanges from './UpcomingScheduleChanges';
+import { DAYS, HOURS, slotKey, formatDateLabel, formatSlotRangeLabel, maxHourFor, nextCadence, rowHeaderFor } from './scheduleGrid';
 import './ScheduleTab.css';
+
+// localTodayIso is today's date (YYYY-MM-DD) in the viewer's timezone, the
+// earliest value the "Effective from" picker allows.
+function localTodayIso(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 export interface ScheduleTabProps {
   groupId: number;
@@ -30,6 +39,10 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
   const [saving, setSaving] = useState(false);
   const [viewMode, setViewMode] = useState<'individual' | 'overview' | 'needs-coverage'>('individual');
   const [showRequestRangeModal, setShowRequestRangeModal] = useState(false);
+  // Blank means "apply now"; a future date stores the save as a pending change.
+  const [effectiveDate, setEffectiveDate] = useState('');
+  const [pendingChanges, setPendingChanges] = useState<PendingScheduleChange[]>([]);
+  const [cancellingChangeId, setCancellingChangeId] = useState<number | null>(null);
 
   // Cancels any in-flight request before starting a new one - matching
   // GroupPage.tsx's loadAnimals/loadActivityFeed AbortController pattern -
@@ -82,6 +95,48 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
     loadSchedule();
   }, [loadSchedule]);
 
+  // Upcoming (future-dated) changes for whoever's schedule is shown. A
+  // failure just leaves the list empty; the grid still works.
+  const pendingAbortControllerRef = useRef<AbortController | null>(null);
+  const loadPending = useCallback(() => {
+    pendingAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    pendingAbortControllerRef.current = controller;
+    const request = selectedUserId === null
+      ? scheduleApi.getMyPending(groupId, { signal: controller.signal })
+      : scheduleApi.getMemberPending(groupId, selectedUserId, { signal: controller.signal });
+    Promise.resolve(request)
+      .then(res => {
+        if (pendingAbortControllerRef.current === controller) {
+          setPendingChanges(res?.data?.changes ?? []);
+        }
+      })
+      .catch(() => {
+        if (pendingAbortControllerRef.current === controller) setPendingChanges([]);
+      });
+  }, [groupId, selectedUserId]);
+
+  useEffect(() => {
+    setPendingChanges([]);
+    setEffectiveDate('');
+    loadPending();
+    return () => pendingAbortControllerRef.current?.abort();
+  }, [loadPending]);
+
+  const handleCancelPending = (change: PendingScheduleChange) => {
+    setCancellingChangeId(change.id);
+    const request = selectedUserId === null
+      ? scheduleApi.cancelMyPending(groupId, change.id)
+      : scheduleApi.cancelMemberPending(groupId, selectedUserId, change.id);
+    request
+      .then(() => {
+        toast.showSuccess('Scheduled change cancelled.');
+        setPendingChanges(prev => prev.filter(c => c.id !== change.id));
+      })
+      .catch(() => toast.showError('Failed to cancel scheduled change.'))
+      .finally(() => setCancellingChangeId(null));
+  };
+
   // Cancel any in-flight schedule request on unmount so it can't set state
   // on an unmounted component.
   useEffect(() => {
@@ -116,12 +171,33 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
       const [dayOfWeek, hour] = key.split('-').map(Number);
       return { day_of_week: dayOfWeek, hour, cadence };
     });
+    // Today (or blank) applies now, so only a future date is sent.
+    const futureDate = effectiveDate && effectiveDate > localTodayIso() ? effectiveDate : undefined;
     setSaving(true);
-    const request = selectedUserId === null
-      ? scheduleApi.updateMine(groupId, slots)
-      : scheduleApi.updateForMember(groupId, selectedUserId, slots);
+    const request = futureDate === undefined
+      ? (selectedUserId === null
+        ? scheduleApi.updateMine(groupId, slots)
+        : scheduleApi.updateForMember(groupId, selectedUserId, slots))
+      : (selectedUserId === null
+        ? scheduleApi.updateMine(groupId, slots, futureDate)
+        : scheduleApi.updateForMember(groupId, selectedUserId, slots, futureDate));
     request
-      .then(() => {
+      .then(res => {
+        if (futureDate !== undefined) {
+          // The current schedule is unchanged until then: put the grid back
+          // to it and show the new change in the upcoming list.
+          const current = res?.data?.slots ?? savedSlots;
+          setSelectedSlots(new Map(
+            current
+              .filter(s => s.hour <= maxHourFor(s.day_of_week))
+              .map(s => [slotKey(s.day_of_week, s.hour), s.cadence ?? 'weekly'])
+          ));
+          setSavedSlots(current);
+          setEffectiveDate('');
+          toast.showSuccess(`Schedule change saved. It takes effect ${formatDateLabel(futureDate)}.`);
+          loadPending();
+          return;
+        }
         toast.showSuccess('Schedule saved.');
         setSavedSlots(slots.map(s => ({ day_of_week: s.day_of_week, hour: s.hour, cadence: s.cadence })));
       })
@@ -271,9 +347,32 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
             Weekdays: 8am–6:30pm · Weekends: 8am–4:30pm (last shift 90 min).
           </p>
 
-          <button type="button" className="btn-primary schedule-tab__save" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving…' : 'Save Schedule'}
-          </button>
+          <div className="schedule-tab__save-row">
+            <label className="schedule-tab__effective" htmlFor="schedule-effective-date">
+              Effective from
+              <input
+                id="schedule-effective-date"
+                type="date"
+                className="schedule-tab__effective-input"
+                min={localTodayIso()}
+                value={effectiveDate}
+                onChange={e => setEffectiveDate(e.target.value)}
+                aria-describedby="schedule-effective-hint"
+              />
+            </label>
+            <button type="button" className="btn-primary schedule-tab__save" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving…' : 'Save Schedule'}
+            </button>
+          </div>
+          <p id="schedule-effective-hint" className="schedule-tab__hours-caption">
+            Leave the date blank to apply now, or pick a future date to plan the change.
+          </p>
+
+          <UpcomingScheduleChanges
+            changes={pendingChanges}
+            onCancel={handleCancelPending}
+            cancellingId={cancellingChangeId}
+          />
         </>
       )}
 

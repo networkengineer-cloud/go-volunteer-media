@@ -13,6 +13,7 @@
 - **Flexible Storage**: Feature-flagged storage with PostgreSQL (default) or Azure Blob Storage
 - **Bulk Animal Management**: Bulk edit, CSV import/export for efficient animal management
 - **Updates Feed**: Share experiences and photos with group members
+- **Shift Scheduling**: Recurring weekly shifts, coverage requests, and schedule changes that can take effect on a future date
 - **Email Notifications**: Announcement emails to users (configurable per user)
 - **Admin Controls**: Admin users can create groups and manage user memberships
 - **Secure Deployment**: Docker-based deployment with non-root user
@@ -135,6 +136,13 @@ The application creates three default groups on first run:
 ### Updates
 - `GET /api/groups/:groupId/updates` - Get all updates for a group
 - `POST /api/groups/:groupId/updates` - Create new update
+
+### Schedule (groups with scheduling enabled)
+- `GET|PUT /api/groups/:id/schedule/me` - Read or replace your recurring shifts. `PUT` takes `{"slots": [...], "effective_date": "YYYY-MM-DD"}`; leave `effective_date` out (or use today) to apply now, or give a future date to store it as an upcoming change
+- `GET /api/groups/:id/schedule/me/pending` - Your upcoming changes, each with what it adds and drops
+- `DELETE /api/groups/:id/schedule/me/pending/:changeId` - Cancel an upcoming change
+- `GET|PUT /api/groups/:id/schedule/:userId`, `GET /api/groups/:id/schedule/:userId/pending`, `DELETE /api/groups/:id/schedule/:userId/pending/:changeId` - The same for a member (group admin or site admin)
+- Upcoming changes are applied by an hourly background sweep (and when that schedule is next read). Until then, the schedule overview and coverage requests use whichever schedule applies on each date
 
 ### User-Group Management (Admin Only)
 - `POST /api/admin/users/:userId/groups/:groupId` - Add user to group

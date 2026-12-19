@@ -1,9 +1,9 @@
 package handlers
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -21,9 +21,12 @@ type scheduleSlotInput struct {
 }
 
 // updateScheduleRequest is the body of PUT .../schedule/me and .../schedule/:userId.
-// The full slot set replaces whatever was previously stored.
+// The full slot set replaces whatever was previously stored. EffectiveDate
+// (YYYY-MM-DD, optional) defers the replacement: blank or today applies it
+// now, a future date stores it as a PendingScheduleChange.
 type updateScheduleRequest struct {
-	Slots []scheduleSlotInput `json:"slots"`
+	Slots         []scheduleSlotInput `json:"slots"`
+	EffectiveDate string              `json:"effective_date"`
 }
 
 // scheduleSlotResponse is one 1-hour slot in a schedule GET/PUT response.
@@ -127,14 +130,13 @@ func cancelOrphanedRequesterCoverageRequests(tx *gorm.DB, userID, groupID uint) 
 		return err
 	}
 	for _, r := range requests {
-		var slot models.ShiftSlot
-		err := tx.Where("group_id = ? AND user_id = ? AND day_of_week = ? AND hour = ?",
-			groupID, userID, int(r.Date.Weekday()), r.Hour).First(&slot).Error
-		stillActive := err == nil && slotActiveForWeek(slot.Cadence, weekStartOf(r.Date))
+		// Checked against the schedule in force on the request's date, so a
+		// pending future change counts for dates on or after it.
+		stillActive, err := hasEffectiveSlot(tx, userID, groupID, r.Date, r.Hour)
+		if err != nil {
+			return err
+		}
 		if !stillActive {
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
 			if err := tx.Model(&models.ShiftCoverageRequest{ID: r.ID}).
 				Update("status", models.CoverageRequestCancelled).Error; err != nil {
 				return err
@@ -218,6 +220,11 @@ func GetMySchedule(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		if err := applyDueScheduleChanges(db, scopeUserGroup(userIDUint, groupIDParam)); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
+			return
+		}
+
 		var slots []models.ShiftSlot
 		if err := db.Where("user_id = ? AND group_id = ?", userIDUint, groupIDParam).
 			Order("day_of_week, hour").Find(&slots).Error; err != nil {
@@ -230,7 +237,8 @@ func GetMySchedule(db *gorm.DB) gin.HandlerFunc {
 }
 
 // UpdateMySchedule replaces the caller's weekly shift slots for the given
-// group. Requires group membership (or site admin).
+// group, now or (with a future effective_date) on that date. Requires group
+// membership (or site admin).
 func UpdateMySchedule(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
@@ -260,24 +268,7 @@ func UpdateMySchedule(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		var req updateScheduleRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-			return
-		}
-
-		if err := validateScheduleSlots(req.Slots); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-
-		slots, err := replaceGroupScheduleForUser(db, userIDUint, uint(groupIDUint), req.Slots)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update schedule"})
-			return
-		}
-
-		c.JSON(http.StatusOK, gin.H{"slots": toScheduleSlotResponses(slots)})
+		saveScheduleRequest(c, db, userIDUint, uint(groupIDUint))
 	}
 }
 
@@ -411,6 +402,11 @@ func GetMemberSchedule(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		if err := applyDueScheduleChanges(db, scopeUserGroup(uint(targetUserID), groupIDParam)); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
+			return
+		}
+
 		var slots []models.ShiftSlot
 		if err := db.Where("user_id = ? AND group_id = ?", targetUserID, groupIDParam).
 			Order("day_of_week, hour").Find(&slots).Error; err != nil {
@@ -460,24 +456,7 @@ func UpdateMemberSchedule(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		var req updateScheduleRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-			return
-		}
-
-		if err := validateScheduleSlots(req.Slots); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-
-		slots, err := replaceGroupScheduleForUser(db, uint(targetUserID), uint(groupIDUint), req.Slots)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update schedule"})
-			return
-		}
-
-		c.JSON(http.StatusOK, gin.H{"slots": toScheduleSlotResponses(slots)})
+		saveScheduleRequest(c, db, uint(targetUserID), uint(groupIDUint))
 	}
 }
 
@@ -568,6 +547,11 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 		}
 		weekEnd := weekStart.AddDate(0, 0, 6)
 
+		if err := applyDueScheduleChanges(db, scopeGroup(groupIDParam)); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule overview"})
+			return
+		}
+
 		var slots []models.ShiftSlot
 		if err := db.Preload("User").Where("group_id = ?", groupIDParam).
 			Order("day_of_week, hour").Find(&slots).Error; err != nil {
@@ -575,22 +559,50 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		type slotBucket struct {
-			DayOfWeek int
-			Hour      int
-			Members   []models.ShiftSlot
+		// Pending future changes due by the end of the viewed week replace
+		// that member's slots from their effective date on.
+		var pending []models.PendingScheduleChange
+		if err := db.Preload("User").Where("group_id = ? AND effective_date <= ?", groupIDParam, weekEnd).
+			Order("effective_date, id").Find(&pending).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule overview"})
+			return
 		}
-		order := make([]slotBucket, 0)
-		bucketIndex := make(map[[2]int]int)
-		for _, s := range slots {
-			key := [2]int{s.DayOfWeek, s.Hour}
-			idx, exists := bucketIndex[key]
-			if !exists {
-				idx = len(order)
-				bucketIndex[key] = idx
-				order = append(order, slotBucket{DayOfWeek: s.DayOfWeek, Hour: s.Hour})
+		pendingByUser := make(map[uint][]models.PendingScheduleChange)
+		pendingUsers := make([]uint, 0)
+		for _, p := range pending {
+			if _, seen := pendingByUser[p.UserID]; !seen {
+				pendingUsers = append(pendingUsers, p.UserID)
 			}
-			order[idx].Members = append(order[idx].Members, s)
+			pendingByUser[p.UserID] = append(pendingByUser[p.UserID], p)
+		}
+		sort.Slice(pendingUsers, func(i, j int) bool { return pendingUsers[i] < pendingUsers[j] })
+
+		// slotsOn returns every member's slot on date's weekday under the
+		// schedule in force on that date, sorted by hour.
+		slotsOn := func(date time.Time) []models.ShiftSlot {
+			weekday := int(date.Weekday())
+			out := make([]models.ShiftSlot, 0)
+			for _, s := range slots {
+				if s.DayOfWeek == weekday && latestDueChange(pendingByUser[s.UserID], date) == nil {
+					out = append(out, s)
+				}
+			}
+			for _, uid := range pendingUsers {
+				p := latestDueChange(pendingByUser[uid], date)
+				if p == nil {
+					continue
+				}
+				for _, ps := range p.Slots {
+					if ps.DayOfWeek == weekday {
+						out = append(out, models.ShiftSlot{
+							UserID: uid, GroupID: p.GroupID, DayOfWeek: ps.DayOfWeek,
+							Hour: ps.Hour, Cadence: ps.Cadence, User: p.User,
+						})
+					}
+				}
+			}
+			sort.SliceStable(out, func(i, j int) bool { return out[i].Hour < out[j].Hour })
+			return out
 		}
 
 		var coverageRequests []models.ShiftCoverageRequest
@@ -647,13 +659,21 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		result := make([]scheduleOverviewSlot, 0)
-		for _, bucket := range order {
-			for offset := 0; offset < 7; offset++ {
-				date := weekStart.AddDate(0, 0, offset)
-				if int(date.Weekday()) != bucket.DayOfWeek {
-					continue
+		for offset := 0; offset < 7; offset++ {
+			date := weekStart.AddDate(0, 0, offset)
+			dateStr := date.Format("2006-01-02")
+			daySlots := slotsOn(date)
+			for i := 0; i < len(daySlots); {
+				j := i
+				for j < len(daySlots) && daySlots[j].Hour == daySlots[i].Hour {
+					j++
 				}
-				dateStr := date.Format("2006-01-02")
+				bucket := struct {
+					DayOfWeek int
+					Hour      int
+					Members   []models.ShiftSlot
+				}{DayOfWeek: int(date.Weekday()), Hour: daySlots[i].Hour, Members: daySlots[i:j]}
+				i = j
 				viewerSlotConflict := false
 				for _, cadence := range viewerSlotCadences[[2]int{bucket.DayOfWeek, bucket.Hour}] {
 					if slotActiveForWeek(cadence, weekStartOf(date)) {

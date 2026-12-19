@@ -145,6 +145,38 @@
   margin-top: 1rem;
 }
 
+/* Effective-from date picker beside Save. The row's margin replaces the
+   button's own, so .schedule-tab__save's margin is reset inside it. */
+.schedule-tab__save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.schedule-tab__save-row .schedule-tab__save {
+  margin-top: 0;
+  width: auto;
+}
+
+.schedule-tab__effective {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.schedule-tab__effective-input {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--neutral-300);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+
 /* width: auto overrides the unscoped, global .btn-secondary { width: 100% }
    rule from Login.css - same specificity as this selector, so without an
    explicit width here that page's rule still wins the cascade and
