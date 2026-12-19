@@ -332,7 +332,11 @@ func applyPendingScheduleChange(db *gorm.DB, change models.PendingScheduleChange
 
 // applyDueScheduleChanges applies every pending change whose date has
 // arrived, oldest first so later ones layer on top. scope narrows the query
-// (e.g. to one user or group); nil means all.
+// (e.g. to one user or group); nil means all. A change that fails to apply
+// doesn't stop the rest: the sweep covers every user, so one bad row must
+// not hold up everyone else's changes. Once a (user, group) has a failure,
+// its later changes are skipped so they can't be applied out of order.
+// Every failure is returned, joined.
 func applyDueScheduleChanges(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) error {
 	q := db.Where("effective_date <= ?", todayUTC())
 	if scope != nil {
@@ -342,12 +346,19 @@ func applyDueScheduleChanges(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) error {
 	if err := q.Order("effective_date, id").Find(&due).Error; err != nil {
 		return err
 	}
+	var errs []error
+	failed := make(map[[2]uint]bool)
 	for _, change := range due {
+		key := [2]uint{change.UserID, change.GroupID}
+		if failed[key] {
+			continue
+		}
 		if err := applyPendingScheduleChange(db, change); err != nil {
-			return err
+			failed[key] = true
+			errs = append(errs, fmt.Errorf("pending schedule change %d: %w", change.ID, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func scopeUserGroup(userID uint, groupID string) func(*gorm.DB) *gorm.DB {

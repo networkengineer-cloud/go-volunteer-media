@@ -345,6 +345,40 @@ func TestApplyDueScheduleChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("a change that fails to apply doesn't block other users' changes", func(t *testing.T) {
+		db, user, group := setupPendingTest(t)
+		other := CreateTestUser(t, db, "vol2", "vol2@test.com", "password123", false)
+		AddUserToGroupWithAdmin(t, db, other.ID, group.ID, false)
+		// Make inserting a ShiftSlot for user fail, as a stand-in for any
+		// per-row error.
+		if err := db.Callback().Create().Before("gorm:create").Register("test:fail_slot", func(tx *gorm.DB) {
+			if s, ok := tx.Statement.Dest.(*models.ShiftSlot); ok && s.UserID == user.ID {
+				_ = tx.AddError(fmt.Errorf("forced failure"))
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		bad := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: dateOffset(-1), CreatedByUserID: user.ID,
+			Added: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}}
+		db.Create(&bad)
+		// A later change for the same user must wait for the failed one.
+		laterSame := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: todayUTC(), CreatedByUserID: user.ID,
+			Removed: []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 8, Cadence: "weekly"}}}
+		db.Create(&laterSame)
+		db.Create(&models.PendingScheduleChange{UserID: other.ID, GroupID: group.ID, EffectiveDate: todayUTC(), CreatedByUserID: other.ID,
+			Added: []models.PendingScheduleSlot{{DayOfWeek: 3, Hour: 9, Cadence: "weekly"}}})
+
+		if err := applyDueScheduleChanges(db, nil); err == nil {
+			t.Error("expected the failure to be reported")
+		}
+		if countSlots(db, other.ID, group.ID) != 1 || countPending(db, other.ID, group.ID) != 0 {
+			t.Error("expected the other user's change to be applied despite the failure")
+		}
+		if countPending(db, user.ID, group.ID) != 2 {
+			t.Errorf("expected both of the failing user's changes kept for retry, got %d", countPending(db, user.ID, group.ID))
+		}
+	})
+
 	t.Run("reading my schedule applies a due change", func(t *testing.T) {
 		db, user, group := setupPendingTest(t)
 		db.Create(&models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: todayUTC(), CreatedByUserID: user.ID,
