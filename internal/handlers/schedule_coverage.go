@@ -40,15 +40,13 @@ var (
 // ClaimCoverageRequest and ReassignShiftsBatch, which both need to guarantee the
 // person ending up on the shift isn't double-booked.
 func hasConflictingCommitment(tx *gorm.DB, userID uint, date time.Time, hour int) (bool, error) {
-	var conflictingSlots []models.ShiftSlot
-	if err := tx.Where("user_id = ? AND day_of_week = ? AND hour = ?", userID, int(date.Weekday()), hour).
-		Find(&conflictingSlots).Error; err != nil {
+	// The schedule in force on date, so a pending future change counts.
+	commitments, err := loadUserCommitments(tx, userID)
+	if err != nil {
 		return false, err
 	}
-	for _, s := range conflictingSlots {
-		if slotActiveForWeek(s.Cadence, weekStartOf(date)) {
-			return true, nil
-		}
+	if commitments.hasSlotOn(date, hour) {
+		return true, nil
 	}
 	var conflictCount int64
 	if err := tx.Model(&models.ShiftCoverageRequest{}).
@@ -1009,42 +1007,40 @@ func claimConflictKey(date time.Time, hour int) string {
 	return fmt.Sprintf("%s-%d", date.Format("2006-01-02"), hour)
 }
 
-// loadUserConflictKeys loads every recurring ShiftSlot and already-claimed
-// ShiftCoverageRequest userID has (in any group - a real-world time
-// conflict doesn't respect group boundaries). Slots are returned as-is
-// (not pre-keyed) since whether a slot actually conflicts with a specific
-// coverage request depends on that request's date (biweekly parity), not
-// just its weekday/hour. claimKeys stays a flat set since a claimed
-// ShiftCoverageRequest is inherently tied to one exact date already.
-func loadUserConflictKeys(db *gorm.DB, userID uint) (slots []models.ShiftSlot, claimKeys map[string]struct{}, err error) {
-	if err := db.Where("user_id = ?", userID).Find(&slots).Error; err != nil {
-		return nil, nil, err
+// loadUserConflictKeys loads userID's recurring commitments (current slots
+// plus pending changes, in any group - a real-world time conflict doesn't
+// respect group boundaries) and already-claimed ShiftCoverageRequests.
+// Commitments stay unkeyed since whether one conflicts with a specific
+// coverage request depends on that request's date (pending changes,
+// biweekly parity), not just its weekday/hour. claimKeys stays a flat set
+// since a claimed ShiftCoverageRequest is inherently tied to one exact date.
+func loadUserConflictKeys(db *gorm.DB, userID uint) (commitments userCommitments, claimKeys map[string]struct{}, err error) {
+	commitments, err = loadUserCommitments(db, userID)
+	if err != nil {
+		return commitments, nil, err
 	}
 
 	var claimed []models.ShiftCoverageRequest
 	if err := db.Where("claimed_by_user_id = ? AND status = ?", userID, models.CoverageRequestClaimed).Find(&claimed).Error; err != nil {
-		return nil, nil, err
+		return commitments, nil, err
 	}
 	claimKeys = make(map[string]struct{}, len(claimed))
 	for _, r := range claimed {
 		claimKeys[claimConflictKey(r.Date, r.Hour)] = struct{}{}
 	}
-	return slots, claimKeys, nil
+	return commitments, claimKeys, nil
 }
 
 // isRequestClaimableGiven reports whether userID could claim req right
 // now, given userID's own conflict data (see loadUserConflictKeys): not
-// their own request, and no conflicting ShiftSlot (active on req's date's
-// week) or already-claimed coverage request at that exact date/hour.
-func isRequestClaimableGiven(req models.ShiftCoverageRequest, userID uint, slots []models.ShiftSlot, claimKeys map[string]struct{}) bool {
+// their own request, and no slot in force on req's date at that hour or
+// already-claimed coverage request at that exact date/hour.
+func isRequestClaimableGiven(req models.ShiftCoverageRequest, userID uint, commitments userCommitments, claimKeys map[string]struct{}) bool {
 	if req.RequestedByUserID == userID {
 		return false
 	}
-	weekStart := weekStartOf(req.Date)
-	for _, s := range slots {
-		if s.DayOfWeek == int(req.Date.Weekday()) && s.Hour == req.Hour && slotActiveForWeek(s.Cadence, weekStart) {
-			return false
-		}
+	if commitments.hasSlotOn(req.Date, req.Hour) {
+		return false
 	}
 	_, conflict := claimKeys[claimConflictKey(req.Date, req.Hour)]
 	return !conflict
@@ -1088,7 +1084,7 @@ func ListCoverageRequests(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		slots, claimKeys, err := loadUserConflictKeys(db, callerUserID)
+		commitments, claimKeys, err := loadUserConflictKeys(db, callerUserID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
@@ -1096,7 +1092,7 @@ func ListCoverageRequests(db *gorm.DB) gin.HandlerFunc {
 
 		items := make([]coverageRequestListItem, 0, len(requests))
 		for _, r := range requests {
-			claimable := isRequestClaimableGiven(r, callerUserID, slots, claimKeys)
+			claimable := isRequestClaimableGiven(r, callerUserID, commitments, claimKeys)
 			items = append(items, coverageRequestListItem{
 				ID:                r.ID,
 				GroupID:           r.GroupID,

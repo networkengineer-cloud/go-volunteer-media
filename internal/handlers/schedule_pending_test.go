@@ -151,7 +151,11 @@ func TestUpdateMySchedule_EffectiveDate(t *testing.T) {
 	t.Run("past and malformed dates are rejected", func(t *testing.T) {
 		db, user, group := setupPendingTest(t)
 		r := pendingScheduleRouter(db, user.ID, false)
-		for _, eff := range []string{dateOffset(-1).Format(scheduleDateLayout), "not-a-date"} {
+		for _, eff := range []string{
+			dateOffset(-1).Format(scheduleDateLayout),
+			dateOffset(maxEffectiveDateDays + 1).Format(scheduleDateLayout),
+			"not-a-date",
+		} {
 			w := doPending(t, r, "PUT", fmt.Sprintf("/groups/%d/schedule/me", group.ID),
 				fmt.Sprintf(`{"slots":[],"effective_date":"%s"}`, eff))
 			if w.Code != http.StatusBadRequest {
@@ -555,5 +559,76 @@ func TestCancelPendingChange_CancelsCoverageRequestsOnItsAddedSlot(t *testing.T)
 	db.First(&reloaded, req.ID)
 	if reloaded.Status != models.CoverageRequestCancelled {
 		t.Errorf("expected the request on the cancelled shift to be cancelled, got %s", reloaded.Status)
+	}
+}
+
+func TestConflictChecksUseScheduleInForceOnDate(t *testing.T) {
+	db, user, group := setupPendingTest(t)
+	before := dateOffset(0)
+	after := dateOffset(14)
+	dow := int(before.Weekday())
+	// Current: dow 10:00. From day 7: adds dow 9:00, drops dow 10:00.
+	db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: dow, Hour: 10, Cadence: "weekly"})
+	db.Create(&models.PendingScheduleChange{
+		UserID: user.ID, GroupID: group.ID, EffectiveDate: dateOffset(7), CreatedByUserID: user.ID,
+		Added:   []models.PendingScheduleSlot{{DayOfWeek: dow, Hour: 9, Cadence: "weekly"}},
+		Removed: []models.PendingScheduleSlot{{DayOfWeek: dow, Hour: 10, Cadence: "weekly"}},
+	})
+
+	cases := []struct {
+		name string
+		date time.Time
+		hour int
+		want bool
+	}{
+		{"pending add not yet in force", before, 9, false},
+		{"pending add in force", after, 9, true},
+		{"current slot before its drop", before, 10, true},
+		{"current slot after its drop", after, 10, false},
+	}
+	commitments, claimKeys, err := loadUserConflictKeys(db, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		got, err := hasConflictingCommitment(db, user.ID, tc.date, tc.hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("%s: hasConflictingCommitment = %v, want %v", tc.name, got, tc.want)
+		}
+		req := models.ShiftCoverageRequest{RequestedByUserID: user.ID + 100, Date: tc.date, Hour: tc.hour}
+		if claimable := isRequestClaimableGiven(req, user.ID, commitments, claimKeys); claimable == tc.want {
+			t.Errorf("%s: isRequestClaimableGiven = %v, want %v", tc.name, claimable, !tc.want)
+		}
+	}
+}
+
+func TestSave_AppliesDueChangeBeforeNewerSave(t *testing.T) {
+	db, user, group := setupPendingTest(t)
+	// A change due today that the sweep hasn't applied yet.
+	db.Create(&models.PendingScheduleChange{
+		UserID: user.ID, GroupID: group.ID, EffectiveDate: todayUTC(), CreatedByUserID: user.ID,
+		Added:   []models.PendingScheduleSlot{{DayOfWeek: 1, Hour: 9, Cadence: "weekly"}},
+		Removed: []models.PendingScheduleSlot{},
+	})
+	r := pendingScheduleRouter(db, user.ID, false)
+	w := doPending(t, r, "PUT", fmt.Sprintf("/groups/%d/schedule/me", group.ID),
+		`{"slots":[{"day_of_week":2,"hour":10}]}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if countPending(db, user.ID, group.ID) != 0 {
+		t.Error("expected the due change to be consumed by the save")
+	}
+	// A later sweep must not re-add Monday 9:00 over the newer save.
+	if err := applyDueScheduleChanges(db, nil); err != nil {
+		t.Fatal(err)
+	}
+	var slots []models.ShiftSlot
+	db.Where("user_id = ? AND group_id = ?", user.ID, group.ID).Find(&slots)
+	if len(slots) != 1 || slots[0].DayOfWeek != 2 || slots[0].Hour != 10 {
+		t.Errorf("expected only the newer save's Tuesday 10:00 slot, got %+v", slots)
 	}
 }

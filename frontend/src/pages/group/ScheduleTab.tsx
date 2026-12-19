@@ -132,6 +132,9 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
       .then(() => {
         toast.showSuccess('Scheduled change cancelled.');
         setPendingChanges(prev => prev.filter(c => c.id !== change.id));
+        // Later changes are summarised relative to the ones before them, so
+        // refetch to get their "Adds"/"Drops" right without this one.
+        loadPending();
       })
       .catch(() => toast.showError('Failed to cancel scheduled change.'))
       .finally(() => setCancellingChangeId(null));

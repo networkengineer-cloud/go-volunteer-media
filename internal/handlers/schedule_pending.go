@@ -31,6 +31,12 @@ const scheduleDateLayout = "2006-01-02"
 
 var errPastEffectiveDate = errors.New("effective_date cannot be in the past")
 
+// maxEffectiveDateDays caps how far ahead a change can be planned, which
+// also bounds how many pending changes one user can have per group.
+const maxEffectiveDateDays = 366
+
+var errFarEffectiveDate = fmt.Errorf("effective_date cannot be more than %d days ahead", maxEffectiveDateDays)
+
 // todayUTC is today's date at UTC midnight, the same "today" the coverage
 // request handlers use.
 func todayUTC() time.Time {
@@ -50,6 +56,9 @@ func parseEffectiveDate(raw string) (date time.Time, future bool, err error) {
 	}
 	if parsed.Before(today) {
 		return time.Time{}, false, errPastEffectiveDate
+	}
+	if parsed.After(today.AddDate(0, 0, maxEffectiveDateDays)) {
+		return time.Time{}, false, errFarEffectiveDate
 	}
 	return parsed, parsed.After(today), nil
 }
@@ -195,6 +204,67 @@ func hasEffectiveSlot(tx *gorm.DB, userID, groupID uint, date time.Time, hour in
 		}
 	}
 	return false, nil
+}
+
+// userCommitments is a user's recurring schedule in every group they're in:
+// current slots plus pending changes, so "is this person already on a shift
+// then?" can be answered for any date. A time conflict doesn't respect
+// group boundaries, so it isn't scoped to one group.
+type userCommitments struct {
+	current map[uint][]scheduleSlotInput
+	pending map[uint][]models.PendingScheduleChange
+}
+
+func loadUserCommitments(tx *gorm.DB, userID uint) (userCommitments, error) {
+	u := userCommitments{
+		current: make(map[uint][]scheduleSlotInput),
+		pending: make(map[uint][]models.PendingScheduleChange),
+	}
+	var slots []models.ShiftSlot
+	if err := tx.Where("user_id = ?", userID).Find(&slots).Error; err != nil {
+		return u, err
+	}
+	for _, s := range slots {
+		u.current[s.GroupID] = append(u.current[s.GroupID],
+			scheduleSlotInput{DayOfWeek: s.DayOfWeek, Hour: s.Hour, Cadence: s.Cadence})
+	}
+	var changes []models.PendingScheduleChange
+	if err := tx.Where("user_id = ?", userID).Order("effective_date, id").Find(&changes).Error; err != nil {
+		return u, err
+	}
+	for _, ch := range changes {
+		u.pending[ch.GroupID] = append(u.pending[ch.GroupID], ch)
+	}
+	return u, nil
+}
+
+// hasSlotOn reports whether, under the schedule in force on date, the user
+// has a slot in any group at date's weekday and hour that is active that week.
+func (u userCommitments) hasSlotOn(date time.Time, hour int) bool {
+	weekday := int(date.Weekday())
+	weekStart := weekStartOf(date)
+	matches := func(slots []scheduleSlotInput) bool {
+		for _, s := range slots {
+			if s.DayOfWeek == weekday && s.Hour == hour && slotActiveForWeek(s.Cadence, weekStart) {
+				return true
+			}
+		}
+		return false
+	}
+	for groupID, base := range u.current {
+		if matches(layerChanges(base, u.pending[groupID], date)) {
+			return true
+		}
+	}
+	for groupID, changes := range u.pending {
+		if _, seen := u.current[groupID]; seen {
+			continue
+		}
+		if matches(layerChanges(nil, changes, date)) {
+			return true
+		}
+	}
+	return false
 }
 
 // savePendingScheduleChange records the edit that turns userID's current
@@ -433,6 +503,14 @@ func saveScheduleRequest(c *gin.Context, db *gorm.DB, targetUserID, groupID uint
 	date, future, err := parseEffectiveDate(req.EffectiveDate)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Bring the stored schedule up to date first. Otherwise a change due
+	// today but not yet swept would be diffed against stale slots, or would
+	// later be applied on top of (and undo part of) this newer save.
+	if err := applyDueScheduleChanges(db, scopeUserGroup(targetUserID, strconv.FormatUint(uint64(groupID), 10))); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update schedule"})
 		return
 	}
 

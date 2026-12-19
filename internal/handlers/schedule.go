@@ -638,25 +638,13 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// The viewer's own recurring commitments across every group they're
-		// in, and any request they've already claimed this week - both feed
-		// the per-slot "conflict" flag.
-		var viewerSlots []models.ShiftSlot
-		if err := db.Where("user_id = ?", callerUserID).Find(&viewerSlots).Error; err != nil {
+		// in (pending changes included, so each date uses the schedule in
+		// force then), and any request they've already claimed this week -
+		// both feed the per-slot "conflict" flag.
+		viewerCommitments, err := loadUserCommitments(db, callerUserID)
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule overview"})
 			return
-		}
-		// viewerSlots is queried across ALL of the viewer's groups (no
-		// group_id filter), and the per-group unique index allows the same
-		// (day_of_week, hour) to legitimately occur more than once - e.g. a
-		// weekly slot in one group and a biweekly slot at the same day/hour
-		// in another. Keep every matching slot's cadence per key (not just
-		// the last one iterated) so the conflict check below can OR across
-		// all of them, matching the old single-boolean viewerBusy semantics
-		// where any match at all made the slot busy.
-		viewerSlotCadences := make(map[[2]int][]string, len(viewerSlots))
-		for _, s := range viewerSlots {
-			key := [2]int{s.DayOfWeek, s.Hour}
-			viewerSlotCadences[key] = append(viewerSlotCadences[key], s.Cadence)
 		}
 		viewerClaimedBusy := make(map[dateHourKey]bool)
 		for _, r := range coverageRequests {
@@ -681,14 +669,7 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 					Members   []models.ShiftSlot
 				}{DayOfWeek: int(date.Weekday()), Hour: daySlots[i].Hour, Members: daySlots[i:j]}
 				i = j
-				viewerSlotConflict := false
-				for _, cadence := range viewerSlotCadences[[2]int{bucket.DayOfWeek, bucket.Hour}] {
-					if slotActiveForWeek(cadence, weekStartOf(date)) {
-						viewerSlotConflict = true
-						break
-					}
-				}
-				conflict := viewerSlotConflict ||
+				conflict := viewerCommitments.hasSlotOn(date, bucket.Hour) ||
 					viewerClaimedBusy[dateHourKey{Date: dateStr, Hour: bucket.Hour}]
 
 				members := make([]scheduleOverviewMember, 0, len(bucket.Members)+1)

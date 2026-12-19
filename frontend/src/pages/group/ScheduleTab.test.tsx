@@ -142,15 +142,24 @@ describe('ScheduleTab', () => {
         }],
       },
     } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
-    vi.mocked(scheduleApi.cancelMyPending).mockResolvedValue({ data: { message: 'ok' } } as unknown as AxiosResponse<{ message: string }>);
+    vi.mocked(scheduleApi.cancelMyPending).mockImplementation(async () => {
+      // After the cancel, the server no longer lists it.
+      vi.mocked(scheduleApi.getMyPending).mockResolvedValue({
+        data: { changes: [] },
+      } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
+      return { data: { message: 'ok' } } as unknown as AxiosResponse<{ message: string }>;
+    });
 
     renderScheduleTab(false);
     const list = await screen.findByRole('region', { name: /upcoming changes/i });
     expect(within(list).getByText(/adds wed 10:00 am/i)).toBeInTheDocument();
     expect(within(list).getByText(/drops tue 9:00 am/i)).toBeInTheDocument();
 
+    const loadsBeforeCancel = vi.mocked(scheduleApi.getMyPending).mock.calls.length;
     fireEvent.click(within(list).getByRole('button', { name: /cancel change/i }));
     await waitFor(() => expect(scheduleApi.cancelMyPending).toHaveBeenCalledWith(1, 5));
+    // The list is refetched so later changes' summaries stay accurate.
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(loadsBeforeCancel + 1));
     await waitFor(() => expect(screen.queryByRole('region', { name: /upcoming changes/i })).not.toBeInTheDocument());
   });
 
