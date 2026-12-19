@@ -145,3 +145,36 @@ resource "cloudflare_dns_record" "apex_domain" {
 
   comment = "Apex domain (flattened CNAME to infrastructure domain)"
 }
+
+# Block obvious scanner probes (/.env, /.git, *.php, WordPress paths) at the
+# Cloudflare edge so they never reach the container. Off by default: applying
+# it needs a CLOUDFLARE_API_TOKEN with Zone > WAF > Edit, and it creates the
+# zone's single http_request_firewall_custom entrypoint ruleset, which fails if
+# custom rules were already made in the dashboard (import that ruleset first).
+# The app returns 404 for these paths regardless; this only saves the origin
+# the traffic. It does not cover requests sent straight to the Container App
+# FQDN, which bypass Cloudflare.
+resource "cloudflare_ruleset" "scanner_probe_block" {
+  count = var.cloudflare_block_scanner_probes && var.cloudflare_zone_id != "" ? 1 : 0
+
+  zone_id     = var.cloudflare_zone_id
+  name        = "Block scanner probes"
+  description = "Managed by Terraform (terraform/environments/prod/cloudflare.tf)"
+  kind        = "zone"
+  phase       = "http_request_firewall_custom"
+
+  rules = [
+    {
+      ref         = "block_scanner_probes"
+      description = "Block dotfile, PHP and WordPress probes"
+      action      = "block"
+      expression  = <<-EOT
+        (not starts_with(http.request.uri.path, "/.well-known/") and http.request.uri.path contains "/.")
+        or ends_with(lower(http.request.uri.path), ".php")
+        or lower(http.request.uri.path) contains ".php/"
+        or lower(http.request.uri.path) contains "/wp-"
+        or lower(http.request.uri.path) contains "/xmlrpc"
+      EOT
+    }
+  ]
+}

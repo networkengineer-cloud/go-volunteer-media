@@ -545,22 +545,7 @@ func main() {
 		protected.POST("/bulk-animals/bulk-update", handlers.BulkUpdateAnimals(db))
 	}
 
-	// Serve frontend from embedded filesystem (guarantees correct MIME types)
-	router.GET("/", func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
-	})
-	router.GET("/favicon.svg", func(c *gin.Context) {
-		c.FileFromFS("favicon.svg", http.FS(distFS))
-	})
-	router.GET("/vite.svg", func(c *gin.Context) {
-		c.FileFromFS("vite.svg", http.FS(distFS))
-	})
-	router.StaticFS("/assets", http.FS(assetsSubFS))
-
-	// Serve index.html for all non-API routes (SPA routing)
-	router.NoRoute(func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
-	})
+	registerFrontendRoutes(router, distFS, indexBytes, assetsSubFS)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -664,6 +649,6 @@ func main() {
 // comment.
 func registerCoreMiddleware(router *gin.Engine, serviceName string) {
 	router.Use(gin.Recovery())
-	router.Use(otelgin.Middleware(serviceName))
+	router.Use(otelgin.Middleware(serviceName, otelgin.WithGinMetricAttributeFn(unmatchedRouteMetricAttrs)))
 	router.Use(gin.Recovery())
 }

@@ -362,3 +362,9 @@ variable "cloudflare_zone_id" {
 #     error_message = "cloudflare_api_token must be set when custom_domain is provided."
 #   }
 # }
+
+variable "cloudflare_block_scanner_probes" {
+  type        = bool
+  description = "Create a Cloudflare WAF custom rule that blocks scanner probes (/.env, /.git, *.php, /wp-*). Needs a Cloudflare API token with Zone WAF edit permission."
+  default     = false
+}
