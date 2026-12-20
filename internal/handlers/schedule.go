@@ -108,7 +108,7 @@ func replaceGroupScheduleForUser(db *gorm.DB, userID, groupID uint, slots []sche
 		if err := cancelOrphanedRequesterCoverageRequests(tx, userID, groupID); err != nil {
 			return err
 		}
-		if err := cancelRedundantClaimsForNewSlots(tx, userID, groupID, slots); err != nil {
+		if err := cancelRedundantClaims(tx, userID, groupID); err != nil {
 			return err
 		}
 		return nil
@@ -146,46 +146,31 @@ func cancelOrphanedRequesterCoverageRequests(tx *gorm.DB, userID, groupID uint) 
 	return nil
 }
 
-// cancelRedundantClaimsForNewSlots cancels any ShiftCoverageRequest this
-// user has CLAIMED (covering someone else's shift) whose weekday/hour now
-// collides with a slot they just added to their own recurring schedule AND
-// is actually active (per slotActiveForWeek) on that claim's specific date.
-// Once they're recurring on that slot themselves for that date's week, the
-// one-off "covering" arrangement for the same weekday/hour is redundant and
-// would otherwise render them twice in the effective roster - once as a
-// normal member, once as the covering claimant. A day/hour match alone
-// isn't enough: a biweekly new slot that's inactive on the claim's date
-// doesn't actually conflict, so cancelling would silently un-cover a shift
-// the user already agreed to take.
-func cancelRedundantClaimsForNewSlots(tx *gorm.DB, userID, groupID uint, slots []scheduleSlotInput) error {
-	if len(slots) == 0 {
-		return nil
-	}
-	newSlotsByKey := make(map[[2]int][]string, len(slots))
-	for _, s := range slots {
-		key := [2]int{s.DayOfWeek, s.Hour}
-		newSlotsByKey[key] = append(newSlotsByKey[key], s.Cadence)
-	}
-
+// cancelRedundantClaims cancels any ShiftCoverageRequest this user has
+// CLAIMED (covering someone else's shift) when their own schedule in force
+// on that claim's date (current slots plus pending changes due by then, see
+// hasEffectiveSlot) has an active slot at the same weekday/hour. Once
+// they're recurring on that slot themselves for that date, the one-off
+// "covering" arrangement is redundant and would otherwise render them twice
+// in the effective roster - once as a normal member, once as the covering
+// claimant. Checking the schedule for the claim's date, not just the slots
+// being saved, matters both ways: a biweekly slot that's inactive that week
+// doesn't conflict, and neither does a slot a pending change drops before
+// the claim's date - the claim checks allowed the claim for that reason, so
+// cancelling it would silently un-cover a shift the user agreed to take.
+// Must run inside the same transaction as the schedule change, after it.
+func cancelRedundantClaims(tx *gorm.DB, userID, groupID uint) error {
 	var claims []models.ShiftCoverageRequest
 	if err := tx.Where("group_id = ? AND claimed_by_user_id = ? AND status = ?",
 		groupID, userID, models.CoverageRequestClaimed).Find(&claims).Error; err != nil {
 		return err
 	}
 	for _, r := range claims {
-		cadences := newSlotsByKey[[2]int{int(r.Date.Weekday()), r.Hour}]
-		if cadences == nil {
-			continue
+		redundant, err := hasEffectiveSlot(tx, userID, groupID, r.Date, r.Hour)
+		if err != nil {
+			return err
 		}
-		weekStart := weekStartOf(r.Date)
-		conflicts := false
-		for _, cadence := range cadences {
-			if slotActiveForWeek(cadence, weekStart) {
-				conflicts = true
-				break
-			}
-		}
-		if conflicts {
+		if redundant {
 			if err := tx.Model(&models.ShiftCoverageRequest{ID: r.ID}).
 				Update("status", models.CoverageRequestCancelled).Error; err != nil {
 				return err
@@ -220,19 +205,8 @@ func GetMySchedule(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		if err := applyDueScheduleChanges(db, scopeUserGroup(userIDUint, groupIDParam)); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
-			return
-		}
-
-		var slots []models.ShiftSlot
-		if err := db.Where("user_id = ? AND group_id = ?", userIDUint, groupIDParam).
-			Order("day_of_week, hour").Find(&slots).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
-			return
-		}
-
-		c.JSON(http.StatusOK, gin.H{"slots": toScheduleSlotResponses(slots)})
+		applyDueBeforeRead(db, scopeUserGroup(userIDUint, groupIDParam))
+		writeScheduleForDate(c, db, userIDUint, groupIDParam)
 	}
 }
 
@@ -402,19 +376,8 @@ func GetMemberSchedule(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		if err := applyDueScheduleChanges(db, scopeUserGroup(uint(targetUserID), groupIDParam)); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
-			return
-		}
-
-		var slots []models.ShiftSlot
-		if err := db.Where("user_id = ? AND group_id = ?", targetUserID, groupIDParam).
-			Order("day_of_week, hour").Find(&slots).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
-			return
-		}
-
-		c.JSON(http.StatusOK, gin.H{"slots": toScheduleSlotResponses(slots)})
+		applyDueBeforeRead(db, scopeUserGroup(uint(targetUserID), groupIDParam))
+		writeScheduleForDate(c, db, uint(targetUserID), groupIDParam)
 	}
 }
 
@@ -547,10 +510,7 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 		}
 		weekEnd := weekStart.AddDate(0, 0, 6)
 
-		if err := applyDueScheduleChanges(db, scopeGroup(groupIDParam)); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule overview"})
-			return
-		}
+		applyDueBeforeRead(db, scopeGroup(groupIDParam))
 
 		var slots []models.ShiftSlot
 		if err := db.Preload("User").Where("group_id = ?", groupIDParam).
@@ -704,7 +664,7 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 					members = append(members, m)
 				}
 				// Dedupe-by-user_id guard: even with the root-cause fix in
-				// replaceGroupScheduleForUser (cancelRedundantClaimsForNewSlots),
+				// replaceGroupScheduleForUser (cancelRedundantClaims),
 				// this backstop ensures no future code path can ever produce a
 				// duplicate member in one slot's output - e.g. a "normal" entry
 				// from a ShiftSlot and a "covering" entry from a stale claim for

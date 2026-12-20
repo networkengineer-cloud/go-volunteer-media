@@ -58,12 +58,15 @@ test.describe('Schedule effective date', () => {
     await page.goto(`/groups/${groupId}`);
     await page.getByRole('tab', { name: /schedule/i }).click();
 
+    // Picking the date first loads the schedule in force then; the edit is
+    // made on top of it.
+    await page.getByLabel(/effective from/i).fill(localIsoDaysFromNow(7));
+    const save = page.getByRole('button', { name: /save schedule/i });
+    await expect(save).toBeEnabled();
     const cell = page.getByRole('cell', { name: 'Wed 10:00 AM' });
     await cell.click();
     await expect(cell).toHaveAttribute('aria-pressed', 'true');
-
-    await page.getByLabel(/effective from/i).fill(localIsoDaysFromNow(7));
-    await page.getByRole('button', { name: /save schedule/i }).click();
+    await save.click();
 
     // The current schedule is unchanged until the date arrives.
     await expect(cell).toHaveAttribute('aria-pressed', 'false');

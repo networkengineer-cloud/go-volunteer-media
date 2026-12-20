@@ -15,12 +15,13 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Future-dated schedule changes. A schedule save (PUT .../schedule/me or
 // .../schedule/:userId) with an effective_date after today is stored as a
-// PendingScheduleChange diff (what it adds and drops relative to the current
-// schedule the volunteer edited) instead of replacing ShiftSlot rows. The
+// PendingScheduleChange diff (what it adds and drops relative to the
+// schedule in force the day before) instead of replacing ShiftSlot rows. The
 // schedule in force on any date is the current slots with every change due
 // by then layered on top, oldest first. A change is applied - through
 // replaceGroupScheduleForUser, so orphaned coverage requests are still
@@ -37,16 +38,21 @@ const maxEffectiveDateDays = 366
 
 var errFarEffectiveDate = fmt.Errorf("effective_date cannot be more than %d days ahead", maxEffectiveDateDays)
 
-// todayUTC is today's date at UTC midnight, the same "today" the coverage
-// request handlers use.
-func todayUTC() time.Time {
-	return time.Now().UTC().Truncate(24 * time.Hour)
+// scheduleToday is today's date in the shelter's time zone (see
+// shelterLocation), stored as UTC midnight like every other schedule date.
+// It decides whether a save applies now or is pending, and when a pending
+// change is applied. Using UTC here would turn an evening save "for
+// tomorrow" in the US into a save for today, and apply changes hours before
+// the shelter's day has ended.
+func scheduleToday() time.Time {
+	y, m, d := time.Now().In(shelterLocation()).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // parseEffectiveDate parses an optional YYYY-MM-DD effective date. Blank or
 // today means "apply now" (future=false). A past date is rejected.
 func parseEffectiveDate(raw string) (date time.Time, future bool, err error) {
-	today := todayUTC()
+	today := scheduleToday()
 	if raw == "" {
 		return today, false, nil
 	}
@@ -124,42 +130,6 @@ func applyChangeTo(base []scheduleSlotInput, change models.PendingScheduleChange
 	}
 	sortSlotInputs(out)
 	return out
-}
-
-// mergeChange folds newer's diff into existing (same date): for each
-// day/hour, newer's add or drop wins.
-func mergeChange(existing, newer models.PendingScheduleChange) (added, removed []models.PendingScheduleSlot) {
-	type op struct {
-		slot   models.PendingScheduleSlot
-		remove bool
-	}
-	ops := make(map[[2]int]op)
-	order := make([][2]int, 0)
-	put := func(s models.PendingScheduleSlot, remove bool) {
-		key := [2]int{s.DayOfWeek, s.Hour}
-		if _, seen := ops[key]; !seen {
-			order = append(order, key)
-		}
-		ops[key] = op{slot: s, remove: remove}
-	}
-	for _, ch := range []models.PendingScheduleChange{existing, newer} {
-		for _, s := range ch.Removed {
-			put(s, true)
-		}
-		for _, s := range ch.Added {
-			put(s, false)
-		}
-	}
-	added = make([]models.PendingScheduleSlot, 0)
-	removed = make([]models.PendingScheduleSlot, 0)
-	for _, key := range order {
-		if o := ops[key]; o.remove {
-			removed = append(removed, o.slot)
-		} else {
-			added = append(added, o.slot)
-		}
-	}
-	return added, removed
 }
 
 // layerChanges applies every change due on or before date to base. changes
@@ -267,44 +237,50 @@ func (u userCommitments) hasSlotOn(date time.Time, hour int) bool {
 	return false
 }
 
-// savePendingScheduleChange records the edit that turns userID's current
-// schedule in groupID into slots, to take effect on date. An edit already
-// pending for that same date is merged with it (the new save wins per
-// day/hour). Returns nil when there is nothing to store. Coverage requests
-// the user made that no longer match their schedule on their date are
-// cancelled, just as an immediate save does.
+// savePendingScheduleChange makes slots userID's schedule in groupID from
+// date on. It stores the diff against the schedule in force the day before
+// (current slots plus any earlier pending changes), replacing a change
+// already pending for that same date, so an earlier pending change can be
+// edited or undone from a later date. Changes dated after date still layer
+// on top. Returns nil when slots match the schedule before date, in which
+// case nothing is stored. Coverage requests and claims that no longer fit
+// the user's schedule on their date are cancelled, just as an immediate save
+// does.
 func savePendingScheduleChange(db *gorm.DB, userID, groupID, createdBy uint, date time.Time, slots []scheduleSlotInput) (*models.PendingScheduleChange, error) {
 	var saved *models.PendingScheduleChange
 	err := db.Transaction(func(tx *gorm.DB) error {
-		var current []models.ShiftSlot
-		if err := tx.Where("user_id = ? AND group_id = ?", userID, groupID).Find(&current).Error; err != nil {
+		// Serialize saves for this user: without it, two concurrent saves for
+		// the same date both find no row and the second Create hits
+		// idx_pending_schedule_unique. NO KEY UPDATE doesn't block inserts
+		// that only reference the user row. SQLite ignores the clause.
+		if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
+			Select("id").First(&models.User{}, userID).Error; err != nil {
 			return err
 		}
-		added, removed := slotDiff(shiftSlotsToInputs(current), slots)
-		change := models.PendingScheduleChange{
-			UserID: userID, GroupID: groupID, EffectiveDate: date,
-			Added: added, Removed: removed, CreatedByUserID: createdBy,
+		before, err := effectiveSlotsForDate(tx, userID, groupID, date.AddDate(0, 0, -1))
+		if err != nil {
+			return err
 		}
+		added, removed := slotDiff(before, slots)
 
-		var existing models.PendingScheduleChange
-		err := tx.Where("user_id = ? AND group_id = ? AND effective_date = ?", userID, groupID, date).First(&existing).Error
-		switch {
-		case err == nil:
-			change.Added, change.Removed = mergeChange(existing, change)
-			if err := tx.Delete(&existing).Error; err != nil {
-				return err
+		if err := tx.Where("user_id = ? AND group_id = ? AND effective_date = ?", userID, groupID, date).
+			Delete(&models.PendingScheduleChange{}).Error; err != nil {
+			return err
+		}
+		if len(added) > 0 || len(removed) > 0 {
+			change := models.PendingScheduleChange{
+				UserID: userID, GroupID: groupID, EffectiveDate: date,
+				Added: added, Removed: removed, CreatedByUserID: createdBy,
 			}
-		case !errors.Is(err, gorm.ErrRecordNotFound):
-			return err
-		}
-
-		if len(change.Added) > 0 || len(change.Removed) > 0 {
 			if err := tx.Create(&change).Error; err != nil {
 				return err
 			}
 			saved = &change
 		}
-		return cancelOrphanedRequesterCoverageRequests(tx, userID, groupID)
+		if err := cancelOrphanedRequesterCoverageRequests(tx, userID, groupID); err != nil {
+			return err
+		}
+		return cancelRedundantClaims(tx, userID, groupID)
 	})
 	return saved, err
 }
@@ -338,7 +314,7 @@ func applyPendingScheduleChange(db *gorm.DB, change models.PendingScheduleChange
 // its later changes are skipped so they can't be applied out of order.
 // Every failure is returned, joined.
 func applyDueScheduleChanges(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) error {
-	q := db.Where("effective_date <= ?", todayUTC())
+	q := db.Where("effective_date <= ?", scheduleToday())
 	if scope != nil {
 		q = scope(q)
 	}
@@ -359,6 +335,50 @@ func applyDueScheduleChanges(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// applyDueBeforeRead applies due changes before a read, logging rather than
+// returning a failure: every read layers unapplied changes itself (see
+// effectiveSlotsForDate), so one stuck change mustn't turn a working read
+// into a 500 for the whole group.
+func applyDueBeforeRead(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) {
+	if err := applyDueScheduleChanges(db, scope); err != nil {
+		logging.Warn(fmt.Sprintf("Applying due schedule changes before a read failed: %v", err))
+	}
+}
+
+// writeScheduleForDate answers GET .../schedule/me and .../schedule/:userId:
+// userID's slots in groupID under the schedule in force on ?date=
+// (YYYY-MM-DD; blank or a past date means today), so the editor can show
+// the schedule a future-dated save starts from.
+func writeScheduleForDate(c *gin.Context, db *gorm.DB, userID uint, groupIDParam string) {
+	groupID, err := strconv.ParseUint(groupIDParam, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
+		return
+	}
+	date := scheduleToday()
+	if raw := c.Query("date"); raw != "" {
+		parsed, err := time.Parse(scheduleDateLayout, raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "date must be in YYYY-MM-DD format"})
+			return
+		}
+		if parsed.After(date) {
+			date = parsed
+		}
+	}
+	slots, err := effectiveSlotsForDate(db, userID, uint(groupID), date)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule"})
+		return
+	}
+	sortSlotInputs(slots)
+	out := make([]scheduleSlotResponse, 0, len(slots))
+	for _, s := range slots {
+		out = append(out, scheduleSlotResponse(s))
+	}
+	c.JSON(http.StatusOK, gin.H{"slots": out})
 }
 
 func scopeUserGroup(userID uint, groupID string) func(*gorm.DB) *gorm.DB {
@@ -548,12 +568,15 @@ func saveScheduleRequest(c *gin.Context, db *gorm.DB, targetUserID, groupID uint
 		return
 	}
 	resp := gin.H{"slots": toScheduleSlotResponses(current)}
-	// No pending_change when the save matched the current schedule.
 	if change != nil {
 		resp["pending_change"] = gin.H{
 			"id":             change.ID,
 			"effective_date": change.EffectiveDate.Format(scheduleDateLayout),
 		}
+	} else {
+		// The save matched the schedule in force before its date, so nothing
+		// is planned for that date (any change already there was removed).
+		resp["unchanged"] = true
 	}
 	c.JSON(http.StatusOK, resp)
 }
@@ -633,10 +656,7 @@ func ListMyPendingScheduleChanges(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
-		if err := applyDueScheduleChanges(db, scopeUserGroup(callerID, groupIDParam)); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch scheduled changes"})
-			return
-		}
+		applyDueBeforeRead(db, scopeUserGroup(callerID, groupIDParam))
 		changes, err := listPendingScheduleChanges(db, callerID, groupIDParam)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch scheduled changes"})
@@ -689,10 +709,7 @@ func ListMemberPendingScheduleChanges(db *gorm.DB) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := applyDueScheduleChanges(db, scopeUserGroup(targetUserID, groupIDParam)); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch scheduled changes"})
-			return
-		}
+		applyDueBeforeRead(db, scopeUserGroup(targetUserID, groupIDParam))
 		changes, err := listPendingScheduleChanges(db, targetUserID, groupIDParam)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch scheduled changes"})

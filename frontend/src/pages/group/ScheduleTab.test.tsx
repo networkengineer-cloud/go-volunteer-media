@@ -48,6 +48,13 @@ function renderScheduleTab(canManageMembers: boolean) {
   );
 }
 
+function futureIsoDays(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 describe('ScheduleTab', () => {
   beforeEach(() => {
     vi.mocked(scheduleApi.getMine).mockResolvedValue({ data: { slots: [] } } as unknown as AxiosResponse<ScheduleResponse>);
@@ -99,9 +106,14 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(1));
 
-    const slot = await screen.findByRole('cell', { name: 'Wed 10:00 AM' });
-    fireEvent.click(slot);
+    // Picking the date first loads the schedule in force then; the edit is
+    // made on top of it.
+    await screen.findByRole('cell', { name: 'Wed 10:00 AM' });
     fireEvent.change(screen.getByLabelText(/effective from/i), { target: { value: futureIso } });
+    await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalledWith(1, expect.objectContaining({ date: futureIso })));
+    await waitFor(() => expect(screen.getByRole('button', { name: /save schedule/i })).toBeEnabled());
+    const slot = screen.getByRole('cell', { name: 'Wed 10:00 AM' });
+    fireEvent.click(slot);
     fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
 
     await waitFor(() => {
@@ -557,5 +569,55 @@ describe('ScheduleTab', () => {
     await waitFor(() => {
       expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, []);
     });
+  });
+
+  it('picking a future date shows the schedule in force on that date', async () => {
+    const futureIso = futureIsoDays(5);
+    vi.mocked(scheduleApi.getMine).mockImplementation((_groupId, options) => Promise.resolve({
+      data: { slots: options?.date ? [{ day_of_week: 4, hour: 11, cadence: 'weekly' }] : [{ day_of_week: 2, hour: 9, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>));
+    renderScheduleTab(false);
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'Tue 9:00 AM' })).toHaveAttribute('aria-pressed', 'true'));
+
+    const dateInput = screen.getByLabelText(/effective from/i);
+    fireEvent.change(dateInput, { target: { value: futureIso } });
+
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'Thu 11:00 AM' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByRole('cell', { name: 'Tue 9:00 AM' })).toHaveAttribute('aria-pressed', 'false');
+    // The grid reloads in place, so the date input isn't unmounted.
+    expect(screen.getByLabelText(/effective from/i)).toBe(dateInput);
+  });
+
+  it('a save that resolves after the admin switched volunteers leaves the new view alone', async () => {
+    vi.mocked(groupsApi.getMembers).mockResolvedValue({
+      data: [{ user_id: 42, username: 'vol2', is_group_admin: false, is_site_admin: false, email: '', skill_tags: [] }],
+    } as unknown as AxiosResponse<GroupMember[]>);
+    vi.mocked(scheduleApi.getForMember).mockResolvedValue({
+      data: { slots: [{ day_of_week: 5, hour: 16, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+    vi.mocked(scheduleApi.getMine).mockResolvedValue({
+      data: { slots: [{ day_of_week: 1, hour: 8, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+    let resolveSave!: (value: AxiosResponse<ScheduleResponse>) => void;
+    vi.mocked(scheduleApi.updateForMember).mockReturnValue(new Promise(resolve => { resolveSave = resolve; }));
+
+    renderScheduleTab(true);
+    await waitFor(() => expect(groupsApi.getMembers).toHaveBeenCalledWith(1));
+    fireEvent.change(screen.getByLabelText(/viewing schedule for/i), { target: { value: '42' } });
+    await screen.findByRole('cell', { name: 'Fri 4:00 PM' });
+    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+    await waitFor(() => expect(scheduleApi.updateForMember).toHaveBeenCalled());
+
+    // Back to the admin's own schedule while the save is in flight.
+    fireEvent.change(screen.getByLabelText(/viewing schedule for/i), { target: { value: '' } });
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'Mon 8:00 AM' })).toHaveAttribute('aria-pressed', 'true'));
+    const memberPendingLoads = vi.mocked(scheduleApi.getMemberPending).mock.calls.length;
+
+    await act(async () => {
+      resolveSave({ data: { slots: [{ day_of_week: 5, hour: 16, cadence: 'weekly' }] } } as unknown as AxiosResponse<ScheduleResponse>);
+    });
+
+    expect(scheduleApi.getMemberPending).toHaveBeenCalledTimes(memberPendingLoads);
+    expect(screen.getByRole('cell', { name: 'Mon 8:00 AM' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

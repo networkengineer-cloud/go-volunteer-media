@@ -648,6 +648,9 @@ export interface ScheduleResponse {
   // Set when the save had a future effective_date: slots is then the
   // unchanged current schedule and the new one is stored as this change.
   pending_change?: { id: number; effective_date: string };
+  // Set on a future-dated save that matched the schedule already planned
+  // before its date, so nothing was stored.
+  unchanged?: boolean;
 }
 
 // A whole-schedule change saved with a future effective date (YYYY-MM-DD).
@@ -773,12 +776,20 @@ export interface SendCoverageReminderResult {
 }
 
 export const scheduleApi = {
-  getMine: (groupId: number, options?: { signal?: AbortSignal }) =>
-    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/me`, { signal: options?.signal }),
+  // date (YYYY-MM-DD) returns the schedule in force on that day, pending
+  // changes due by then included; omitted means today.
+  getMine: (groupId: number, options?: { signal?: AbortSignal; date?: string }) =>
+    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/me`, {
+      params: options?.date ? { date: options.date } : undefined,
+      signal: options?.signal,
+    }),
   updateMine: (groupId: number, slots: ScheduleSlot[], effectiveDate?: string) =>
     api.put<ScheduleResponse>(`/groups/${groupId}/schedule/me`, scheduleUpdateBody(slots, effectiveDate)),
-  getForMember: (groupId: number, userId: number, options?: { signal?: AbortSignal }) =>
-    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, { signal: options?.signal }),
+  getForMember: (groupId: number, userId: number, options?: { signal?: AbortSignal; date?: string }) =>
+    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, {
+      params: options?.date ? { date: options.date } : undefined,
+      signal: options?.signal,
+    }),
   updateForMember: (groupId: number, userId: number, slots: ScheduleSlot[], effectiveDate?: string) =>
     api.put<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, scheduleUpdateBody(slots, effectiveDate)),
   getMyPending: (groupId: number, options?: { signal?: AbortSignal }) =>
