@@ -10,14 +10,15 @@ const ADMIN: Credentials = {
   password: process.env.E2E_ADMIN_PASSWORD ?? 'demo1234',
 };
 
+// Defaults match the demo users internal/database/seed.go creates.
 const GROUP_ADMIN: Credentials = {
-  username: process.env.E2E_GROUP_ADMIN_USERNAME ?? 'merry',
+  username: process.env.E2E_GROUP_ADMIN_USERNAME ?? 'mjaeger',
   password: process.env.E2E_GROUP_ADMIN_PASSWORD ?? 'demo1234',
 };
 
 const VOLUNTEER: Credentials = {
-  username: process.env.E2E_VOLUNTEER_USERNAME ?? 'terry',
-  password: process.env.E2E_VOLUNTEER_PASSWORD ?? 'demo1234',
+  username: process.env.E2E_VOLUNTEER_USERNAME ?? 'twallace',
+  password: process.env.E2E_VOLUNTEER_PASSWORD ?? 'volunteer2026!',
 };
 
 export const testUsers = {

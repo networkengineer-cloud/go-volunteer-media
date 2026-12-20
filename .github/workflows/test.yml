@@ -252,7 +252,7 @@ jobs:
         # Verify backend is running
         curl -f http://localhost:8080/health || exit 1
 
-        # The specs log in as the demo users (admin/terry/sophia), so seed
+        # The specs log in as the demo users (admin, mjaeger, snijem, twallace), so seed
         # them. Runs after startup so migrations have already been applied.
         go run ./cmd/seed
     

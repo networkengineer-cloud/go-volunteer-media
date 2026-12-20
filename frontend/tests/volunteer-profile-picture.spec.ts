@@ -4,7 +4,7 @@ test.describe('Volunteer Profile Picture Selection', () => {
   // Test user credentials from seed data (SEED_DATA.md)
   // ggignore:start - These are demo credentials for automated tests, not production secrets
   const volunteerUser = {
-    username: 'terry',
+    username: 'twallace',
     password: 'volunteer2026!',
   };
 

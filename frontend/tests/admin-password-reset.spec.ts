@@ -14,9 +14,9 @@ import { loginAsAdmin as loginAsAdminHelper, testUsers } from './helpers/auth';
 // Seeded demo credentials
 const ADMIN_USER = testUsers.admin;
 const TEST_USER = {
-  username: 'sophia',
+  username: 'snijem',
   password: 'demo1234',
-  email: 'sophia@demo.local',
+  email: 'snijem@demo.local',
 };
 
 const NEW_PASSWORD = 'newpassword123';

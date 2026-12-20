@@ -6,7 +6,7 @@ import { loginAsAdmin, loginAsVolunteer, testUsers } from './helpers/auth';
  *
  * Uses seeded demo accounts (see cmd/seed output):
  * - admin / demo1234
- * - terry / demo1234
+ * - twallace / volunteer2026!
  */
 
 test.describe('Authentication', () => {
