@@ -817,3 +817,29 @@ func TestScheduleToday_UsesShelterTimeZone(t *testing.T) {
 		}
 	}
 }
+
+// Cancelling a pending drop puts the slot back on later dates, so a claim
+// made there on the strength of the drop is now redundant.
+func TestCancelPendingChange_CancelsClaimsMadeRedundant(t *testing.T) {
+	db, user, group := setupPendingTest(t)
+	other := CreateTestUser(t, db, "vol2", "vol2@test.com", "password123", false)
+	AddUserToGroupWithAdmin(t, db, other.ID, group.ID, false)
+	claimDate := dateOffset(14)
+	dow := int(claimDate.Weekday())
+	db.Create(&models.ShiftSlot{UserID: user.ID, GroupID: group.ID, DayOfWeek: dow, Hour: 10, Cadence: "weekly"})
+	change := models.PendingScheduleChange{UserID: user.ID, GroupID: group.ID, EffectiveDate: dateOffset(7), CreatedByUserID: user.ID,
+		Added: []models.PendingScheduleSlot{}, Removed: []models.PendingScheduleSlot{{DayOfWeek: dow, Hour: 10, Cadence: "weekly"}}}
+	db.Create(&change)
+	claim := createOpenCoverageRequest(t, db, group.ID, other.ID, dow, 10, claimDate)
+	db.Model(claim).Updates(map[string]interface{}{"status": models.CoverageRequestClaimed, "claimed_by_user_id": user.ID})
+
+	r := pendingScheduleRouter(db, user.ID, false)
+	if w := doPending(t, r, "DELETE", fmt.Sprintf("/groups/%d/schedule/me/pending/%d", group.ID, change.ID), ""); w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var reloaded models.ShiftCoverageRequest
+	db.First(&reloaded, claim.ID)
+	if reloaded.Status != models.CoverageRequestCancelled {
+		t.Errorf("expected the now-redundant claim to be cancelled, got %s", reloaded.Status)
+	}
+}

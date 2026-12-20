@@ -606,8 +606,12 @@ func cancelPendingChange(c *gin.Context, db *gorm.DB, userID uint, groupID strin
 			return nil
 		}
 		// Coverage requests made for a shift only this change added no
-		// longer have a shift behind them.
-		return cancelOrphanedRequesterCoverageRequests(tx, userID, uint(groupIDUint))
+		// longer have a shift behind them, and claims made on a shift only
+		// this change dropped are now redundant with the user's own slot.
+		if err := cancelOrphanedRequesterCoverageRequests(tx, userID, uint(groupIDUint)); err != nil {
+			return err
+		}
+		return cancelRedundantClaims(tx, userID, uint(groupIDUint))
 	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to cancel scheduled change"})
