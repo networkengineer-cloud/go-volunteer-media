@@ -419,7 +419,7 @@ test.describe('Volunteer Profile Picture Selection', () => {
     }
   });
 
-  test('multiple volunteers can set profile pictures independently', async ({ page, context }) => {
+  test('multiple volunteers can set profile pictures independently', async ({ page }) => {
     // This test verifies that the permission change works and multiple users can use the feature
     
     // Login as first volunteer

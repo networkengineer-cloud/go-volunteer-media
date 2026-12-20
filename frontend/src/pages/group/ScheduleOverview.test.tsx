@@ -503,7 +503,7 @@ describe('ScheduleOverview', () => {
       vi.mocked(scheduleApi.createCoverageRequestsBatch).mockReset();
       vi.mocked(scheduleApi.createCoverageRequestsBatch).mockResolvedValue({
         data: { created: [], skipped: [] },
-      } as AxiosResponse<CoverageRequestBatchResult>);
+      } as unknown as AxiosResponse<CoverageRequestBatchResult>);
       render(<ScheduleOverview groupId={7} totalMembers={4} currentUserId={1} />);
 
       const cell = await screen.findByRole('cell', { name: /Tue 9:00 AM/i });
@@ -543,7 +543,7 @@ describe('ScheduleOverview', () => {
       vi.mocked(scheduleApi.createCoverageRequestsBatch).mockReset();
       vi.mocked(scheduleApi.createCoverageRequestsBatch).mockResolvedValue({
         data: { created: [], skipped: [] },
-      } as AxiosResponse<CoverageRequestBatchResult>);
+      } as unknown as AxiosResponse<CoverageRequestBatchResult>);
       render(<ScheduleOverview groupId={7} totalMembers={4} currentUserId={1} />);
 
       const cell = await screen.findByRole('cell', { name: /Tue 9:00 AM/i });

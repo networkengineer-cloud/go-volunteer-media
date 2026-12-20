@@ -20,7 +20,9 @@ import (
 // SetupTestDB creates an in-memory SQLite database for testing with all models migrated
 func SetupTestDB(t *testing.T) *gorm.DB {
 	// Set JWT_SECRET for testing - must be random and secure for validation to pass
-	os.Setenv("JWT_SECRET", "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC9dE1fG3hI5jK7lM9nO1pQ3")
+	if err := os.Setenv("JWT_SECRET", "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC9dE1fG3hI5jK7lM9nO1pQ3"); err != nil {
+		t.Fatalf("Failed to set environment: %v", err)
+	}
 
 	// coverageReopenDebouncer is a single process-wide instance shared by
 	// every test in this package; reset it so a timer another test left
@@ -164,17 +166,17 @@ func (m *mockConverter) ToPDF(_ context.Context, _ []byte, _ string) ([]byte, er
 // Each successful call returns a unique identifier ("test-uuid-N").
 // DeletedBlobs records every identifier passed to DeleteImage.
 type mockStorageProvider struct {
-	ProviderName             string
-	UploadImageErr           error
+	ProviderName              string
+	UploadImageErr            error
 	UploadImageErrForMimeType map[string]error // mime type → error; safe for concurrent use
-	UploadDocumentErr        error
-	GetImageData             []byte
-	GetImageMime             string
-	GetImageErr              error
-	LastMimeType             string
-	DeletedBlobs             []string
-	mu                       sync.Mutex
-	uploadCallCount          int
+	UploadDocumentErr         error
+	GetImageData              []byte
+	GetImageMime              string
+	GetImageErr               error
+	LastMimeType              string
+	DeletedBlobs              []string
+	mu                        sync.Mutex
+	uploadCallCount           int
 }
 
 func (m *mockStorageProvider) Name() string {
@@ -238,8 +240,10 @@ func createImageMultipartRequest(t *testing.T, fieldName, filename string, conte
 	if _, err := part.Write(content); err != nil {
 		t.Fatalf("Failed to write file content: %v", err)
 	}
-	writer.Close()
-	req := httptest.NewRequest(http.MethodPost, "/test", body)
+	if err := writer.Close(); err != nil {
+		t.Fatalf("Failed to close multipart writer: %v", err)
+	}
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/test", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	return req
 }
@@ -280,9 +284,11 @@ func createVideoMultipartRequest(t *testing.T, videoContent, thumbContent []byte
 
 	_ = writer.WriteField("caption", "Test caption")
 	_ = writer.WriteField("duration_seconds", "15")
-	writer.Close()
+	if err := writer.Close(); err != nil {
+		t.Fatalf("Failed to close multipart writer: %v", err)
+	}
 
-	req := httptest.NewRequest(http.MethodPost, "/test", body)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/test", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	return req
 }

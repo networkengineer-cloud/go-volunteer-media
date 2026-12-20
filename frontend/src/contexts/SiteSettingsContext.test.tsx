@@ -4,6 +4,8 @@ import { SiteSettingsProvider } from './SiteSettingsContext';
 import { useSiteSettings } from '../hooks/useSiteSettings';
 import { settingsApi } from '../api/client';
 
+type GetAllResponse = Awaited<ReturnType<typeof settingsApi.getAll>>;
+
 // Mock the API client
 vi.mock('../api/client', () => ({
   settingsApi: {
@@ -28,7 +30,7 @@ describe('SiteSettingsContext', () => {
         hero_image_url: '/test-hero.jpg',
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: mockSettings } as any);
+      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: mockSettings } as unknown as GetAllResponse);
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,
@@ -76,7 +78,7 @@ describe('SiteSettingsContext', () => {
         // Missing other fields
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: partialSettings } as any);
+      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: partialSettings } as unknown as GetAllResponse);
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,
@@ -102,7 +104,7 @@ describe('SiteSettingsContext', () => {
         hero_image_url: '/shared.jpg',
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: mockSettings } as any);
+      vi.mocked(settingsApi.getAll).mockResolvedValue({ data: mockSettings } as unknown as GetAllResponse);
 
       // Create a single provider instance and render multiple hooks within it
       const Wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -160,7 +162,7 @@ describe('SiteSettingsContext', () => {
       };
 
       // First call returns initial settings
-      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: initialSettings } as any);
+      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: initialSettings } as unknown as GetAllResponse);
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,
@@ -174,7 +176,7 @@ describe('SiteSettingsContext', () => {
       expect(settingsApi.getAll).toHaveBeenCalledTimes(1);
 
       // Second call returns updated settings
-      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: updatedSettings } as any);
+      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: updatedSettings } as unknown as GetAllResponse);
 
       // Call refetch
       await waitFor(async () => {
@@ -199,7 +201,7 @@ describe('SiteSettingsContext', () => {
         hero_image_url: '/initial.jpg',
       };
 
-      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: initialSettings } as any);
+      vi.mocked(settingsApi.getAll).mockResolvedValueOnce({ data: initialSettings } as unknown as GetAllResponse);
 
       const { result } = renderHook(() => useSiteSettings(), {
         wrapper: SiteSettingsProvider,

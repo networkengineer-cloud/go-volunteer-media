@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { loginAsAdmin, testUsers } from './helpers/auth';
+import { loginAsAdmin } from './helpers/auth';
 
 /**
  * Admin Site Settings E2E Tests
@@ -14,7 +14,6 @@ import { loginAsAdmin, testUsers } from './helpers/auth';
  */
 
 const BASE_URL = 'http://localhost:5173';
-const ADMIN_USER = testUsers.admin;
 
 test.describe('Admin Site Settings', () => {
   test.beforeEach(async ({ page }) => {

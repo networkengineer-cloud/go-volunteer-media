@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 )
@@ -89,7 +90,7 @@ func TestAzureBlobProviderIntegration(t *testing.T) {
 
 		// Verify deletion
 		_, _, err = provider.GetImage(ctx, identifier)
-		if err != ErrNotFound {
+		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("Expected ErrNotFound after deletion, got: %v", err)
 		}
 	})
@@ -131,7 +132,7 @@ func TestAzureBlobProviderIntegration(t *testing.T) {
 
 		// Verify deletion
 		_, _, err = provider.GetDocument(ctx, identifier)
-		if err != ErrNotFound {
+		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("Expected ErrNotFound after deletion, got: %v", err)
 		}
 	})

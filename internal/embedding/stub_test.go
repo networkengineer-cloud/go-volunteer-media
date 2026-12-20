@@ -63,13 +63,13 @@ func TestStubEmbedder_ErrPropagates(t *testing.T) {
 	s := &StubEmbedder{Err: wantErr}
 	ctx := context.Background()
 
-	if _, err := s.EmbedDocument(ctx, "text"); err != wantErr {
+	if _, err := s.EmbedDocument(ctx, "text"); !errors.Is(err, wantErr) {
 		t.Fatalf("EmbedDocument: expected %v, got %v", wantErr, err)
 	}
-	if _, err := s.EmbedQuery(ctx, "text"); err != wantErr {
+	if _, err := s.EmbedQuery(ctx, "text"); !errors.Is(err, wantErr) {
 		t.Fatalf("EmbedQuery: expected %v, got %v", wantErr, err)
 	}
-	if _, err := s.EmbedDocuments(ctx, []string{"text"}); err != wantErr {
+	if _, err := s.EmbedDocuments(ctx, []string{"text"}); !errors.Is(err, wantErr) {
 		t.Fatalf("EmbedDocuments: expected %v, got %v", wantErr, err)
 	}
 }

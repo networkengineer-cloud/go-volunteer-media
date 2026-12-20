@@ -430,10 +430,10 @@ const GroupPage: React.FC = () => {
       setActivityTotal(response.data.total);
       setActivityHasMore(response.data.hasMore);
       setActivityError('');
-    } catch (err: any) {
+    } catch (err) {
       if (axios.isCancel(err)) return;
       console.error('Failed to load activity feed:', err);
-      const errorMessage = err.response?.data?.error || 'Failed to load activity feed. Please try again.';
+      const errorMessage = (err as { response?: { data?: { error?: string } } }).response?.data?.error || 'Failed to load activity feed. Please try again.';
       setActivityError(errorMessage);
       toast.showError(errorMessage);
     } finally {
@@ -1130,7 +1130,7 @@ const GroupPage: React.FC = () => {
                     )}
 
                     {activity.type === 'comment' ? (
-                      <SessionCommentDisplay comment={activity as any} />
+                      <SessionCommentDisplay comment={activity} />
                     ) : activity.type === 'coverage_request' ? (
                       activity.coverage_shifts && activity.coverage_shifts.length > 0 && (
                         <CoverageShiftList shifts={activity.coverage_shifts} />

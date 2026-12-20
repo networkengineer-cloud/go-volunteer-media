@@ -34,10 +34,10 @@ func smtpDeadline(ctx context.Context) time.Time {
 
 // SMTPProvider implements the Provider interface using SMTP
 type SMTPProvider struct {
-	Host     string
-	Port     string
-	Username string
-	Password string
+	Host      string
+	Port      string
+	Username  string
+	Password  string
 	FromEmail string
 	FromName  string
 }
@@ -123,7 +123,7 @@ func (p *SMTPProvider) SendEmail(ctx context.Context, to, subject, htmlBody stri
 		}
 		return nil
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if err := conn.SetDeadline(deadline); err != nil {
 		return telemetry.Fail(span, fmt.Errorf("failed to set connection deadline: %w", err), "deadline failed")
 	}
@@ -132,7 +132,7 @@ func (p *SMTPProvider) SendEmail(ctx context.Context, to, subject, htmlBody stri
 	if err != nil {
 		return telemetry.Fail(span, fmt.Errorf("failed to create SMTP client: %w", err), "client creation failed")
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	if err := runSMTPCommands(client, auth, p.FromEmail, to, msg); err != nil {
 		var stepErr *smtpStepError
@@ -197,7 +197,7 @@ func (p *SMTPProvider) sendWithSTARTTLS(ctx context.Context, addr string, auth s
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if err := conn.SetDeadline(smtpDeadline(ctx)); err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (p *SMTPProvider) sendWithSTARTTLS(ctx context.Context, addr string, auth s
 	if err != nil {
 		return err
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	if ok, _ := client.Extension("STARTTLS"); ok {
 		if err := client.StartTLS(&tls.Config{ServerName: p.Host}); err != nil {

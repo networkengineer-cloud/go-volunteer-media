@@ -117,7 +117,7 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process file"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		// Decode the image
 		img, format, err := image.Decode(src)

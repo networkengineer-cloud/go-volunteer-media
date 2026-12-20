@@ -64,7 +64,7 @@ describe('GroupsPage scheduling setting', () => {
     } as AxiosResponse<Group[]>);
     vi.mocked(statisticsApi.getGroupStatistics).mockResolvedValue({
       data: { data: [] },
-    } as AxiosResponse<{ data: [] }>);
+    } as unknown as Awaited<ReturnType<typeof statisticsApi.getGroupStatistics>>);
     vi.mocked(animalsApi.getAll).mockResolvedValue({ data: [] } as AxiosResponse<[]>);
     vi.mocked(groupsApi.update).mockResolvedValue({ data: schedulingOffGroup } as AxiosResponse<Group>);
     vi.mocked(groupsApi.updateScheduling).mockResolvedValue({

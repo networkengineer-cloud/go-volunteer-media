@@ -153,14 +153,7 @@ func GetAdminDashboardStats(db *gorm.DB) gin.HandlerFunc {
 		if err == nil {
 			stats.MostActiveGroups = make([]ActiveGroupInfo, len(groupActivities))
 			for i, ga := range groupActivities {
-				stats.MostActiveGroups[i] = ActiveGroupInfo{
-					GroupID:      ga.GroupID,
-					GroupName:    ga.GroupName,
-					UserCount:    ga.UserCount,
-					AnimalCount:  ga.AnimalCount,
-					CommentCount: ga.CommentCount,
-					LastActivity: ga.LastActivity,
-				}
+				stats.MostActiveGroups[i] = ActiveGroupInfo(ga)
 			}
 		} else {
 			logging.WithField("error", err.Error()).Warn("Failed to fetch most active groups")

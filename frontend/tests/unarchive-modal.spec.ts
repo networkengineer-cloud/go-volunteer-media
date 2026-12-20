@@ -176,7 +176,7 @@ test.describe('Edge Cases & Error Handling', () => {
 
 
 test.describe('Comparison with Old Workflow', () => {
-  test('documents improvements over previous implementation', async ({ page }) => {
+  test('documents improvements over previous implementation', async () => {
     console.log('Old Workflow (Problematic):');
     console.log('  ❌ is_returned checkbox only visible when status === "archived"');
     console.log('  ❌ Checkbox disappeared when user changed status dropdown');

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -90,9 +92,11 @@ func TestLogger_WithContext(t *testing.T) {
 	buf := &bytes.Buffer{}
 	logger := New(INFO, buf, true)
 
-	ctx := context.Background()
-	ctx = context.WithValue(ctx, "request_id", "req-123")
-	ctx = context.WithValue(ctx, "user_id", uint(456))
+	// The request ID and user ID reach WithContext through gin's context,
+	// whose Value() serves keys set with c.Set.
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Set("request_id", "req-123")
+	ctx.Set("user_id", uint(456))
 
 	newLogger := logger.WithContext(ctx)
 

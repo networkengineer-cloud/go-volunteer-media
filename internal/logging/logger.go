@@ -225,7 +225,7 @@ func (l *Logger) log(level Level, msg string, err error) {
 
 	emitOtelRecord(l.ctx, level, msg, err, l.fields)
 
-	fmt.Fprintln(l.output, output)
+	_, _ = fmt.Fprintln(l.output, output)
 
 	// Exit on FATAL. os.Exit skips deferred functions, so anything that must
 	// flush on a fatal error (e.g. telemetry.Shutdown) runs via the
@@ -371,10 +371,7 @@ func InitFromEnv() {
 
 	// Check log format from environment
 	formatStr := os.Getenv("LOG_FORMAT")
-	jsonFormat := true
-	if strings.ToLower(formatStr) == "text" {
-		jsonFormat = false
-	}
+	jsonFormat := strings.ToLower(formatStr) != "text"
 
 	// Create new default logger with environment configuration
 	defaultLogger = New(level, os.Stdout, jsonFormat)

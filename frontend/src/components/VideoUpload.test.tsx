@@ -13,6 +13,16 @@ vi.mock('../api/client', () => ({
 const originalCreateElement = document.createElement.bind(document);
 let simulateExtractionFailure = false;
 
+// The element handlers VideoUpload assigns, which the mocks below call
+// without an event, the way the browser fires them after load() or a seek.
+type MockVideoHandlers = {
+  onloadedmetadata: (() => void) | null;
+  onseeked: (() => void) | null;
+  onerror: (() => void) | null;
+  load: () => void;
+};
+const handlers = (el: HTMLElement) => el as unknown as MockVideoHandlers;
+
 function makeMockVideo() {
   const el = originalCreateElement('div') as unknown as HTMLVideoElement;
   Object.defineProperty(el, 'videoWidth', { value: 640, writable: true });
@@ -22,16 +32,16 @@ function makeMockVideo() {
   el.playsInline = false;
   el.preload = '';
   el.src = '';
-  (el as any).onloadedmetadata = null;
-  (el as any).onseeked = null;
-  (el as any).onerror = null;
-  (el as any).load = function () {
-    Promise.resolve().then(() => (el as any).onloadedmetadata?.());
+  handlers(el).onloadedmetadata = null;
+  handlers(el).onseeked = null;
+  handlers(el).onerror = null;
+  handlers(el).load = function () {
+    Promise.resolve().then(() => handlers(el).onloadedmetadata?.());
   };
   Object.defineProperty(el, 'currentTime', {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     set(_val: number) {
-      Promise.resolve().then(() => (el as any).onseeked?.());
+      Promise.resolve().then(() => handlers(el).onseeked?.());
     },
     get() { return 0; },
     configurable: true,
@@ -43,7 +53,7 @@ function makeMockCanvas() {
   const el = originalCreateElement('div') as unknown as HTMLCanvasElement;
   el.width = 0;
   el.height = 0;
-  (el as any).getContext = () => ({ drawImage: vi.fn() });
+  (el as unknown as { getContext: () => unknown }).getContext = () => ({ drawImage: vi.fn() });
   el.toBlob = (cb: (blob: Blob | null) => void) => {
     cb(new Blob(['fake-jpeg'], { type: 'image/jpeg' }));
   };
@@ -67,8 +77,8 @@ beforeEach(() => {
     if (tag === 'video') {
       const el = makeMockVideo();
       if (simulateExtractionFailure) {
-        (el as any).load = function () {
-          Promise.resolve().then(() => (el as any).onerror?.());
+        handlers(el).load = function () {
+          Promise.resolve().then(() => handlers(el).onerror?.());
         };
       }
       return el;

@@ -896,7 +896,7 @@ export const animalsApi = {
   deleteVideo: (groupId: number, animalId: number, videoId: number) =>
     api.delete('/groups/' + groupId + '/animals/' + animalId + '/videos/' + videoId),
   getDeletedImages: (groupId: number) =>
-    api.get<AnimalImage[]>('/admin/groups/' + groupId + '/deleted-images'),
+    api.get<{ data: AnimalImage[] }>('/admin/groups/' + groupId + '/deleted-images'),
   setProfilePicture: (groupId: number, animalId: number, imageId: number) =>
     api.put<AnimalImage>(`/groups/${groupId}/animals/${animalId}/images/${imageId}/set-profile`),
   // Protocol document API

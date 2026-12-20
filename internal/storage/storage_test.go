@@ -20,11 +20,11 @@ func TestLoadConfig(t *testing.T) {
 		{
 			name: "load azure configuration",
 			envVars: map[string]string{
-				"STORAGE_PROVIDER":              "azure",
-				"AZURE_STORAGE_ACCOUNT_NAME":    "testaccount",
-				"AZURE_STORAGE_ACCOUNT_KEY":     "testkey",
-				"AZURE_STORAGE_CONTAINER_NAME":  "testcontainer",
-				"AZURE_STORAGE_ENDPOINT":        "http://localhost:10000/devstoreaccount1",
+				"STORAGE_PROVIDER":                   "azure",
+				"AZURE_STORAGE_ACCOUNT_NAME":         "testaccount",
+				"AZURE_STORAGE_ACCOUNT_KEY":          "testkey",
+				"AZURE_STORAGE_CONTAINER_NAME":       "testcontainer",
+				"AZURE_STORAGE_ENDPOINT":             "http://localhost:10000/devstoreaccount1",
 				"AZURE_STORAGE_USE_MANAGED_IDENTITY": "false",
 			},
 			expected: Config{
@@ -200,10 +200,10 @@ func TestPostgresProviderURLGeneration(t *testing.T) {
 func TestAzureBlobProviderURLGeneration(t *testing.T) {
 	// Note: We can't easily test NewAzureBlobProvider without real Azure credentials
 	// or extensive mocking. These tests focus on URL generation logic.
-	
+
 	// This test would require a working Azure connection or mock
 	// For now, we'll test the URL generation patterns
-	
+
 	t.Log("Azure provider tests require integration testing with Azurite or real Azure Storage")
 	t.Log("See integration tests for full Azure provider testing")
 }
