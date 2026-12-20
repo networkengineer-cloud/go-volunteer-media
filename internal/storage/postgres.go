@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 
@@ -32,7 +33,7 @@ func (p *PostgresProvider) UploadImage(ctx context.Context, data []byte, mimeTyp
 	// Generate UUID for the image
 	imageUUID := uuid.New().String()
 	imageURL := fmt.Sprintf("/api/images/%s", imageUUID)
-	
+
 	// Determine extension from MIME type
 	ext := ".jpg"
 	switch mimeType {
@@ -43,7 +44,7 @@ func (p *PostgresProvider) UploadImage(ctx context.Context, data []byte, mimeTyp
 	case "image/webp":
 		ext = ".webp"
 	}
-	
+
 	return imageURL, imageUUID, ext, nil
 }
 
@@ -53,7 +54,7 @@ func (p *PostgresProvider) UploadDocument(ctx context.Context, data []byte, mime
 	// Generate UUID for the document
 	documentUUID := uuid.New().String()
 	documentURL := fmt.Sprintf("/api/documents/%s", documentUUID)
-	
+
 	// Get extension from filename or MIME type
 	ext := path.Ext(filename)
 	if ext == "" {
@@ -66,17 +67,17 @@ func (p *PostgresProvider) UploadDocument(ctx context.Context, data []byte, mime
 			ext = ".bin"
 		}
 	}
-	
+
 	return documentURL, documentUUID, ext, nil
 }
 
 // GetImage retrieves image data from the database
 func (p *PostgresProvider) GetImage(ctx context.Context, identifier string) (data []byte, mimeType string, err error) {
 	imageURL := fmt.Sprintf("/api/images/%s", identifier)
-	
+
 	var animalImage models.AnimalImage
 	if err := p.db.WithContext(ctx).Where("image_url = ?", imageURL).First(&animalImage).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, "", ErrNotFound
 		}
 		return nil, "", fmt.Errorf("failed to query image: %w", err)
@@ -92,10 +93,10 @@ func (p *PostgresProvider) GetImage(ctx context.Context, identifier string) (dat
 // GetDocument retrieves document data from the database
 func (p *PostgresProvider) GetDocument(ctx context.Context, identifier string) (data []byte, mimeType string, err error) {
 	documentURL := fmt.Sprintf("/api/documents/%s", identifier)
-	
+
 	var animal models.Animal
 	if err := p.db.WithContext(ctx).Where("protocol_document_url = ?", documentURL).First(&animal).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, "", ErrNotFound
 		}
 		return nil, "", fmt.Errorf("failed to query document: %w", err)

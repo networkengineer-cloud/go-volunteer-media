@@ -70,7 +70,7 @@ const AnimalForm: React.FC = () => {
     quarantine_start_date: '',
     quarantine_end_date: '',
     quarantine_incident_details: '',
-    quarantine_approval_status: 'requested',
+    quarantine_approval_status: 'requested' as NonNullable<Animal['quarantine_approval_status']>,
     is_returned: false,
     protocol_document_url: '',
     protocol_document_name: '',

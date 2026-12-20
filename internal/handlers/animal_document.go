@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,7 +53,7 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		// Check if animal exists and belongs to the group
 		var animal models.Animal
 		if err := db.Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found in this group"})
 			} else {
 				logger.Error("Failed to query animal", err)
@@ -83,7 +84,7 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process document"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		// Read document data into buffer
 		var buf bytes.Buffer
@@ -274,7 +275,7 @@ func DeleteAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		// Check if animal exists and belongs to the group
 		var animal models.Animal
 		if err := db.Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found in this group"})
 			} else {
 				logger.Error("Failed to query animal", err)

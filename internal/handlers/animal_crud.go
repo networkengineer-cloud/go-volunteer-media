@@ -316,7 +316,7 @@ func CreateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				StartDate:       *animal.QuarantineStartDate,
 			}).Error; err != nil {
 				// Log error but don't fail the create
-				c.Error(err)
+				_ = c.Error(err)
 			}
 			sendQuarantineNotificationEmail(rawDB, emailService, &animal)
 		}
@@ -403,7 +403,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 			}
 			if err := db.Create(&nameHistory).Error; err != nil {
 				// Log error but don't fail the update
-				c.Error(err)
+				_ = c.Error(err)
 			}
 		}
 
@@ -584,7 +584,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				StartDate:       *animal.QuarantineStartDate,
 			}).Error; err != nil {
 				// Log error but don't fail the update
-				c.Error(err)
+				_ = c.Error(err)
 			}
 			sendQuarantineNotificationEmail(rawDB, emailService, &animal)
 		}
@@ -593,7 +593,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				Where("animal_id = ? AND end_date IS NULL", animal.ID).
 				Update("end_date", incidentEndDateAtExit).Error; err != nil {
 				// Log error but don't fail the update
-				c.Error(err)
+				_ = c.Error(err)
 			}
 		}
 		if midBQEdit {
@@ -609,7 +609,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 					Where("animal_id = ? AND end_date IS NULL", animal.ID).
 					Updates(incidentUpdates).Error; err != nil {
 					// Log error but don't fail the update
-					c.Error(err)
+					_ = c.Error(err)
 				}
 			}
 		}

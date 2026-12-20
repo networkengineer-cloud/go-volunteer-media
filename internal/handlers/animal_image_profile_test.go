@@ -61,7 +61,7 @@ func TestSetAnimalProfilePictureGroupScoped(t *testing.T) {
 	assert.NoError(t, db.Create(&admin).Error)
 
 	// Create animals
-	animalID1 := uint(1)
+	var animalID1 uint
 	animal1 := models.Animal{
 		Name:     "Rex",
 		Species:  "Dog",
@@ -261,7 +261,7 @@ func TestSetAnimalProfilePicture_Transaction(t *testing.T) {
 	assert.NoError(t, db.Create(&user).Error)
 	assert.NoError(t, db.Model(&user).Association("Groups").Append(&group))
 
-	animalID := uint(1)
+	var animalID uint
 	animal := models.Animal{
 		Name:     "Rex",
 		Species:  "Dog",
@@ -340,7 +340,7 @@ func TestSetAnimalProfilePicture_ConcurrentRequests(t *testing.T) {
 	assert.NoError(t, db.Create(&user).Error)
 	assert.NoError(t, db.Model(&user).Association("Groups").Append(&group))
 
-	animalID := uint(1)
+	var animalID uint
 	animal := models.Animal{
 		Name:     "Rex",
 		Species:  "Dog",

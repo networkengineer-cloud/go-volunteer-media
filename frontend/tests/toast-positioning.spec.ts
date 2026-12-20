@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginAsVolunteer, testUsers } from './helpers/auth';
+import { loginAsVolunteer } from './helpers/auth';
 
 /**
  * Toast Positioning E2E Tests
@@ -8,7 +8,6 @@ import { loginAsVolunteer, testUsers } from './helpers/auth';
  * the navigation bar and logout button.
  */
 
-const TEST_USER = testUsers.volunteer;
 
 test.describe('Toast Positioning - Desktop', () => {
   test.beforeEach(async ({ page }) => {

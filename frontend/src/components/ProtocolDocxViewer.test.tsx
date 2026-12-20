@@ -106,7 +106,6 @@ describe('ProtocolDocxViewer', () => {
     const observe = vi.fn();
 
     globalThis.ResizeObserver = class MockResizeObserver {
-      constructor(_cb: ResizeObserverCallback) {}
       observe = observe;
       disconnect = disconnect;
       unobserve = vi.fn();

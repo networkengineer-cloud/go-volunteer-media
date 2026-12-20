@@ -147,7 +147,7 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process video"})
 			return
 		}
-		defer videoSrc.Close()
+		defer func() { _ = videoSrc.Close() }()
 		videoData, err := io.ReadAll(videoSrc)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process video"})
@@ -159,7 +159,7 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process thumbnail"})
 			return
 		}
-		defer thumbSrc.Close()
+		defer func() { _ = thumbSrc.Close() }()
 		thumbData, err := io.ReadAll(thumbSrc)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process thumbnail"})

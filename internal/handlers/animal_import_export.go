@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -114,7 +115,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process file"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		// Parse CSV
 		reader := csv.NewReader(src)
@@ -149,17 +150,17 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 		}
 
 		var animals []models.Animal
-		var errors []string
+		var rowErrors []string
 		lineNum := 1
 
 		// Read data rows
 		for {
 			record, err := reader.Read()
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				break
 			}
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("Line %d: Failed to read row", lineNum))
+				rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Failed to read row", lineNum))
 				lineNum++
 				continue
 			}
@@ -169,14 +170,14 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 			groupIDStr := strings.TrimSpace(record[headerMap["group_id"]])
 			groupID, err := strconv.ParseUint(groupIDStr, 10, 32)
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("Line %d: Invalid group_id '%s'", lineNum, groupIDStr))
+				rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Invalid group_id '%s'", lineNum, groupIDStr))
 				continue
 			}
 
 			// Parse name (required)
 			name := strings.TrimSpace(record[headerMap["name"]])
 			if name == "" {
-				errors = append(errors, fmt.Sprintf("Line %d: Name is required", lineNum))
+				rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Name is required", lineNum))
 				continue
 			}
 
@@ -217,7 +218,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 				if status != "" && validStatuses[status] {
 					animal.Status = status
 				} else if status != "" {
-					errors = append(errors, fmt.Sprintf("Line %d: Invalid status '%s' (must be available, foster, bite_quarantine, under_vet_care, under_behavior_mod, or archived)", lineNum, status))
+					rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Invalid status '%s' (must be available, foster, bite_quarantine, under_vet_care, under_behavior_mod, or archived)", lineNum, status))
 					continue
 				} else {
 					animal.Status = "available"
@@ -248,7 +249,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 		if len(animals) == 0 {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"error":  "No valid animals to import",
-				"errors": errors,
+				"errors": rowErrors,
 			})
 			return
 		}
@@ -270,15 +271,15 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 
 		logger.WithFields(map[string]interface{}{
 			"count":    len(animals),
-			"warnings": len(errors),
+			"warnings": len(rowErrors),
 		}).Info("Successfully imported animals from CSV")
 
 		response := gin.H{
 			"message": fmt.Sprintf("Successfully imported %d animals", len(animals)),
 			"count":   len(animals),
 		}
-		if len(errors) > 0 {
-			response["warnings"] = errors
+		if len(rowErrors) > 0 {
+			response["warnings"] = rowErrors
 		}
 
 		c.JSON(http.StatusOK, response)

@@ -59,7 +59,7 @@ func isValidGroupMeBotID(id string) bool {
 		return false
 	}
 	for _, c := range id {
-		if !(('a' <= c && c <= 'f') || ('A' <= c && c <= 'F') || ('0' <= c && c <= '9')) {
+		if (c < 'a' || c > 'f') && (c < 'A' || c > 'F') && (c < '0' || c > '9') {
 			return false
 		}
 	}
@@ -93,7 +93,7 @@ func UploadGroupImage(storageProvider storage.Provider) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read image"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		data, err := io.ReadAll(src)
 		if err != nil {

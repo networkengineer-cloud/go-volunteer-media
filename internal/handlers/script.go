@@ -158,7 +158,7 @@ func CreateScript(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process file"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		var buf bytes.Buffer
 		if _, err := io.Copy(&buf, src); err != nil {
@@ -300,7 +300,7 @@ func UpdateScript(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process file"})
 				return
 			}
-			defer src.Close()
+			defer func() { _ = src.Close() }()
 
 			var buf bytes.Buffer
 			if _, err := io.Copy(&buf, src); err != nil {

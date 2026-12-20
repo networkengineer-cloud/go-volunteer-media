@@ -47,7 +47,7 @@ func (c *LibreOfficeConverter) ToPDF(ctx context.Context, data []byte, ext strin
 	if err != nil {
 		return nil, fmt.Errorf("create temp dir: %w", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	inputPath := filepath.Join(tmpDir, "input"+ext)
 	if err := os.WriteFile(inputPath, data, 0600); err != nil {
@@ -58,7 +58,9 @@ func (c *LibreOfficeConverter) ToPDF(ctx context.Context, data []byte, ext strin
 	convCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(convCtx,
+	// The binary is fixed and every argument is a path inside tmpDir, which
+	// this function created; nothing user-controlled reaches the command.
+	cmd := exec.CommandContext(convCtx, //nolint:gosec // G204: see above
 		"libreoffice", "--headless",
 		// Isolate the user profile per conversion so concurrent requests do not
 		// collide on the shared LibreOffice lock file under $HOME/.config/libreoffice/.
@@ -86,7 +88,7 @@ func (c *LibreOfficeConverter) ToPDF(ctx context.Context, data []byte, ext strin
 	}
 
 	outputPath := filepath.Join(tmpDir, "input.pdf")
-	pdf, err := os.ReadFile(outputPath)
+	pdf, err := os.ReadFile(outputPath) //nolint:gosec // G304: path is inside tmpDir, created above
 	if err != nil {
 		return nil, fmt.Errorf("read converted PDF: %w", err)
 	}

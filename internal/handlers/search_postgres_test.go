@@ -176,16 +176,6 @@ func (f *searchTestFixture) setAnimalEmbedding(t *testing.T, animalID uint, vec 
 	}
 }
 
-func (f *searchTestFixture) setCommentEmbedding(t *testing.T, commentID uint, vec []float32) {
-	t.Helper()
-	if err := f.tx.Exec(
-		"UPDATE animal_comments SET embedding = ?, embedding_updated_at = now() WHERE id = ?",
-		pgvector.NewVector(vec), commentID,
-	).Error; err != nil {
-		t.Fatalf("failed to set comment embedding: %v", err)
-	}
-}
-
 // vectorWithOneAt returns a Dimension-length vector that is 1.0 at the given
 // index and 0 elsewhere — an orthogonal basis vector, so cosine distance
 // between vectorWithOneAt(i) and vectorWithOneAt(j) is deterministic and

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -86,7 +87,7 @@ func UpdateSiteSetting(db *gorm.DB) gin.HandlerFunc {
 		var setting models.SiteSetting
 		result := db.Where("key = ?", key).First(&setting)
 
-		if result.Error == gorm.ErrRecordNotFound {
+		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 			// Create new setting if it doesn't exist
 			setting = models.SiteSetting{
 				Key:   key,
@@ -145,7 +146,7 @@ func UploadHeroImage(db *gorm.DB, storageProvider storage.Provider) gin.HandlerF
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read image"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		data, err := io.ReadAll(src)
 		if err != nil {
