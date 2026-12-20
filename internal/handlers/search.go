@@ -395,7 +395,7 @@ func finishSemanticSearch[T any](ctx context.Context, resourceName string, keywo
 	var semanticRows []T
 	err := semanticQuery.WithContext(spanCtx).Limit(pool).Find(&semanticRows).Error
 	if err != nil {
-		telemetry.Fail(span, err, "vector query failed")
+		telemetry.RecordError(span, err, "vector query failed")
 		span.End()
 
 		// Semantic search is a ranking enhancement, never a hard dependency

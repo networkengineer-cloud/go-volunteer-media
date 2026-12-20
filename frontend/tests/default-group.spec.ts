@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginAsAdmin, loginAsVolunteer, testUsers } from './helpers/auth';
+import { loginAsAdmin, loginAsVolunteer } from './helpers/auth';
 
 /**
  * Default Group Feature E2E Tests
@@ -12,8 +12,6 @@ import { loginAsAdmin, loginAsVolunteer, testUsers } from './helpers/auth';
  * - Setting default group preference
  */
 
-const TEST_USER = testUsers.volunteer;
-const ADMIN_USER = testUsers.admin;
 
 test.describe('Default Group Feature', () => {
   test('should display default group after login', async ({ page }) => {
@@ -139,7 +137,7 @@ test.describe('Default Group Feature', () => {
     await expect(page.locator('.group-tabs')).toBeVisible();
   });
 
-  test('should show appropriate message when user has no groups', async ({ page }) => {
+  test('should show appropriate message when user has no groups', async () => {
     // This test would need a user with no groups
     // For now, we'll skip it or create a test user with no groups
     test.skip();

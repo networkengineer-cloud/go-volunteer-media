@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -181,7 +182,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 		// Fetch user details
 		var user models.User
 		if err := db.Preload("Groups", activeGroupsPreload).First(&user, targetUserID).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
 				return
 			}
@@ -433,15 +434,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 
 		animalsInteracted := make([]AnimalInteraction, len(animalInteractions))
 		for i, ai := range animalInteractions {
-			animalsInteracted[i] = AnimalInteraction{
-				AnimalID:      ai.AnimalID,
-				AnimalName:    ai.AnimalName,
-				GroupID:       ai.GroupID,
-				GroupName:     ai.GroupName,
-				ImageURL:      ai.ImageURL,
-				CommentCount:  ai.CommentCount,
-				LastCommentAt: ai.LastCommentAt,
-			}
+			animalsInteracted[i] = AnimalInteraction(ai)
 		}
 		profile.AnimalsInteractedWith = animalsInteracted
 

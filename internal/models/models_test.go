@@ -219,10 +219,7 @@ func TestComputeQuarantineEndDate(t *testing.T) {
 				if result == nil {
 					t.Fatal("Expected non-nil result")
 				}
-				// Should be 10 days after start date
-				if result.Before(time.Now()) {
-					// That's fine, quarantine should already be over
-				}
+				// Should be 10 days after start date (possibly already past).
 				if result.Weekday() == time.Saturday || result.Weekday() == time.Sunday {
 					t.Error("End date should not be on a weekend")
 				}

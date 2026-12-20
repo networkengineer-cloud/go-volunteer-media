@@ -4,7 +4,6 @@ import { animalsApi } from '../api/client';
 import type { Animal, AnimalImage, AnimalVideo } from '../api/client';
 import VideoUpload from '../components/VideoUpload';
 import Modal from '../components/Modal';
-import type { AxiosResponse } from 'axios';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -42,28 +41,18 @@ const PhotoGallery: React.FC = () => {
 
   const loadData = useCallback(async (gId: number, animalId: number) => {
     try {
-      const promises = [
+      const [animalRes, mediaRes, deletedRes] = await Promise.all([
         animalsApi.getById(gId, animalId),
         animalsApi.getMedia(gId, animalId),
-      ];
-
-      if (isAdmin) {
-        promises.push(animalsApi.getDeletedImages(gId));
-      }
-
-      const results = await Promise.all(promises);
-      const [animalRes, mediaRes, deletedRes] = results as [
-        AxiosResponse<Animal>,
-        AxiosResponse<{ images: AnimalImage[]; videos: AnimalVideo[] }>,
-        AxiosResponse<{ data?: AnimalImage[] }> | undefined,
-      ];
+        isAdmin ? animalsApi.getDeletedImages(gId) : Promise.resolve(undefined),
+      ]);
 
       setAnimal(animalRes.data);
       setImages(mediaRes.data.images);
       setVideos(mediaRes.data.videos);
 
       if (isAdmin && deletedRes) {
-        setDeletedImages(deletedRes.data.data || (deletedRes.data as unknown as AnimalImage[]));
+        setDeletedImages(deletedRes.data.data ?? []);
       }
     } catch (error) {
       console.error('Failed to load data:', error);

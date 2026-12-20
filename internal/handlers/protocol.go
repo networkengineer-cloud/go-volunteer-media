@@ -59,7 +59,7 @@ func UploadProtocolImage(db *gorm.DB, storageProvider storage.Provider) gin.Hand
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read image"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		data, err := io.ReadAll(src)
 		if err != nil {

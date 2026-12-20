@@ -108,7 +108,7 @@ func NewAzureBlobProvider(accountName, accountKey, containerName, endpoint strin
 		// This requires Azure Identity SDK
 		return nil, fmt.Errorf("managed identity authentication not yet implemented")
 	}
-	
+
 	// Use shared key credential
 	credential, err := azblob.NewSharedKeyCredential(accountName, accountKey)
 	if err != nil {
@@ -142,12 +142,12 @@ func (a *AzureBlobProvider) Name() string {
 // ensureContainer creates the container if it doesn't exist
 func (a *AzureBlobProvider) ensureContainer(ctx context.Context) error {
 	containerClient := a.client.ServiceClient().NewContainerClient(a.containerName)
-	
+
 	// Try to create container with private access (no public access - default when Access is nil)
 	_, err := containerClient.Create(ctx, &container.CreateOptions{
 		Access: nil, // nil = private container (no public access)
 	})
-	
+
 	if err != nil {
 		// Check if the error message contains "ContainerAlreadyExists"
 		// This is the standard Azure error code when container exists
@@ -159,7 +159,7 @@ func (a *AzureBlobProvider) ensureContainer(ctx context.Context) error {
 		// Real error (permission denied, network failure, etc.)
 		return fmt.Errorf("failed to create container: %w", err)
 	}
-	
+
 	return nil
 }
 
@@ -297,7 +297,7 @@ func (a *AzureBlobProvider) getBlob(ctx context.Context, spanName, pathPrefix, i
 	if err != nil {
 		return nil, "", failBlob(ctx, span, err, "download failed")
 	}
-	defer downloadResponse.Body.Close()
+	defer func() { _ = downloadResponse.Body.Close() }()
 
 	// Read all data
 	data, err = readBlob(ctx, span, downloadResponse.Body)

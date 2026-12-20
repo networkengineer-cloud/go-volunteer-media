@@ -23,6 +23,9 @@ linters:
       excludes:
         - G104 # unhandled errors — duplicate of errcheck
   exclusions:
+    paths:
+      # Go files shipped inside npm packages (e.g. flatted), present after `npm ci`.
+      - frontend/node_modules
     rules:
       # Test-only noise: fixtures use literal "passwords", fire requests
       # without contexts, and ignore errors on setup calls.

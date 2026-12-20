@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginAsVolunteer, testUsers } from './helpers/auth';
+import { loginAsVolunteer } from './helpers/auth';
 
 /**
  * Settings Page E2E Tests
@@ -13,7 +13,6 @@ import { loginAsVolunteer, testUsers } from './helpers/auth';
  */
 
 const BASE_URL = 'http://localhost:5173';
-const TEST_USER = testUsers.volunteer;
 
 test.describe('Settings Page', () => {
   test.beforeEach(async ({ page }) => {

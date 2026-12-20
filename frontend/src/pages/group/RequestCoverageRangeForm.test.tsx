@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import RequestCoverageRangeForm, { computeCandidateOccurrences } from './RequestCoverageRangeForm';
+import RequestCoverageRangeForm from './RequestCoverageRangeForm';
+import { computeCandidateOccurrences } from './coverageOccurrences';
 import Modal from '../../components/Modal';
 import { scheduleApi } from '../../api/client';
 import { weekParity } from './scheduleGrid';

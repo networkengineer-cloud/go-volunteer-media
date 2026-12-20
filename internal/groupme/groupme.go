@@ -79,7 +79,7 @@ func (s *Service) SendMessage(ctx context.Context, botID, text string) error {
 	if err != nil {
 		return telemetry.Fail(span, fmt.Errorf("failed to send GroupMe message: %w", err), "request failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Check response status
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
