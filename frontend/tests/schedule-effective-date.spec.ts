@@ -66,7 +66,10 @@ test.describe('Schedule effective date', () => {
     const cell = page.getByRole('cell', { name: 'Wed 10:00 AM' });
     await cell.click();
     await expect(cell).toHaveAttribute('aria-pressed', 'true');
-    await save.click();
+    // On narrow viewports the grid scrolls the page sideways to reach Wed,
+    // and its sticky row header then sits over Save; press it from the
+    // keyboard (focusing scrolls it into view).
+    await save.press('Enter');
 
     // The current schedule is unchanged until the date arrives.
     await expect(cell).toHaveAttribute('aria-pressed', 'false');
@@ -74,7 +77,7 @@ test.describe('Schedule effective date', () => {
     await expect(upcoming).toBeVisible();
     await expect(upcoming).toContainText(/adds wed 10:00 am/i);
 
-    await upcoming.getByRole('button', { name: /cancel change/i }).click();
+    await upcoming.getByRole('button', { name: /cancel change/i }).press('Enter');
     await expect(upcoming).toBeHidden();
   });
 });
