@@ -64,6 +64,7 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 		&models.APIToken{},
 		&models.ShiftSlot{},
 		&models.ShiftCoverageRequest{},
+		&models.PendingScheduleChange{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
