@@ -59,7 +59,9 @@ func (c *LibreOfficeConverter) ToPDF(ctx context.Context, data []byte, ext strin
 	defer cancel()
 
 	// The binary is fixed and every argument is a path inside tmpDir, which
-	// this function created; nothing user-controlled reaches the command.
+	// this function created. The only caller-supplied part is ext, taken from
+	// the uploaded filename: filepath.Ext output holds no path separator, and
+	// callers pass only extensions upload.ValidateDocumentUpload allowed.
 	cmd := exec.CommandContext(convCtx, //nolint:gosec // G204: see above
 		"libreoffice", "--headless",
 		// Isolate the user profile per conversion so concurrent requests do not
