@@ -48,7 +48,7 @@ This application implements multiple layers of security to protect user data and
 ### Network Security
 
 - **CORS Configuration**: Strict origin whitelisting (no wildcards in production)
-- **Rate Limiting**: Protection against brute force attacks on authentication endpoints. Counters are stored in Postgres (`internal/ratelimit`), so limits hold across replicas. Login is limited per username + client IP (`AUTH_RATE_LIMIT_PER_MINUTE`, default 5) so volunteers sharing the shelter's IP don't throttle each other, with a per-IP ceiling on top (`AUTH_IP_RATE_LIMIT_PER_MINUTE`, default 60). Per-account lockout after repeated failures still applies.
+- **Rate Limiting**: Protection against brute force attacks on authentication endpoints. Counters are stored in Postgres (`internal/ratelimit`), so limits hold across replicas. Login is limited per username + client IP (`AUTH_RATE_LIMIT_PER_MINUTE`, default 5) so volunteers sharing the shelter's IP don't throttle each other, with a per-IP ceiling on top (`AUTH_IP_RATE_LIMIT_PER_MINUTE`, default 60). Password reset request, reset and setup share a tighter per-IP limit (`AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE`, default 5; `AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR`, default 20), since each reset request can send an email. Per-account lockout after repeated failures still applies.
 - **Security Headers**:
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`

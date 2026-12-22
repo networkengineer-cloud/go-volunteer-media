@@ -267,27 +267,21 @@ func main() {
 	api.GET("/videos/:uuid", handlers.ServeVideo(db, storageProvider))
 
 	// Public routes (with rate limiting for auth endpoints). Counters are
-	// shared across replicas (internal/ratelimit). Limits are per account +
-	// IP, so volunteers sharing the shelter's public IP don't throttle each
-	// other, with a looser per-IP ceiling on top.
-	perAccount := ratelimit.Rule{Limit: envPositiveInt("AUTH_RATE_LIMIT_PER_MINUTE", 5), Window: time.Minute}
-	perIP := ratelimit.Rule{Limit: envPositiveInt("AUTH_IP_RATE_LIMIT_PER_MINUTE", 60), Window: time.Minute}
-	named := func(r ratelimit.Rule, name string) ratelimit.Rule { r.Name = name; return r }
-	api.POST("/login", ratelimit.Middleware(authRateLimiter,
-		ratelimit.Check{Rule: named(perAccount, "login:user_ip"), Field: "username"},
-		ratelimit.Check{Rule: named(perIP, "login:ip")},
-	), handlers.Login(db))
+	// shared across replicas (internal/ratelimit). Login is limited per
+	// account + IP, so volunteers sharing the shelter's public IP don't
+	// throttle each other, with a looser per-IP ceiling on top. The account
+	// recovery routes share one tight per-IP limit (see ratelimit.AuthLimits).
+	authChecks := ratelimit.NewAuthChecks(ratelimit.AuthLimits{
+		PerAccountPerMinute:    envPositiveInt("AUTH_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.PerAccountPerMinute),
+		LoginPerIPPerMinute:    envPositiveInt("AUTH_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.LoginPerIPPerMinute),
+		RecoveryPerIPPerMinute: envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.RecoveryPerIPPerMinute),
+		RecoveryPerIPPerHour:   envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR", ratelimit.DefaultAuthLimits.RecoveryPerIPPerHour),
+	})
+	api.POST("/login", ratelimit.Middleware(authRateLimiter, authChecks.Login...), handlers.Login(db))
 	// Registration disabled - invite-only system. Admins can create users via /api/admin/users
-	api.POST("/request-password-reset", ratelimit.Middleware(authRateLimiter,
-		ratelimit.Check{Rule: named(perAccount, "password_reset_request:email_ip"), Field: "email"},
-		ratelimit.Check{Rule: named(perIP, "password_reset_request:ip")},
-	), handlers.RequestPasswordReset(db, emailService))
-	api.POST("/reset-password", ratelimit.Middleware(authRateLimiter,
-		ratelimit.Check{Rule: named(perIP, "password_reset:ip")},
-	), handlers.ResetPassword(db))
-	api.POST("/setup-password", ratelimit.Middleware(authRateLimiter,
-		ratelimit.Check{Rule: named(perIP, "password_setup:ip")},
-	), handlers.SetupPassword(db)) // New user password setup (invite flow)
+	api.POST("/request-password-reset", ratelimit.Middleware(authRateLimiter, authChecks.RequestPasswordReset...), handlers.RequestPasswordReset(db, emailService))
+	api.POST("/reset-password", ratelimit.Middleware(authRateLimiter, authChecks.ResetPassword...), handlers.ResetPassword(db))
+	api.POST("/setup-password", ratelimit.Middleware(authRateLimiter, authChecks.SetupPassword...), handlers.SetupPassword(db)) // New user password setup (invite flow)
 
 	// Site settings (public read)
 	api.GET("/settings", handlers.GetSiteSettings(db))
