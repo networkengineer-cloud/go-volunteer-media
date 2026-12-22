@@ -57,7 +57,7 @@ After `make seed` or `make db-reseed`, these users are available:
 | `twallace` | Volunteer | `volunteer2026!` |
 | `alex`, `jordan`, `casey`, `taylor` | Volunteer | `volunteer2026!` |
 
-Source of truth: `cmd/seed/main.go`
+Source of truth: `internal/database/seed.go` (`cmd/seed/main.go` runs it and prints these logins)
 
 ## Environment Variables
 
@@ -79,7 +79,9 @@ Copy `.env.example` to `.env` before first run.
 | `AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE` | No | `5` | Request-reset / reset / setup password, per client IP, shared across the three |
 | `AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR` | No | `20` | Same three routes, per client IP per hour |
 | `FRONTEND_URL` | No | `http://localhost:5173` | Used in emails |
-| `EMAIL_ENABLED`, `EMAIL_PROVIDER` | No | — | Turn email on and pick `resend` or `smtp` |
+| `SHELTER_TIMEZONE` | No | `America/Chicago` | Seeds the `shelter_timezone` site setting on first start, and is its fallback; change it later in Admin → Site Settings |
+| `EMAIL_ENABLED` | No | on | Email is on unless this is `false` or `0` |
+| `EMAIL_PROVIDER` | No | `smtp` | `smtp` or `resend` |
 | `RESEND_API_KEY/FROM_EMAIL/FROM_NAME` | No | — | Resend provider settings |
 | `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` | No | — | SMTP provider settings (email is optional in dev) |
 

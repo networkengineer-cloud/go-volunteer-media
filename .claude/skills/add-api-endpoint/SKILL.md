@@ -57,6 +57,8 @@ Create a new file `internal/handlers/foo.go`. Each handler is a closure that rec
 package handlers
 
 import (
+    "net/http"
+
     "github.com/gin-gonic/gin"
     "gorm.io/gorm"
 
@@ -72,7 +74,7 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
         groupID := c.Param("id")
 
         if !callerCan(c, db, authz.ViewGroup, groupID) {
-            c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+            c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
             return
         }
 

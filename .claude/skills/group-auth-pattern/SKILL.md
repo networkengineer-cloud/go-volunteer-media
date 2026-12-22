@@ -53,7 +53,7 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
         groupID := c.Param("id")
 
         if !callerCan(c, db, authz.ViewGroup, groupID) {
-            c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"}) // 403, not 404 — do not leak resource existence
+            c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"}) // 403, not 404 — do not leak resource existence
             return
         }
         // ... safe to query group data

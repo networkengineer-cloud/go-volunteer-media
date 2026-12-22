@@ -33,7 +33,7 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ViewGroup, groupID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
@@ -54,7 +54,7 @@ func GetFooByID(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ViewGroup, groupID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
@@ -85,7 +85,7 @@ func CreateFoo(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ManageContent, groupID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
@@ -125,7 +125,7 @@ func UpdateFoo(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ManageContent, groupID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
@@ -186,7 +186,7 @@ func DeleteFoo(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ManageContent, groupID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 

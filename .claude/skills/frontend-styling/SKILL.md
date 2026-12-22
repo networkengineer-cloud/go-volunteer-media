@@ -1,6 +1,6 @@
 ---
 name: frontend-styling
-description: Change CSS in the go-volunteer-media React frontend without causing a follow-up fix PR. Covers this app's global-cascade hazard (no CSS modules, 70+ unscoped .btn-primary/.btn-secondary rules across 12 page stylesheets), the inverted dark-mode neutral scale, the design tokens and which to use for CTAs, how to win a specificity fight correctly, and how to verify dark mode before opening a PR. Use whenever editing, adding, or reviewing any .css file under frontend/src.
+description: Change CSS in the go-volunteer-media React frontend without causing a follow-up fix PR. Covers this app's global-cascade hazard (no CSS modules; unscoped .btn-primary/.btn-secondary rules in many page stylesheets), the inverted dark-mode neutral scale, the design tokens and which to use for CTAs, how to win a specificity fight correctly, and how to verify dark mode before opening a PR. Use whenever editing, adding, or reviewing any .css file under frontend/src.
 ---
 
 # Frontend Styling
@@ -35,7 +35,7 @@ A dozen-plus files define unscoped `.btn-primary` / `.btn-secondary` rules
 (`UsersPage.css` and `Login.css` have the most). List the current set with:
 
 ```bash
-grep -rlE '^\s*\.btn-(primary|secondary)' --include='*.css' frontend/src
+grep -rlE '^\s*\.btn-(primary|secondary)[^/*]*[{,]\s*$' --include='*.css' frontend/src
 ```
 
 At equal specificity, the winner is decided by bundle load order. That is not

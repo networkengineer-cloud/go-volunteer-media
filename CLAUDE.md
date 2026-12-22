@@ -47,7 +47,8 @@ dropping is not automatic.
 | `ratelimit` | Replica-safe fixed-window rate limiter; counters in Postgres. Used by the auth endpoints (per account + IP, and per IP). |
 | `auth` | JWT issue/verify, bcrypt, `JWT_SECRET` entropy validation. |
 | `authz` | The authorization policy: roles, actions, `CallerCan`, `GroupsWhere`, `CheckManageUser`. |
-| `database` | Connection setup, migrations, pgvector readiness check. Forces `time.Local` to UTC in `init()`. |
+| `database` | Connection setup, migrations, seed data (`seed.go`), pgvector readiness check. Forces `time.Local` to UTC in `init()`. |
+| `shelterclock` | "What day is it at the shelter": the `shelter_timezone` site setting (fallback `SHELTER_TIMEZONE`, else America/Chicago). |
 | `storage` | `storageProvider` abstraction: `postgres` (default) or `azure` blob. See the `image-upload` skill. |
 | `email` | Provider abstraction: Resend or SMTP. No-ops cleanly when unconfigured. |
 | `groupme` | Outbound GroupMe bot posts for announcements/coverage requests. |
@@ -73,8 +74,12 @@ request → core middleware → SecurityHeaders → RequestID → Logging
                    └── everything else      → per-handler checks
 ```
 
-`AuthRequired` sets context keys `user_id` (uint) and `is_admin` (bool); read
-them with `middleware.GetUserID(c)` / `middleware.IsSiteAdmin(c)`.
+`AuthRequired` sets context keys `user_id` (uint) and `is_admin` (bool, from
+the JWT claim). Read the caller with `middleware.GetUserID(c)`; don't read
+`is_admin` in a handler (Semgrep's `handler-inline-role-check` flags it). Ask
+`callerCan` or the other `authz` checks instead: they confirm a site-admin
+claim against the users table, so a demoted admin loses access at once. The
+claim on its own (`subject.IsSiteAdmin`) can be up to 24h stale.
 
 Route-level tiers (public, authenticated, `/admin/**` site admin) are
 middleware. Everything group-scoped is decided by the central policy in
@@ -112,13 +117,14 @@ Vite dev server proxies `/api` and `/uploads` to `localhost:8080`.
 - `frontend-styling` — **read before touching any `.css` file.**
 - `run-tests`, `playwright-e2e-test` — test suites and E2E conventions.
 - `roadmap-update` — how to report completed work (never edit `ROADMAP.md`).
+  User-invoked only: suggest `/roadmap-update` rather than running it.
 
 ## Commands
 
 ```bash
 make docker-run                      # full stack (see dev-environment skill)
 make dev-backend / make dev-frontend # local-only iteration
-make seed / make db-reseed           # demo data (creds in cmd/seed/main.go)
+make seed / make db-reseed           # demo data (users in internal/database/seed.go)
 go build ./... && go vet ./... && gofmt -l internal/
 cd frontend && npx tsc -b && npx vitest run   # not `tsc --noEmit`: the root tsconfig only holds references, so it checks nothing
 cd frontend && npm run test:e2e      # Playwright, specs in frontend/tests/
@@ -164,8 +170,13 @@ git stash && go test ./internal/handlers/... ; cd frontend && npx vitest run ; c
   `TestPolicyMatrix`), not an inline check. See the `group-auth-pattern` skill.
 - Routes are registered in `cmd/api/main.go`; typed client methods go in
   `frontend/src/api/client.ts`.
-- Handler tests live beside handlers; a `_postgres_test.go` suffix means the
-  test needs a real Postgres (pgvector/full-text features), not SQLite.
+- Anything that decides which calendar day or week "now" is (today,
+  this week, past-date checks) uses `internal/shelterclock` in the backend and
+  `useShelterTimeZone` / `utils/shelterTime` in the frontend, never
+  `time.Now().UTC()` or the browser's zone. The server runs in UTC, the
+  shelter doesn't: UTC "today" is wrong every US evening.
+- Tests live beside the code; a `_postgres_test.go` suffix means the test
+  needs a real Postgres (pgvector, full-text, concurrency), not SQLite.
 
 ## Feature flags
 
@@ -198,8 +209,9 @@ no OTLP endpoint → telemetry is a no-op.
 
 - Never commit directly to `main`. Branch `feature/`, `fix/`, `refactor/`,
   `docs/`, `perf/`, `test/`. Conventional Commits.
-- `ROADMAP.md` is Product-Owner-owned — never edit it. Report completions via
-  the `roadmap-update` skill.
+- `ROADMAP.md` is Product-Owner-owned — never edit it. When a feature is
+  done, suggest the user run `/roadmap-update`, which files the issue for the
+  Product Owner.
 - Do not create summary/status/assessment `.md` files. See
   `.github/instructions/development-workflow.instructions.md`.
 - `docs/superpowers/` is gitignored — never force-add plan or spec files.

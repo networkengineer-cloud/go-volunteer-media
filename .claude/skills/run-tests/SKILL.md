@@ -13,7 +13,7 @@ argument-hint: [suite: all | go | unit | e2e | specific test name or file]
 go test ./...
 
 # Frontend unit
-cd frontend && npm run test:unit
+cd frontend && npx vitest run
 
 # Frontend E2E (requires dev servers — see below)
 cd frontend && npm run test:e2e
@@ -71,11 +71,12 @@ make db-start
 # Create the scratch database once (migrations create the extensions)
 docker compose exec postgres_dev psql -U postgres -c "CREATE DATABASE volunteer_media_test;"
 
-# Run the handlers package with the DB up (Postgres tests now run instead of skipping)
-go test -race -timeout 20m ./internal/handlers/...
+# Run everything with the DB up (Postgres tests now run instead of skipping).
+# They live in handlers, authz, ratelimit, database and embedding.
+go test -race -timeout 20m ./...
 
 # Or just the current Postgres tests (not every one has "Postgres" in its name)
-go test -race -v -run 'Postgres|ConcurrentReplicas' ./internal/handlers/...
+go test -race -v -run 'Postgres|ConcurrentReplicas' ./...
 ```
 
 Connection settings come from `DB_HOST` / `DB_PORT` / `DB_USER` /
@@ -102,8 +103,8 @@ pre-existing failures in the PR body.
 ```bash
 cd frontend
 
-# Run all unit tests (single pass)
-npm run test:unit
+# Run all unit tests (single pass; `npm run test:unit` is watch mode in a terminal)
+npx vitest run
 
 # Watch mode (re-runs on file change)
 npx vitest
@@ -165,7 +166,7 @@ The Playwright config (`frontend/playwright.config.ts`) uses `frontend/scripts/e
 
 ```bash
 go test ./...                     # backend
-cd frontend && npm run test:unit  # frontend unit
+cd frontend && npx vitest run  # frontend unit
 cd frontend && npm run test:e2e   # E2E (if you changed UI)
 go vet ./...                      # static analysis
 make lint                         # linters
