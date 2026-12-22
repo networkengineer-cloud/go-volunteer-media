@@ -24,6 +24,7 @@ func setupUserTestDB(t *testing.T) *gorm.DB {
 	err = db.AutoMigrate(
 		&models.User{},
 		&models.Group{},
+		&models.UserGroup{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
@@ -163,6 +164,11 @@ func TestSetDefaultGroup(t *testing.T) {
 			c.Request = httptest.NewRequest("POST", "/users/default-group", bytes.NewBuffer(bodyBytes))
 			c.Request.Header.Set("Content-Type", "application/json")
 			tt.setupContext(c)
+			// The site-admin claim is confirmed against the users table, so
+			// a caller claiming it must really be one.
+			if c.GetBool("is_admin") {
+				db.Model(&models.User{}).Where("id = ?", c.GetUint("user_id")).Update("is_admin", true)
+			}
 
 			// Execute
 			handler := SetDefaultGroup(db)

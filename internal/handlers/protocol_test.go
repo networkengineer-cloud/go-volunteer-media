@@ -103,7 +103,7 @@ func TestUploadProtocolImage(t *testing.T) {
 
 			group := CreateTestGroup(t, db, "Test Group", "Description")
 
-			user := CreateTestUser(t, db, "testuser", "user@example.com", "pass1234", false)
+			user := CreateTestUser(t, db, "testuser", "user@example.com", "pass1234", tt.isAdmin)
 			if tt.makeGroupAdmin {
 				AddUserToGroupWithAdmin(t, db, user.ID, group.ID, true)
 			}
