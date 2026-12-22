@@ -81,6 +81,18 @@
   overflow-x: auto;
 }
 
+/* Keep each time range on one line where there's room; phones keep the
+   narrow, wrapping column so the day cells stay tappable. */
+@media (min-width: 641px) {
+  .schedule-grid {
+    grid-template-columns: max-content repeat(7, 1fr);
+  }
+
+  .schedule-grid__cell--rowheader {
+    white-space: nowrap;
+  }
+}
+
 .schedule-grid__row {
   display: contents;
 }
@@ -146,7 +158,9 @@
 }
 
 /* Effective-from date picker beside Save. The row's margin replaces the
-   button's own, so .schedule-tab__save's margin is reset inside it. */
+   button's own, so .schedule-tab__save's margin is reset inside it. That
+   includes the bottom margin from Login.css's unscoped, global .btn-primary,
+   which otherwise lifts the button above the date input's bottom edge. */
 .schedule-tab__save-row {
   display: flex;
   flex-wrap: wrap;
@@ -156,7 +170,7 @@
 }
 
 .schedule-tab__save-row .schedule-tab__save {
-  margin-top: 0;
+  margin: 0;
   width: auto;
 }
 
@@ -369,7 +383,7 @@
   line-height: 1;
   color: #fff;
   flex: none;
-  vertical-align: -2px;
+  vertical-align: 1px; /* centers the chip on the text beside it */
 }
 
 .schedule-grid__cadence-chip--a {
