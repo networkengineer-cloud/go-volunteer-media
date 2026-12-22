@@ -53,7 +53,7 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
         groupID := c.Param("id")
 
         if !callerCan(c, db, authz.ViewGroup, groupID) {
-            respondForbidden(c, "forbidden") // 403, not 404 — do not leak resource existence
+            c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"}) // 403, not 404 — do not leak resource existence
             return
         }
         // ... safe to query group data
@@ -79,7 +79,7 @@ Keep the ownership check in the handler and ask authz for the override:
 
 ```go
 if comment.UserID != userID && !callerCan(c, db, authz.ModerateContent, groupID) {
-    respondForbidden(c, "You can only delete your own comments")
+    c.JSON(http.StatusForbidden, gin.H{"error": "You can only delete your own comments"})
     return
 }
 ```

@@ -27,8 +27,8 @@ test.describe('Foo Feature', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/login');
     await page.getByLabel('Username').fill('admin');
-    await page.getByLabel('Password').fill('demo1234');
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('textbox', { name: /^password/i }).fill('demo1234');
+    await page.getByRole('button', { name: /^login$/i }).click();
     await page.waitForURL('**/dashboard');
   });
 
@@ -61,8 +61,8 @@ Tests must use the seeded demo accounts. Do not hardcode other credentials:
 | Use case | Username | Password |
 |---|---|---|
 | Site admin actions | `admin` | `demo1234` |
-| Group admin actions (ModSquad) | `merry` or `sophia` | `demo1234` |
-| Regular volunteer | `terry` | `volunteer2026!` |
+| Group admin actions (ModSquad) | `mjaeger` or `snijem` | `demo1234` |
+| Regular volunteer | `twallace` | `volunteer2026!` |
 
 ## Selector Priority (Playwright best practice)
 

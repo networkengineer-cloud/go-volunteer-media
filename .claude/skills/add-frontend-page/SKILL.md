@@ -26,7 +26,7 @@ Minimal scaffold:
 ```tsx
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { fooApi, Foo } from '../api/client';
+import { fooApi, type Foo } from '../api/client';
 import './FooPage.css';
 
 const FooPage: React.FC = () => {
@@ -65,13 +65,14 @@ export default FooPage;
 
 ## Step 2 — Add the route (`frontend/src/App.tsx`)
 
-Import the new page and add a `<Route>` inside the existing router. Routes are React Router v6:
+Import the new page and add a `<Route>` inside the existing router (react-router-dom v7), wrapped like its neighbours:
 
 ```tsx
 import FooPage from './pages/FooPage';
 
 // Inside <Routes>:
-<Route path="/groups/:groupId/foos" element={<FooPage />} />
+<Route path="/groups/:groupId/foos" element={<PrivateRoute><FooPage /></PrivateRoute>} />
+// admin-only pages use <AdminRoute> or <GroupAdminRoute> instead
 ```
 
 Follow the existing path conventions — group-scoped pages use `/groups/:groupId/<feature>`.
