@@ -80,6 +80,14 @@
   overflow: hidden;
 }
 
+/* Same touch sizing as .schedule-grid__slot in ScheduleTab.css, repeated
+   because the rule above outranks it. */
+@media (pointer: coarse) {
+  .schedule-overview .schedule-grid__slot {
+    min-height: 44px;
+  }
+}
+
 .schedule-overview__names {
   display: block;
   width: 100%;
