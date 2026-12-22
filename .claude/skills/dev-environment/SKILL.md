@@ -52,9 +52,9 @@ After `make seed` or `make db-reseed`, these users are available:
 | Username | Role | Password |
 |---|---|---|
 | `admin` | Site Admin | `demo1234` |
-| `merry` | Group Admin (ModSquad) | `demo1234` |
-| `sophia` | Group Admin (ModSquad) | `demo1234` |
-| `terry` | Volunteer | `volunteer2026!` |
+| `mjaeger` | Group Admin (ModSquad) | `demo1234` |
+| `snijem` | Group Admin (ModSquad) | `demo1234` |
+| `twallace` | Volunteer | `volunteer2026!` |
 | `alex`, `jordan`, `casey`, `taylor` | Volunteer | `volunteer2026!` |
 
 Source of truth: `cmd/seed/main.go`
@@ -79,7 +79,9 @@ Copy `.env.example` to `.env` before first run.
 | `AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE` | No | `5` | Request-reset / reset / setup password, per client IP, shared across the three |
 | `AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR` | No | `20` | Same three routes, per client IP per hour |
 | `FRONTEND_URL` | No | `http://localhost:5173` | Used in emails |
-| `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` | No | — | Email sending (optional in dev) |
+| `EMAIL_ENABLED`, `EMAIL_PROVIDER` | No | — | Turn email on and pick `resend` or `smtp` |
+| `RESEND_API_KEY/FROM_EMAIL/FROM_NAME` | No | — | Resend provider settings |
+| `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` | No | — | SMTP provider settings (email is optional in dev) |
 
 ## Vite Proxy (local-only mode)
 

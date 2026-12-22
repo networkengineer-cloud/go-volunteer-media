@@ -15,6 +15,7 @@ package handlers
 
 import (
 	"errors"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -32,7 +33,7 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ViewGroup, groupID) {
-			respondForbidden(c, "forbidden")
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
 
@@ -42,7 +43,7 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to fetch foos")
 			return
 		}
-		respondOK(c, foos)
+		c.JSON(http.StatusOK, foos)
 	}
 }
 
@@ -53,13 +54,13 @@ func GetFooByID(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ViewGroup, groupID) {
-			respondForbidden(c, "forbidden")
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
 
 		fooID, err := strconv.ParseUint(c.Param("fooId"), 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid foo id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid foo id"})
 			return
 		}
 
@@ -73,7 +74,7 @@ func GetFooByID(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to fetch foo")
 			return
 		}
-		respondOK(c, foo)
+		c.JSON(http.StatusOK, foo)
 	}
 }
 
@@ -84,7 +85,7 @@ func CreateFoo(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ManageContent, groupID) {
-			respondForbidden(c, "forbidden")
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
 
@@ -93,13 +94,13 @@ func CreateFoo(db *gorm.DB) gin.HandlerFunc {
 			Description string `json:"description"`
 		}
 		if err := c.ShouldBindJSON(&input); err != nil {
-			respondBadRequest(c, "invalid request body")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 			return
 		}
 
 		parsedGroupID, err := strconv.ParseUint(groupID, 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid group id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid group id"})
 			return
 		}
 
@@ -113,7 +114,7 @@ func CreateFoo(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to create foo")
 			return
 		}
-		respondCreated(c, foo)
+		c.JSON(http.StatusCreated, foo)
 	}
 }
 
@@ -124,13 +125,13 @@ func UpdateFoo(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ManageContent, groupID) {
-			respondForbidden(c, "forbidden")
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
 
 		fooID, err := strconv.ParseUint(c.Param("fooId"), 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid foo id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid foo id"})
 			return
 		}
 
@@ -151,7 +152,7 @@ func UpdateFoo(db *gorm.DB) gin.HandlerFunc {
 			Description *string `json:"description"`
 		}
 		if err := c.ShouldBindJSON(&input); err != nil {
-			respondBadRequest(c, "invalid request body")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 			return
 		}
 
@@ -174,7 +175,7 @@ func UpdateFoo(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to update foo")
 			return
 		}
-		respondOK(c, foo)
+		c.JSON(http.StatusOK, foo)
 	}
 }
 
@@ -185,13 +186,13 @@ func DeleteFoo(db *gorm.DB) gin.HandlerFunc {
 		groupID := c.Param("id")
 
 		if !callerCan(c, db, authz.ManageContent, groupID) {
-			respondForbidden(c, "forbidden")
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
 
 		fooID, err := strconv.ParseUint(c.Param("fooId"), 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid foo id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid foo id"})
 			return
 		}
 
@@ -205,6 +206,6 @@ func DeleteFoo(db *gorm.DB) gin.HandlerFunc {
 			respondNotFound(c, "not found")
 			return
 		}
-		respondNoContent(c)
+		c.Status(http.StatusNoContent)
 	}
 }

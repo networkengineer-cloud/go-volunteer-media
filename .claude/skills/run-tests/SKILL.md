@@ -109,7 +109,7 @@ npm run test:unit
 npx vitest
 
 # Run a specific test file
-npx vitest src/components/AgePicker.test.tsx
+npx vitest run src/components/<Component>.test.tsx
 
 # With coverage
 npx vitest --coverage
@@ -134,7 +134,7 @@ npx playwright test
 npm run test:e2e
 
 # Run a specific spec file
-npx playwright test tests/auth.spec.ts
+npx playwright test tests/authentication.spec.ts
 
 # Run a specific test by name
 npx playwright test --grep "user can log in"

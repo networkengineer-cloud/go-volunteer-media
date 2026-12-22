@@ -14,7 +14,7 @@ also serves the SPA — `frontend/dist` is embedded into the binary via `go:embe
 
 ## Domain model
 
-`internal/models/models.go` holds every model (~23 structs, one file). The core
+`internal/models/models.go` holds every model, in one file. The core
 shape:
 
 - **Group** — the primary tenant boundary (dogs, cats, modsquad…). Almost all
@@ -42,7 +42,7 @@ dropping is not automatic.
 
 | Package | What lives there |
 | --- | --- |
-| `handlers` | ~40 handler files, one per feature area, each with a `_test.go`. All business logic. |
+| `handlers` | One handler file per feature area, each with a `_test.go`. All business logic. |
 | `middleware` | Auth, DB-per-request, CORS, security headers, request ID, body-size caps, Cloudflare IP handling. |
 | `ratelimit` | Replica-safe fixed-window rate limiter; counters in Postgres. Used by the auth endpoints (per account + IP, and per IP). |
 | `auth` | JWT issue/verify, bcrypt, `JWT_SECRET` entropy validation. |
@@ -57,7 +57,7 @@ dropping is not automatic.
 | `upload`, `maintenance`, `lifecycle`, `version` | Upload validation, maintenance mode, shutdown hooks, build SHA. |
 
 Handlers are **closures over dependencies** — `handlers.CreateAnimal(db, emailService, embedder)` returns a `gin.HandlerFunc`. Routes are all registered in
-`cmd/api/main.go` (~156 routes, 638 lines), which is also where every service
+`cmd/api/main.go`, which is also where every service
 is constructed and wired.
 
 ## Request flow
@@ -128,7 +128,7 @@ CI has two workflows:
 
 - `.github/workflows/pr-checks.yml` runs **automatically on every PR**:
   golangci-lint (`.golangci.yml`, new issues only), ESLint on changed files,
-  `tsc -b` (report-only until main's 8 type errors are fixed), Semgrep
+  `tsc -b`, Semgrep
   (custom rules in `tools/semgrep/` + registry rulesets, new findings only),
   govulncheck, OSV-Scanner, Trivy (Terraform/Dockerfiles), actionlint and
   zizmor. Security results land in code scanning. When a review comment
