@@ -408,7 +408,7 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
                 aria-describedby="schedule-effective-hint"
               />
             </label>
-            <button type="button" className="btn-primary schedule-tab__save" onClick={handleSave} disabled={saving || refreshing}>
+            <button type="button" className="schedule-tab__save" onClick={handleSave} disabled={saving || refreshing}>
               {saving ? 'Saving…' : 'Save Schedule'}
             </button>
           </div>

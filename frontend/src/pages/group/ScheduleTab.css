@@ -144,6 +144,14 @@
   justify-content: center;
 }
 
+/* Finger-sized cells on touch devices; mouse users keep the compact rows.
+   ScheduleOverview.css repeats this for its more specific slot rule. */
+@media (pointer: coarse) {
+  .schedule-grid__slot {
+    min-height: 44px;
+  }
+}
+
 .schedule-grid__slot:hover {
   border-color: var(--brand);
 }
@@ -153,25 +161,49 @@
   outline-offset: 1px;
 }
 
+/* Deliberately not .btn-primary: that class is styled by many unscoped,
+   global page stylesheets whose margins and sizes leak in here. */
 .schedule-tab__save {
-  margin-top: 1rem;
+  min-height: 44px;
+  min-width: 140px; /* no width jump when the label becomes "Saving…" */
+  padding: 0.625rem 1.25rem;
+  background: var(--brand);
+  color: var(--brand-contrast);
+  border: none;
+  border-radius: 8px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
 }
 
-/* Effective-from date picker beside Save. The row's margin replaces the
-   button's own, so .schedule-tab__save's margin is reset inside it. That
-   includes the bottom margin from Login.css's unscoped, global .btn-primary,
-   which otherwise lifts the button above the date input's bottom edge. */
+/* White on dark theme's solid --brand is only ~3:1, so darken the fill with
+   the same mix as the dark "weekly" cells below (~4.9:1). */
+[data-theme='dark'] .schedule-tab__save {
+  background: color-mix(in srgb, var(--brand) 68%, var(--surface));
+}
+
+.schedule-tab .schedule-tab__save:hover:not(:disabled) {
+  background: var(--brand-600);
+}
+
+.schedule-tab__save:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.schedule-tab__save:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Effective-from date picker beside Save. */
 .schedule-tab__save-row {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem;
   margin-top: 1rem;
-}
-
-.schedule-tab__save-row .schedule-tab__save {
-  margin: 0;
-  width: auto;
 }
 
 .schedule-tab__effective {
@@ -183,6 +215,8 @@
 }
 
 .schedule-tab__effective-input {
+  box-sizing: border-box;
+  min-height: 44px; /* matches Save beside it */
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--neutral-300);
   border-radius: 6px;
