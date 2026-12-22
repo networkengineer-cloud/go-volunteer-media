@@ -402,3 +402,67 @@ func TestRoleString(t *testing.T) {
 		}
 	}
 }
+
+// A JWT's is_admin claim outlives a demotion or deletion (the token lasts
+// 24h), so a site-admin claim must be confirmed against the users table.
+func TestStaleSiteAdminClaim(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+
+	demoted := Subject{UserID: f.groupAdmin.ID, IsSiteAdmin: true} // never a site admin in the DB
+	deleted := Subject{UserID: f.deletedUser.ID, IsSiteAdmin: true}
+	unknown := Subject{UserID: 99999, IsSiteAdmin: true}
+
+	// The demoted caller keeps the group roles they really hold.
+	for _, tc := range []struct {
+		name  string
+		s     Subject
+		group uint
+		want  Role
+	}{
+		{"demoted admin keeps their group-admin role", demoted, f.groupA.ID, RoleGroupAdmin},
+		{"demoted admin gets no role in other groups", demoted, f.groupB.ID, RoleNone},
+		{"deleted admin gets no role", deleted, f.groupA.ID, RoleNone},
+		{"unknown user gets no role", unknown, f.groupA.ID, RoleNone},
+		{"real site admin still passes", subj(f.siteAdmin), f.groupA.ID, RoleSiteAdmin},
+	} {
+		t.Run("GroupRole: "+tc.name, func(t *testing.T) {
+			got, err := GroupRole(ctx, f.db, tc.s, tc.group)
+			if err != nil {
+				t.Fatalf("GroupRole: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("GroupRole = %s, want %s", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("GroupsWhere: demoted admin is limited to their own groups", func(t *testing.T) {
+		scope, err := GroupsWhere(ctx, f.db, demoted, ManageAnimals)
+		if err != nil {
+			t.Fatalf("GroupsWhere: %v", err)
+		}
+		if scope.All {
+			t.Fatal("GroupsWhere returned All for a demoted site admin")
+		}
+		for _, id := range scope.GroupIDs {
+			if id == f.groupB.ID {
+				t.Errorf("GroupsWhere includes group B, which the demoted admin does not administer")
+			}
+		}
+	})
+
+	t.Run("CheckManageUser: demoted admin cannot manage a site admin", func(t *testing.T) {
+		target := f.siteAdmin
+		if err := f.db.Preload("Groups").First(&target, target.ID).Error; err != nil {
+			t.Fatalf("load target: %v", err)
+		}
+		denial, err := CheckManageUser(ctx, f.db, demoted, &target)
+		if err != nil {
+			t.Fatalf("CheckManageUser: %v", err)
+		}
+		if denial == UserAllowed {
+			t.Error("CheckManageUser allowed a demoted site admin to manage a site admin")
+		}
+	})
+}

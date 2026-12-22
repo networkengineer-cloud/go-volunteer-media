@@ -166,10 +166,37 @@ func SubjectFromContext(c *gin.Context) (Subject, bool) {
 	return Subject{UserID: userID, IsSiteAdmin: middleware.IsSiteAdmin(c)}, true
 }
 
-// GroupRole resolves s's Role in groupID. Site admins are RoleSiteAdmin
-// without a query. Otherwise the caller must have a UserGroup row for the
+// confirmSiteAdmin re-reads a claimed site admin from the database, so a
+// site admin who has been demoted or deleted loses site-admin rights at once
+// rather than when their JWT expires (its is_admin claim lasts as long as the
+// token). Callers that are not claiming site admin are returned unchanged,
+// with no query. A demoted admin keeps whatever group roles they still have.
+func confirmSiteAdmin(ctx context.Context, db *gorm.DB, s Subject) (Subject, error) {
+	if !s.IsSiteAdmin {
+		return s, nil
+	}
+	var n int64
+	err := db.WithContext(ctx).
+		Model(&models.User{}).
+		Where("id = ? AND is_admin = ?", s.UserID, true).
+		Count(&n).Error
+	if err != nil {
+		return Subject{UserID: s.UserID}, err
+	}
+	if n == 0 {
+		s.IsSiteAdmin = false
+	}
+	return s, nil
+}
+
+// GroupRole resolves s's Role in groupID. A site-admin claim is confirmed
+// against the database (confirmSiteAdmin) before it grants RoleSiteAdmin. Otherwise the caller must have a UserGroup row for the
 // group, and neither the user nor the group may be soft-deleted.
 func GroupRole(ctx context.Context, db *gorm.DB, s Subject, groupID uint) (Role, error) {
+	s, err := confirmSiteAdmin(ctx, db, s)
+	if err != nil {
+		return RoleNone, err
+	}
 	if s.IsSiteAdmin {
 		return RoleSiteAdmin, nil
 	}
@@ -178,7 +205,7 @@ func GroupRole(ctx context.Context, db *gorm.DB, s Subject, groupID uint) (Role,
 	}
 
 	var rows []struct{ IsGroupAdmin bool }
-	err := db.WithContext(ctx).
+	err = db.WithContext(ctx).
 		Model(&models.UserGroup{}).
 		Select("user_groups.is_group_admin").
 		Joins("JOIN users ON users.id = user_groups.user_id AND users.deleted_at IS NULL").
@@ -301,6 +328,10 @@ var ErrNoSubject = errors.New("authz: no authenticated caller")
 // pick up admin rights in a group they don't administer by way of that
 // account. target.Groups must be loaded.
 func CheckManageUser(ctx context.Context, db *gorm.DB, s Subject, target *models.User) (UserDenial, error) {
+	s, err := confirmSiteAdmin(ctx, db, s)
+	if err != nil {
+		return DenyNoSharedAdminGroup, err
+	}
 	if s.IsSiteAdmin {
 		return UserAllowed, nil
 	}
@@ -387,6 +418,10 @@ func GroupsWhere(ctx context.Context, db *gorm.DB, s Subject, action Action) (Gr
 	min, ok := policy[action]
 	if !ok {
 		return GroupScope{}, nil
+	}
+	s, err := confirmSiteAdmin(ctx, db, s)
+	if err != nil {
+		return GroupScope{}, err
 	}
 	if s.IsSiteAdmin {
 		return GroupScope{All: true}, nil
