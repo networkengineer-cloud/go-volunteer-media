@@ -1146,7 +1146,7 @@ describe('ScheduleOverview shelter time zone week default', () => {
     mockOverview({ week_start: '2026-08-09', slots: [] });
   });
 
-  it('recomputes the initial week once the real shelter time zone loads, replacing the UTC default', async () => {
+  it('recomputes the initial week once the real shelter time zone loads, replacing the default zone', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // Saturday 10pm in Los Angeles is already Sunday 5am UTC: UTC has
     // rolled to next week while Los Angeles is still on the current one.

@@ -159,7 +159,7 @@ const ScheduleOverview: React.FC<ScheduleOverviewProps> = ({ groupId, totalMembe
   // backend's same-day-or-later check in CreateCoverageRequestsBatch.
   const shelterTimeZone = useShelterTimeZone();
   const [weekStart, setWeekStart] = useState<string>(() => currentWeekStart(shelterTimeZone));
-  // useShelterTimeZone starts at the default ('UTC') until SiteSettingsProvider's
+  // useShelterTimeZone starts at the default (America/Chicago) until SiteSettingsProvider's
   // async fetch resolves, so the weekStart computed above on first render can be
   // wrong (e.g. a US shelter reloading on a Saturday evening lands on next
   // week). Once the real zone arrives, recompute weekStart from it - but only

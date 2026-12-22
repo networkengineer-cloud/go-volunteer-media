@@ -144,8 +144,8 @@ them; AR-6 – AR-9 are conventions for *new* code, not rewrites of old code.
   named scopes; the kiosk (TT-2) adds its own rather than sharing login's.)*
 - [~] **AR-5** Shelter time zone setting; all shift / check-in / "late" /
   "no-show" logic evaluates in that zone. *(moved from FD-3)* *(#326:
-  `shelter_timezone` site setting (defaults to UTC — **set it in Admin →
-  Site Settings after deploy**), `internal/shelterclock` on the backend,
+  `shelter_timezone` site setting (seeded from `SHELTER_TIMEZONE`, else
+  America/Chicago; change it in Admin → Site Settings), `internal/shelterclock` on the backend,
   `useShelterTimeZone` / `utils/shelterTime` on the frontend. Existing
   scheduling now uses it; check-in, "late" and "no-show" must use it when
   they are built.)*
