@@ -55,9 +55,16 @@ func checkPublicIDBackfill(t *testing.T, db *gorm.DB, migrate func(*gorm.DB) err
 	require.NoError(t, db.Exec("ALTER TABLE users ADD COLUMN public_id uuid").Error)
 	require.NoError(t, db.Exec("UPDATE users SET public_id = ? WHERE id = ?", kept, active).Error)
 
+	// Enough users for a second, partly filled batch.
+	require.NoError(t, db.Exec(`
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO users (username, email, password, created_at, updated_at)
+		SELECT 'bulk' || i, 'bulk' || i || '@example.com', 'x', ?, ? FROM n
+	`, publicIDBackfillBatch, old, old).Error)
+
 	require.NoError(t, migrate(db))
 	first := publicIDs(t, db)
-	require.Len(t, first, 3)
+	require.Len(t, first, publicIDBackfillBatch+3)
 	assert.Equal(t, kept, first[active], "an existing id must be kept")
 
 	var users []models.User

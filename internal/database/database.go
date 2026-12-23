@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -322,6 +323,10 @@ const (
 	publicIDLockAttempts = 30
 )
 
+// publicIDBackfillBatch is how many users one UPDATE of the backfill covers.
+// The table is locked meanwhile, so a round trip per user would be slow.
+const publicIDBackfillBatch = 1000
+
 // excludePublicIDFromAutoMigrate leaves users.public_id on Postgres to
 // migrateUserPublicIDs. AutoMigrate would drop the column's NOT NULL and
 // default on every start, because the model tag can't declare them: SQLite,
@@ -425,15 +430,27 @@ func backfillUserPublicIDs(tx *gorm.DB) error {
 	if err := tx.Raw("SELECT id FROM users WHERE public_id IS NULL").Scan(&userIDs).Error; err != nil {
 		return fmt.Errorf("find users to backfill: %w", err)
 	}
-	for _, userID := range userIDs {
-		publicID, err := uuid.NewRandom()
-		if err != nil {
-			return fmt.Errorf("generate id: %w", err)
+	// Postgres takes untyped parameters in VALUES as text; SQLite has no uuid type.
+	row := "(?, ?)"
+	if tx.Name() == "postgres" {
+		row = "(?::bigint, ?::uuid)"
+	}
+	for batch := range slices.Chunk(userIDs, publicIDBackfillBatch) {
+		values := make([]any, 0, 2*len(batch))
+		for _, userID := range batch {
+			publicID, err := uuid.NewRandom()
+			if err != nil {
+				return fmt.Errorf("generate id: %w", err)
+			}
+			values = append(values, userID, publicID)
 		}
 		// Raw SQL: the model field is create-only, and this must not touch
-		// updated_at.
-		if err := tx.Exec("UPDATE users SET public_id = ? WHERE id = ? AND public_id IS NULL", publicID, userID).Error; err != nil {
-			return fmt.Errorf("backfill user %d: %w", userID, err)
+		// updated_at. column1 and column2 are what both databases call the
+		// columns of VALUES.
+		rows := strings.Repeat(row+", ", len(batch)-1) + row
+		if err := tx.Exec("UPDATE users SET public_id = v.column2 FROM (VALUES "+rows+") AS v "+
+			"WHERE users.id = v.column1 AND users.public_id IS NULL", values...).Error; err != nil {
+			return fmt.Errorf("backfill users: %w", err)
 		}
 	}
 	if len(userIDs) > 0 {
