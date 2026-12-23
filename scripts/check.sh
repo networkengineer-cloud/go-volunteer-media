@@ -44,19 +44,24 @@ fails() {
 step() { printf '%4ds  %s\n' "$SECONDS" "$*"; }
 
 finish() {
-  local bad
+  local bad suite count
+  # A suite that died without a word must not look like a pass.
+  for suite in ${EXPECTED-}; do
+    grep -qsE "^(ran|error)"$'\t'"$suite"'(\t|$)' "$WORK/$suite.report" || broken "$suite" "it stopped before the end"
+  done
   cat "$WORK"/*.report > "$WORK/all" 2>/dev/null
   if [[ -n "${FACTORY_CHECK_REPORT:-}" ]]; then { cat "$WORK/all"; echo "done"; } >> "$FACTORY_CHECK_REPORT"; fi
   bad=$(grep -E $'^(fail|error)\t' "$WORK/all" | sort -u)
   if [[ -z "$bad" ]]; then step "Everything passed."; exit 0; fi
   # Details first and the list last, so the end of the output is the part worth reading.
-  local suite
   while read -r suite; do
     if [[ -s "$WORK/$suite.log" ]]; then echo "--- $suite"; tail -n 40 "$WORK/$suite.log" | cut -c1-300; fi
   done < <(cut -f2 <<<"$bad" | sort -u)
   echo
   step "Not passing:"
-  sed $'s/^fail\t/  failed   /; s/^error\t/  not run  /; s/\t/: /' <<<"$bad" | cut -c1-220
+  sed $'s/^fail\t/  failed   /; s/^error\t/  not run  /; s/\t/: /' <<<"$bad" | cut -c1-220 | head -n 25
+  count=$(wc -l <<<"$bad")
+  if ((count > 25)); then echo "  ...and $((count - 25)) more"; fi
   exit 1
 }
 
@@ -67,9 +72,11 @@ done
 
 export JWT_SECRET='L5WTt6D+6R55YfKzwqPRAEX5bR0bkNo4i58jYKL0wsk=' # test-only, same as test.yml
 export DB_HOST=127.0.0.1 DB_USER=postgres DB_PASSWORD=postgres DB_NAME=volunteer_media_test DB_SSLMODE=disable
-# Never reach a real service from here, whatever the caller's environment has set.
-unset VOYAGE_API_KEY RESEND_API_KEY EMAIL_PROVIDER SMTP_USERNAME SMTP_PASSWORD STORAGE_PROVIDER AZURE_STORAGE_ENDPOINT \
-  AZURE_STORAGE_ACCOUNT_NAME AZURE_STORAGE_ACCOUNT_KEY OTEL_EXPORTER_OTLP_ENDPOINT PORT SHELTER_TIMEZONE
+# Nothing the app is configured with may leak in from the caller, least of all a real service.
+unset "${!AZURE_STORAGE_@}" "${!RESEND_@}" "${!SMTP_@}" "${!EMAIL_@}" "${!VOYAGE_@}" "${!OTEL_@}" "${!AUTH_@}" "${!LOG_@}" \
+  "${!DB_CONN_@}" "${!DB_LOG_@}" "${!DB_MAX_@}" "${!DB_QUERY_@}" "${!DB_SLOW_@}" "${!DB_STATEMENT_@}" \
+  "${!COVERAGE_@}" "${!SCHEDULE_@}" "${!SEMANTIC_@}" "${!SHELTER_@}" "${!WEEKLY_@}" \
+  STORAGE_PROVIDER ALLOWED_ORIGINS ENABLE_HSTS ENV FRONTEND_URL PORT
 
 # go:embed needs this directory to exist.
 if [[ ! -e frontend/dist ]]; then
@@ -92,12 +99,14 @@ start_db() {
 
 step "Starting Postgres and installing frontend packages"
 start_db > "$WORK/postgres.log" 2>&1 & db_job=$!
-if [[ ! -d frontend/node_modules ]]; then
+if [[ ! -e frontend/node_modules/.package-lock.json || frontend/package-lock.json -nt frontend/node_modules/.package-lock.json ]]; then
   (cd frontend && npm ci --no-audit --no-fund) > "$WORK/npm.log" 2>&1 & npm_job=$!
 fi
 db_ok=1; npm_ok=1
 wait "$db_job" || { db_ok=""; broken postgres "the database container didn't start"; }
 DB_PORT=$(docker port "$DB" 5432/tcp 2>/dev/null | head -1); export DB_PORT=${DB_PORT##*:}
+# With no container, a port nothing listens on: the tests would default to 5432, maybe someone's own database.
+[[ -n "$db_ok" && -n "$DB_PORT" ]] || export DB_PORT=1
 if [[ -n "${npm_job:-}" ]]; then wait "$npm_job" || { npm_ok=""; broken npm "npm ci failed"; }; fi
 
 # --- Go --------------------------------------------------------------------------------------
@@ -106,12 +115,16 @@ go_tests() {
   go test -json -timeout 6m ./... > "$WORK/go.json" 2> "$WORK/go.err"; code=$?
   cat "$WORK/go.err" > "$WORK/go.log"
   if ! grep -q '"Action"' "$WORK/go.json"; then broken go "go test didn't start"; return; fi
-  # A package that fails without a failed test didn't build, crashed or timed out.
+  # A package can stop part-way (panic, os.Exit, timeout) after naming a failed test, and the rest
+  # of its tests then never run. Go ends a package that ran to the end with a line saying FAIL.
   jq -rs '
-    map(select(.Action == "fail" and .Package)) as $f
-    | ($f | map(select(.Test) | .Package) | unique) as $named
-    | $f[] | (.Package | sub("^github.com/[^/]+/[^/]+/"; "")) as $p
-    | if .Test then "\($p) \(.Test)" elif (.Package | IN($named[])) then empty else "\($p) (build failed, crashed or timed out)" end
+    group_by(.Package)[] | select(.[0].Package and any(.[]; .Action == "fail" and .Test == null))
+    | (.[0].Package | sub("^github.com/[^/]+/[^/]+/"; "")) as $p
+    | (map(select(.Action == "fail" and .Test) | .Test)) as $failed
+    | ((map(select(.Action == "run") | .Test) - map(select(.Test and (.Action | IN("pass", "fail", "skip"))) | .Test)) != []) as $unfinished
+    | any(.[]; .Test == null and .Action == "output" and (.Output | endswith("FAIL\n"))) as $ended
+    | ($failed[] | "\($p) \(.)"),
+      (if $failed == [] or $unfinished or ($ended | not) then "\($p) (build failed, crashed or timed out)" else empty end)
   ' "$WORK/go.json" | sort -u | fails go "$code"
   # The output of the failed tests, for the log.
   jq -rs '(map(select(.Action == "fail") | "\(.Package) \(.Test)")) as $bad
@@ -159,6 +172,7 @@ frontend_checks() {
 }
 
 # --- run -------------------------------------------------------------------------------------
+EXPECTED="go${db_ok:+ postgres}${npm_ok:+ tsc eslint vitest}"
 step "Go tests, type check, ESLint and Vitest"
 go_tests & go_job=$!
 if [[ -n "$npm_ok" ]]; then frontend_checks & front_job=$!; fi
