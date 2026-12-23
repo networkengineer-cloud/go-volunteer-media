@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
@@ -246,6 +247,12 @@ func RunMigrations(db *gorm.DB) error {
 
 	logging.Info("Migrations completed successfully")
 
+	// Give every user a public_id and enforce it. Startup must not continue
+	// with users that lack one.
+	if err := migrateUserPublicIDs(db); err != nil {
+		return err
+	}
+
 	// CRITICAL: Fix NULL group_ids and add NOT NULL constraint AFTER AutoMigrate
 	// AutoMigrate allows NULL values, so we fix them here, then add the constraint
 	if err := fixAndEnforceGroupIDConstraints(db); err != nil {
@@ -297,6 +304,63 @@ func RunMigrations(db *gorm.DB) error {
 		return fmt.Errorf("failed to drop return_count column: %w", err)
 	}
 
+	return nil
+}
+
+// migrateUserPublicIDs fills users.public_id where it is missing (soft-deleted
+// users included, so they have one if restored) and then enforces it.
+//
+// It must run after every AutoMigrate: because the model tag declares neither
+// NOT NULL nor a default, AutoMigrate drops both from the column on each start.
+//
+// One transaction, because on Postgres its first statement locks the table
+// until commit. No user can be inserted between the backfill and SET NOT NULL,
+// and replicas starting together take turns instead of racing.
+func migrateUserPublicIDs(db *gorm.DB) error {
+	isPostgres := db.Name() == "postgres"
+
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if isPostgres {
+			// The previous app version keeps running during a deploy and
+			// inserts users without a public_id; the default covers those.
+			if err := tx.Exec("ALTER TABLE users ALTER COLUMN public_id SET DEFAULT gen_random_uuid()").Error; err != nil {
+				return fmt.Errorf("set default: %w", err)
+			}
+		}
+
+		var userIDs []uint
+		if err := tx.Raw("SELECT id FROM users WHERE public_id IS NULL").Scan(&userIDs).Error; err != nil {
+			return fmt.Errorf("find users to backfill: %w", err)
+		}
+		for _, userID := range userIDs {
+			publicID, err := uuid.NewRandom()
+			if err != nil {
+				return fmt.Errorf("generate id: %w", err)
+			}
+			// Raw SQL: the model field is create-only, and this must not
+			// touch updated_at.
+			if err := tx.Exec("UPDATE users SET public_id = ? WHERE id = ? AND public_id IS NULL", publicID, userID).Error; err != nil {
+				return fmt.Errorf("backfill user %d: %w", userID, err)
+			}
+		}
+		if len(userIDs) > 0 {
+			logging.WithField("count", len(userIDs)).Info("Backfilled public_id for existing users")
+		}
+
+		// SQLite (tests only) can't add NOT NULL to an existing column.
+		if isPostgres {
+			if err := tx.Exec("ALTER TABLE users ALTER COLUMN public_id SET NOT NULL").Error; err != nil {
+				return fmt.Errorf("set not null: %w", err)
+			}
+		}
+		if err := tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id)").Error; err != nil {
+			return fmt.Errorf("create unique index: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("failed to migrate users.public_id: %w", err)
+	}
 	return nil
 }
 

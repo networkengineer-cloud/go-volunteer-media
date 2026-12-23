@@ -269,6 +269,7 @@ describe('AuthContext', () => {
 
       const mockUser: User = {
         id: 1,
+        public_id: '00000000-0000-4000-8000-000000000001',
         username: 'existinguser',
         email: 'existing@example.com',
         is_admin: false,

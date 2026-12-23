@@ -256,6 +256,7 @@ func UpdateCurrentUserProfile(db *gorm.DB) gin.HandlerFunc {
 		c.JSON(http.StatusOK, gin.H{
 			"message":           "Profile updated successfully",
 			"id":                user.ID,
+			"public_id":         user.PublicID,
 			"first_name":        user.FirstName,
 			"last_name":         user.LastName,
 			"email":             user.Email,

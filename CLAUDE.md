@@ -21,7 +21,8 @@ shape:
   content hangs off a group, and almost all authorization is "is this user in
   this group / an admin of it".
 - **User** ↔ **UserGroup** — membership join table, and where *group admin* is
-  recorded. Site admin is a bool on `User`.
+  recorded. Site admin is a bool on `User`. `User.PublicID` is a random UUID:
+  use it, not the sequential `id`, for anything that leaves the app.
 - **Animal** — the central content object, scoped to a group. Satellites:
   `AnimalImage`, `AnimalVideo`, `AnimalComment` (+ `CommentHistory`,
   `SessionMetadata` for structured session reports), `AnimalTag`,

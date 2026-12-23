@@ -144,6 +144,7 @@ const UsersPage: React.FC = () => {
               members.forEach(member => {
                 allUsers.add({
                   id: member.user_id,
+                  public_id: member.public_id,
                   username: member.username,
                   first_name: member.first_name,
                   last_name: member.last_name,

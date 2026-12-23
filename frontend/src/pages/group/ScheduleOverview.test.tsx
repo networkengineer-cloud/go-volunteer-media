@@ -20,9 +20,9 @@ vi.mock('../../api/client', () => ({
 }));
 
 const testMembers: GroupMember[] = [
-  { user_id: 1, username: 'me', first_name: 'Mia', last_name: 'Example', email: '', is_group_admin: false, is_site_admin: false, skill_tags: [] },
-  { user_id: 2, username: 'vol2', first_name: 'Vic', last_name: 'Two', email: '', is_group_admin: false, is_site_admin: false, skill_tags: [] },
-  { user_id: 3, username: 'vol3', first_name: 'Val', last_name: 'Three', email: '', is_group_admin: false, is_site_admin: false, skill_tags: [] },
+  { user_id: 1, public_id: '00000000-0000-4000-8000-000000000001', username: 'me', first_name: 'Mia', last_name: 'Example', email: '', is_group_admin: false, is_site_admin: false, skill_tags: [] },
+  { user_id: 2, public_id: '00000000-0000-4000-8000-000000000002', username: 'vol2', first_name: 'Vic', last_name: 'Two', email: '', is_group_admin: false, is_site_admin: false, skill_tags: [] },
+  { user_id: 3, public_id: '00000000-0000-4000-8000-000000000003', username: 'vol3', first_name: 'Val', last_name: 'Three', email: '', is_group_admin: false, is_site_admin: false, skill_tags: [] },
 ];
 
 // DateRangePicker's own calendar-click mechanics are covered by its own
