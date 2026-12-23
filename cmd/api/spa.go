@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"gorm.io/gorm"
 )
 
 // unmatchedRoute is the http.route value recorded for requests that match no
@@ -32,6 +34,21 @@ var spaRoutePrefixes = map[string]bool{
 	"admin":          true,
 }
 
+// getAndHead registers handler for both GET and HEAD. Gin does not answer HEAD
+// on GET routes, so without this a HEAD request falls through to the 404.
+func getAndHead(router *gin.Engine, path string, handler gin.HandlerFunc) {
+	router.GET(path, handler)
+	router.HEAD(path, handler)
+}
+
+// registerHealthRoutes adds the public health endpoints. They answer HEAD too,
+// which uptime monitors and `wget --spider` (docker-compose.yml) send.
+func registerHealthRoutes(router *gin.Engine, db *gorm.DB) {
+	getAndHead(router, "/health", handlers.HealthCheck())
+	getAndHead(router, "/healthz", handlers.HealthCheck())
+	getAndHead(router, "/ready", handlers.ReadinessCheck(db))
+}
+
 // registerFrontendRoutes serves the embedded SPA: the shell, the known static
 // files, /assets, and the NoRoute fallback. Factored out of main() so the
 // tests exercise the same routing main() uses.
@@ -40,13 +57,14 @@ func registerFrontendRoutes(router *gin.Engine, distFS fs.FS, indexBytes []byte,
 	router.GET("/", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
 	})
-	router.GET("/favicon.svg", func(c *gin.Context) {
+	getAndHead(router, "/favicon.svg", func(c *gin.Context) {
 		c.FileFromFS("favicon.svg", http.FS(distFS))
 	})
-	router.GET("/vite.svg", func(c *gin.Context) {
+	getAndHead(router, "/vite.svg", func(c *gin.Context) {
 		c.FileFromFS("vite.svg", http.FS(distFS))
 	})
-	router.StaticFS("/assets", http.FS(assetsFS))
+	// Gin only turns off directory listings for a *gin.OnlyFilesFS.
+	router.StaticFS("/assets", &gin.OnlyFilesFS{FileSystem: http.FS(assetsFS)})
 
 	// Serve index.html for client-side routes (SPA deep links); 404 for
 	// everything else, including unknown /api paths and scanner probes.
@@ -56,7 +74,7 @@ func registerFrontendRoutes(router *gin.Engine, distFS fs.FS, indexBytes []byte,
 // isSPAPath reports whether an unmatched path should load the SPA shell.
 // Dotfiles (/.env, /.git/config), anything with a file extension (*.php,
 // /config.json, missing /assets files) and unknown top-level paths are not
-// client routes.
+// client routes. The prefix check ignores case because React Router does.
 func isSPAPath(path string) bool {
 	segments := strings.Split(strings.Trim(path, "/"), "/")
 	for _, s := range segments {
@@ -64,7 +82,7 @@ func isSPAPath(path string) bool {
 			return false
 		}
 	}
-	return spaRoutePrefixes[segments[0]]
+	return spaRoutePrefixes[strings.ToLower(segments[0])]
 }
 
 // spaFallback is the router's NoRoute handler. It serves index.html for

@@ -17,6 +17,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 const testIndexHTML = "<!doctype html><div id=\"root\"></div>"
@@ -66,6 +68,7 @@ func TestSPAFallback_ProbesGet404(t *testing.T) {
 		"/config.json",
 		"/phpinfo",
 		"/wp-admin/",
+		"/assets/",
 		"/assets/missing.js",
 		"/assets/missing",
 		"/uploads/x.jpg",
@@ -77,6 +80,9 @@ func TestSPAFallback_ProbesGet404(t *testing.T) {
 		}
 		if strings.Contains(w.Body.String(), testIndexHTML) {
 			t.Errorf("GET %s: served index.html", p)
+		}
+		if strings.Contains(w.Body.String(), "index.js") {
+			t.Errorf("GET %s: listed the assets directory", p)
 		}
 	}
 }
@@ -112,6 +118,32 @@ func TestSPAFallback_StaticFilesAndShell(t *testing.T) {
 	}
 	if w := doRequest(router, http.MethodHead, "/"); w.Code != http.StatusOK {
 		t.Errorf("HEAD /: expected 200, got %d", w.Code)
+	}
+}
+
+func TestSPAFallback_ClientRoutesIgnoreCase(t *testing.T) {
+	router := newFrontendTestRouter(t)
+	for _, p := range []string{"/Login", "/DASHBOARD", "/Groups/1", "/Admin/Users"} {
+		w := doRequest(router, http.MethodGet, p)
+		if w.Code != http.StatusOK || w.Body.String() != testIndexHTML {
+			t.Errorf("GET %s: expected 200 with index.html, got %d", p, w.Code)
+		}
+	}
+}
+
+func TestHealthAndStaticFiles_AnswerHead(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	router := newFrontendTestRouter(t)
+	registerHealthRoutes(router, db)
+	for _, p := range []string{"/health", "/healthz", "/ready", "/favicon.svg", "/vite.svg", "/assets/index.js"} {
+		for _, m := range []string{http.MethodGet, http.MethodHead} {
+			if w := doRequest(router, m, p); w.Code != http.StatusOK {
+				t.Errorf("%s %s: expected 200, got %d", m, p, w.Code)
+			}
+		}
 	}
 }
 

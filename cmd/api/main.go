@@ -246,9 +246,7 @@ func main() {
 	router.Use(middleware.CORS())
 
 	// Health check endpoints (public, no auth required)
-	router.GET("/health", handlers.HealthCheck())
-	router.GET("/healthz", handlers.HealthCheck())
-	router.GET("/ready", handlers.ReadinessCheck(db))
+	registerHealthRoutes(router, db)
 
 	// Serve uploaded images from database (public, cached)
 	// Legacy: also serve from filesystem for backwards compatibility
