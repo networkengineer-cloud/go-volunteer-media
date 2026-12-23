@@ -58,11 +58,10 @@ func TestMigrateUserPublicIDs_Postgres(t *testing.T) {
 	require.NoError(t, RunMigrations(db), "fresh database")
 	assertPublicIDEnforced(t, db)
 
-	require.NoError(t, db.Exec("ALTER TABLE users DROP COLUMN public_id").Error)
+	dropPublicID(t, db)
 	checkPublicIDBackfill(t, db, RunMigrations)
 
-	// checkPublicIDBackfill migrated twice, and AutoMigrate drops the default
-	// and NOT NULL each time, so this checks that they were put back.
+	// checkPublicIDBackfill migrated twice; the second run must keep these.
 	assertPublicIDEnforced(t, db)
 
 	// The previous app version, still running during a deploy.
@@ -72,27 +71,129 @@ func TestMigrateUserPublicIDs_Postgres(t *testing.T) {
 	assert.Error(t, db.Exec("UPDATE users SET public_id = NULL WHERE id = ?", id).Error)
 }
 
-func TestMigrateUserPublicIDs_PostgresConcurrentReplicas(t *testing.T) {
+// dropPublicID returns the users table to how the previous version left it.
+func dropPublicID(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Exec("ALTER TABLE users DROP COLUMN public_id").Error)
+}
+
+// holdUsersRead opens a transaction that has read users, like a backup or a
+// long report. The returned function ends it.
+func holdUsersRead(t *testing.T, db *gorm.DB) func() {
+	t.Helper()
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	var count int64
+	require.NoError(t, tx.Raw("SELECT count(*) FROM users").Scan(&count).Error)
+	var once sync.Once
+	release := func() { once.Do(func() { tx.Rollback() }) }
+	t.Cleanup(release)
+	return release
+}
+
+// A restart must not need a lock that waits for readers of users.
+func TestRunMigrations_PostgresRestartDuringLongRead(t *testing.T) {
 	db := openScratchPostgres(t)
 	require.NoError(t, RunMigrations(db))
-	require.NoError(t, db.Exec("ALTER TABLE users DROP COLUMN public_id").Error)
+	release := holdUsersRead(t, db)
+
+	// A new connection pool, as in a new process: nothing cached.
+	restarted := openDatabaseTestPostgres(t)
+	done := make(chan error, 1)
+	go func() { done <- RunMigrations(restarted) }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(20 * time.Second):
+		release()
+		<-done
+		t.Fatal("a restart waited for a transaction that had read users")
+	}
+	assertPublicIDEnforced(t, db)
+}
+
+// The first upgrade does need the lock. It must wait without failing, and
+// without holding up other queries on users for long.
+func TestRunMigrations_PostgresUpgradeDuringLongRead(t *testing.T) {
+	db := openScratchPostgres(t)
+	require.NoError(t, RunMigrations(db))
+	dropPublicID(t, db)
+	insertLegacyUser(t, db, "existing", time.Now(), nil)
+	release := holdUsersRead(t, db)
+
+	upgrading := openDatabaseTestPostgres(t)
+	done := make(chan error, 1)
+	go func() { done <- RunMigrations(upgrading) }()
+
+	// Longer than one attempt, so that the upgrade has to retry.
+	var slowest time.Duration
+	for end := time.Now().Add(2*publicIDLockTimeout + publicIDLockPause); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		start := time.Now()
+		var count int64
+		require.NoError(t, db.Raw("SELECT count(*) FROM users").Scan(&count).Error)
+		slowest = max(slowest, time.Since(start))
+	}
+	assert.Less(t, slowest, publicIDLockTimeout+2*time.Second, "other reads must not queue for long")
+	assert.Greater(t, slowest, publicIDLockTimeout/4, "the upgrade never waited for the lock, so this tested nothing")
+	select {
+	case err := <-done:
+		t.Fatalf("the upgrade ended while the lock was held: %v", err)
+	default:
+	}
+
+	release()
+	require.NoError(t, <-done)
+	require.Len(t, publicIDs(t, db), 1)
+	assertPublicIDEnforced(t, db)
+}
+
+// If the upgrade fails partway, the table must be as it was before, not left
+// with a column that the previous version fills with NULL.
+func TestMigrateUserPublicIDs_PostgresFailureLeavesNoColumn(t *testing.T) {
+	db := openScratchPostgres(t)
+	require.NoError(t, RunMigrations(db))
+	dropPublicID(t, db)
+	insertLegacyUser(t, db, "existing", time.Now(), nil)
+	// Makes the backfill fail, after the column and default were added.
+	require.NoError(t, db.Exec("CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$").Error)
+	require.NoError(t, db.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION refuse()").Error)
+
+	require.Error(t, RunMigrations(db))
+	assert.False(t, db.Migrator().HasColumn("users", "public_id"))
+
+	require.NoError(t, db.Exec("DROP TRIGGER refuse ON users").Error)
+	require.NoError(t, RunMigrations(db))
+	require.Len(t, publicIDs(t, db), 1)
+	assertPublicIDEnforced(t, db)
+}
+
+// Several replicas do the first upgrade at the same time.
+func TestRunMigrations_PostgresConcurrentReplicas(t *testing.T) {
+	db := openScratchPostgres(t)
+	require.NoError(t, RunMigrations(db))
+	dropPublicID(t, db)
 	for i := range 50 {
 		insertLegacyUser(t, db, fmt.Sprintf("user%d", i), time.Now(), nil)
 	}
-	require.NoError(t, db.AutoMigrate(&models.User{}))
 
-	const replicas = 4
+	const replicas = 6
 	errs := make([]error, replicas)
 	results := make([]map[uint]uuid.UUID, replicas)
 	var wg sync.WaitGroup
 	for i := range replicas {
+		replica := openDatabaseTestPostgres(t) // its own connections, as in production
+		t.Cleanup(func() {
+			if sqlDB, err := replica.DB(); err == nil {
+				_ = sqlDB.Close()
+			}
+		})
 		wg.Go(func() {
-			if errs[i] = migrateUserPublicIDs(db); errs[i] != nil {
+			if errs[i] = RunMigrations(replica); errs[i] != nil {
 				return
 			}
 			// What this replica would serve as soon as it is up.
 			var users []models.User
-			errs[i] = db.Find(&users).Error
+			errs[i] = replica.Find(&users).Error
 			results[i] = map[uint]uuid.UUID{}
 			for _, u := range users {
 				if u.PublicID != nil {

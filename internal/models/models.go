@@ -22,10 +22,10 @@ type User struct {
 	ID uint `gorm:"primaryKey" json:"id"`
 	// PublicID is the random identifier to use for a user outside the app,
 	// where the sequential ID would leak. Set once on create and never updated.
-	// The NOT NULL, default and unique index are added by the database
-	// package's migrateUserPublicIDs, not tags: AutoMigrate runs before
-	// existing users have a value. A pointer, so a query that doesn't select
-	// it yields nil rather than an all-zero UUID.
+	// On Postgres the database package's migrateUserPublicIDs manages the
+	// column with its NOT NULL, default and unique index, not AutoMigrate, so
+	// changing the type here doesn't change the column. A pointer, so a query
+	// that doesn't select it yields nil rather than an all-zero UUID.
 	PublicID                  *uuid.UUID     `gorm:"type:uuid;<-:create" json:"public_id,omitempty"`
 	CreatedAt                 time.Time      `json:"created_at"`
 	UpdatedAt                 time.Time      `json:"updated_at"`
