@@ -35,7 +35,29 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/telemetry"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/version"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
+	"gorm.io/gorm"
 )
+
+// startupMetricsFlushTimeout bounds the background export newEmailService
+// starts, retries included.
+const startupMetricsFlushTimeout = 30 * time.Second
+
+// newEmailService builds the email service and, in the background so startup
+// never waits on the network, exports the zero-valued recipient counters it
+// just created. Otherwise they'd sit in memory until the first periodic
+// export, up to 60s later: a send that fails before then would make the
+// series' first exported value non-zero, which increase() can't see.
+func newEmailService(db *gorm.DB) *email.Service {
+	svc := email.NewService(db)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), startupMetricsFlushTimeout)
+		defer cancel()
+		if err := telemetry.FlushMetrics(ctx); err != nil {
+			logging.WithField("error", err.Error()).Warn("failed to export startup metrics; the next periodic export will retry")
+		}
+	}()
+	return svc
+}
 
 func main() {
 	// time.Local is forced to UTC in internal/database's init() (imported
@@ -143,7 +165,7 @@ func main() {
 	converter := convert.NewLibreOfficeConverter()
 
 	// Initialize email service
-	emailService := email.NewService(db)
+	emailService := newEmailService(db)
 	if emailService.IsConfigured() {
 		logger.Info("Email service configured and ready")
 	} else {

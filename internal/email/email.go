@@ -66,6 +66,35 @@ func recordRecipientOutcomes(ctx context.Context, counter metric.Int64Counter, p
 	}
 }
 
+// zeroRecipientCounters adds 0 for both outcomes to each counter, using the
+// same email.provider value sendRenderedBatch records. Without it a series
+// doesn't exist until its first event, so increase() over the first
+// failure after a restart is 0 and the failure alert never fires.
+func zeroRecipientCounters(ctx context.Context, provider string, counters ...metric.Int64Counter) {
+	for _, c := range counters {
+		if c == nil {
+			continue
+		}
+		for _, outcome := range []string{"sent", "failed"} {
+			c.Add(ctx, 0, metric.WithAttributes(
+				attribute.String("email.provider", provider), attribute.String("outcome", outcome)))
+		}
+	}
+}
+
+// providerName is the email.provider metric attribute for s.
+func (s *Service) providerName() string {
+	if s.provider == nil {
+		return "none"
+	}
+	return s.provider.GetProviderName()
+}
+
+// initMetrics creates the recipient-counter series at startup.
+func (s *Service) initMetrics() {
+	zeroRecipientCounters(context.Background(), s.providerName(), announcementRecipients, notificationRecipients)
+}
+
 // emailRegex is a basic RFC 5322 compliant email validation pattern
 var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
 
@@ -85,9 +114,12 @@ func NewService(db *gorm.DB) *Service {
 	if err != nil {
 		// If provider creation fails, return a service with nil provider
 		// This allows the application to start even if email is misconfigured
-		return &Service{provider: nil, db: db}
+		s := &Service{provider: nil, db: db}
+		s.initMetrics()
+		return s
 	}
 	s := &Service{provider: provider, db: db}
+	s.initMetrics()
 	// Preload cache synchronously on initialization
 	if db != nil {
 		s.refreshSettingsCache()
@@ -100,6 +132,7 @@ func NewService(db *gorm.DB) *Service {
 // External callers (if any) must update function signature.
 func NewServiceWithProvider(provider Provider, db *gorm.DB) *Service {
 	s := &Service{provider: provider, db: db}
+	s.initMetrics()
 	// Preload cache synchronously on initialization
 	if db != nil {
 		s.refreshSettingsCache()
@@ -445,11 +478,7 @@ func (s *Service) SendAnnouncementEmailBatch(ctx context.Context, to []string, t
 func (s *Service) sendRenderedBatch(ctx context.Context, counter metric.Int64Counter, to []string, subject, body string) (errs []error) {
 	errs = make([]error, len(to))
 	defer func() {
-		providerName := "none"
-		if s.provider != nil {
-			providerName = s.provider.GetProviderName()
-		}
-		recordRecipientOutcomes(context.WithoutCancel(ctx), counter, providerName, errs)
+		recordRecipientOutcomes(context.WithoutCancel(ctx), counter, s.providerName(), errs)
 	}()
 	if !s.IsConfigured() {
 		err := fmt.Errorf("email service is not configured")

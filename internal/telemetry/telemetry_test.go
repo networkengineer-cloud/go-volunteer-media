@@ -1,16 +1,19 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.28.0"
@@ -47,6 +50,96 @@ func TestBuildResource_IncludesServiceVersion(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected service.version=abc1234 in resource attributes, got %v", res.Attributes())
+	}
+}
+
+func resourceAttr(t *testing.T, ctx context.Context, key attribute.Key) (string, bool) {
+	t.Helper()
+	res, err := buildResource(ctx, "test-service", "test", "abc1234")
+	if err != nil {
+		t.Fatalf("buildResource: %v", err)
+	}
+	v, ok := res.Set().Value(key)
+	return v.AsString(), ok
+}
+
+func TestBuildResource_ServiceInstanceIDFromReplicaName(t *testing.T) {
+	t.Setenv("CONTAINER_APP_REPLICA_NAME", "api--abc123-7d9f-xyz")
+	got, ok := resourceAttr(t, context.Background(), semconv.ServiceInstanceIDKey)
+	if !ok || got != "api--abc123-7d9f-xyz" {
+		t.Fatalf("service.instance.id = %q (present=%v), want replica name", got, ok)
+	}
+}
+
+func TestBuildResource_ServiceInstanceIDFallsBackToHostname(t *testing.T) {
+	t.Setenv("CONTAINER_APP_REPLICA_NAME", "")
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		t.Skip("hostname unavailable on this machine")
+	}
+	got, ok := resourceAttr(t, context.Background(), semconv.ServiceInstanceIDKey)
+	if !ok || got != host {
+		t.Fatalf("service.instance.id = %q (present=%v), want hostname %q", got, ok, host)
+	}
+}
+
+// TestInit_DropsHTTPBodySizeHistograms goes through Init and the real OTLP
+// exporter, so it also fails if initMetrics stops applying metricViews.
+// Metric names appear verbatim in the uncompressed protobuf body.
+func TestInit_DropsHTTPBodySizeHistograms(t *testing.T) {
+	var mu sync.Mutex
+	var exported bytes.Buffer
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/metrics" {
+			mu.Lock()
+			_, _ = exported.ReadFrom(r.Body)
+			mu.Unlock()
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
+	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+
+	ctx := context.Background()
+	Init(ctx, "test-service", "test", "test-version")
+	defer func() { _ = Shutdown(ctx) }()
+
+	for _, name := range []string{
+		"http.server.request.body.size",
+		"http.server.response.body.size",
+		"http.server.request.duration",
+	} {
+		h, err := Meter("test").Int64Histogram(name)
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		h.Record(ctx, 42)
+	}
+	if err := FlushMetrics(ctx); err != nil {
+		t.Fatalf("FlushMetrics: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !bytes.Contains(exported.Bytes(), []byte("http.server.request.duration")) {
+		t.Fatal("http.server.request.duration was not exported; other HTTP metrics must be kept")
+	}
+	for _, name := range []string{"http.server.request.body.size", "http.server.response.body.size"} {
+		if bytes.Contains(exported.Bytes(), []byte(name)) {
+			t.Errorf("%s was exported, want it dropped", name)
+		}
+	}
+}
+
+func TestFlushMetrics_NoOpWhenDisabled(t *testing.T) {
+	prev := otel.GetMeterProvider()
+	otel.SetMeterProvider(metricnoop.NewMeterProvider())
+	defer otel.SetMeterProvider(prev)
+
+	if err := FlushMetrics(context.Background()); err != nil {
+		t.Fatalf("FlushMetrics with telemetry disabled: %v", err)
 	}
 }
 
