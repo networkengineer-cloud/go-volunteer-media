@@ -10,8 +10,9 @@
 }
 
 .schedule-tab__picker select {
-  /* Safari ignores padding and min-height on a native select, so draw our
-     own arrow (a mid gray that reads at 3:1+ on both themes' --surface). */
+  /* Safari ignores padding and index.css's global 44px min-height on a
+     native select, so draw our own arrow (a mid gray that reads at 3:1+ on
+     both themes' --surface). */
   -webkit-appearance: none;
   appearance: none;
   max-width: 100%;
@@ -79,14 +80,8 @@
   }
 }
 
-/* Finger-sized controls on touch devices, like the grid cells below. 1rem
-   text also stops iOS zooming the page when the select gets focus. */
+/* 1rem text stops iOS zooming the page when the select gets focus. */
 @media (pointer: coarse) {
-  .schedule-tab__view-toggle-btn,
-  .schedule-tab__picker select {
-    min-height: 44px;
-  }
-
   .schedule-tab__picker select {
     font-size: 1rem;
   }
@@ -312,7 +307,9 @@
   font-weight: 600;
 }
 
-.schedule-grid__slot--disabled {
+/* :hover is listed to beat .schedule-grid__slot:hover's brand border. */
+.schedule-grid__slot--disabled,
+.schedule-grid__slot--disabled:hover {
   height: auto;
   min-height: 32px;
   border: 1px dashed var(--neutral-200);
