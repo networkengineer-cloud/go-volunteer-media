@@ -56,8 +56,9 @@ func AnimalProfileQuery(db *gorm.DB) *gorm.DB {
 //
 // Bulk edits used to leave incidents open, so an open one is only ongoing when
 // it is the newest and the animal is in quarantine. The next release then gave
-// every open incident its own end date, so an end date after a later incident
-// started is wrong and is left out.
+// every open incident the same end date, so one that a later incident shares, and
+// that is after the later one started, is wrong and is left out. Differing end
+// dates are right even if the incidents overlap.
 func BQHistory(a models.Animal, loc *time.Location) (history []models.AnimalBQIncident, ongoing uint) {
 	history = slices.Clone(a.BQIncidents)
 	slices.SortFunc(history, func(x, y models.AnimalBQIncident) int { return cmp.Compare(x.ID, y.ID) })
@@ -71,6 +72,9 @@ func BQHistory(a models.Animal, loc *time.Location) (history []models.AnimalBQIn
 		}
 		start, end := shelterclock.StoredDate(b.StartDate, loc), shelterclock.StoredDate(*b.EndDate, loc)
 		for _, later := range history[i+1:] {
+			if later.EndDate == nil || !later.EndDate.Equal(*b.EndDate) {
+				continue
+			}
 			// One recorded later but dated earlier says nothing about this one.
 			if next := shelterclock.StoredDate(later.StartDate, loc); !next.Before(start) && end.After(next) {
 				b.EndDate = nil

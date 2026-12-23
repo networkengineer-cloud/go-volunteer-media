@@ -372,10 +372,6 @@ func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
 				item.BiteIncidents = append(item.BiteIncidents, c.biteIncident(b, ongoing))
 			}
 		}
-		// The query also finds end dates that BQHistory leaves out as wrong.
-		if len(item.BiteIncidents) == 0 && !slices.Contains(attentionStatuses, a.Status) {
-			continue
-		}
 		out = append(out, item)
 	}
 	return out, truncated, nil

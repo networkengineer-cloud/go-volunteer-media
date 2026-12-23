@@ -460,9 +460,11 @@ func checkOpenIncidents(t *testing.T, f *toolFixture) {
 		must(t, f.db.Exec("UPDATE animal_bq_incidents SET end_date = ? WHERE animal_id = (SELECT id FROM animals WHERE name = ? AND group_id = ?)", day(t, end), name, f.dogs.ID).Error)
 	}
 	sharedEnd("Twice", "2026-07-10", "2026-01-05", "2026-07-01")
-	// Its first end date looks recent but is wrong, and the second bite is old.
-	sharedEnd("Stale", "2026-07-10", "2026-01-05", "2026-05-01")
-	must(t, f.db.Exec("UPDATE animal_bq_incidents SET end_date = ? WHERE start_date = ? AND end_date = ?", day(t, "2026-05-11"), day(t, "2026-05-01"), day(t, "2026-07-10")).Error)
+	// The same, but too long ago to need attention.
+	sharedEnd("Stale", "2026-05-11", "2026-01-05", "2026-05-01")
+	// Quarantined again for a bite before its release: the first end date is right.
+	add("Overlap", "bite_quarantine", "2025-12-10", "2025-12-15")
+	must(t, f.db.Exec("UPDATE animal_bq_incidents SET end_date = ? WHERE start_date = ?", day(t, "2025-12-16"), day(t, "2025-12-10")).Error)
 
 	c := f.at("2026-07-15T12:00:00-05:00")
 	summary, err := c.preShiftSummary(preShiftInput{})
@@ -479,7 +481,7 @@ func checkOpenIncidents(t *testing.T, f *toolFixture) {
 		got[a.Name] = states(a.BiteIncidents)
 	}
 	want := map[string]string{"Left lately": "2026-07-01 end_unknown", "Vet": "", "Again": "2026-05-01 ongoing",
-		"Twice": "2026-07-01 ended 2026-07-10"}
+		"Twice": "2026-07-01 ended 2026-07-10", "Overlap": "2025-12-15 ongoing"}
 	if !maps.Equal(got, want) {
 		t.Errorf("attention: got %q, want %q", got, want)
 	}
@@ -488,6 +490,7 @@ func checkOpenIncidents(t *testing.T, f *toolFixture) {
 		"Again":         "2026-01-05 end_unknown, 2026-05-01 ongoing",
 		"Twice":         "2026-01-05 end_unknown, 2026-07-01 ended 2026-07-10",
 		"Stale":         "2026-01-05 end_unknown, 2026-05-01 ended 2026-05-11",
+		"Overlap":       "2025-12-10 ended 2025-12-16, 2025-12-15 ongoing",
 	} {
 		out, err := c.getAnimal(getAnimalInput{Name: name})
 		must(t, err)
