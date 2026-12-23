@@ -13,9 +13,25 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+// clearEnv empties the environment for one test and then restores it, so that
+// later tests in the package (the Postgres ones) still see their DB settings.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	saved := os.Environ()
+	os.Clearenv()
+	t.Cleanup(func() {
+		os.Clearenv()
+		for _, kv := range saved {
+			if key, value, ok := strings.Cut(kv, "="); ok {
+				os.Setenv(key, value)
+			}
+		}
+	})
+}
+
 func TestInitialize_EnvDefaults(t *testing.T) {
 	// Clear environment variables to test defaults
-	os.Clearenv()
+	clearEnv(t)
 
 	// Initialize should not panic with default values
 	db, err := Initialize()
@@ -34,6 +50,7 @@ func TestInitialize_EnvDefaults(t *testing.T) {
 }
 
 func TestInitialize_CustomEnv(t *testing.T) {
+	clearEnv(t)
 	// Set custom environment variables
 	os.Setenv("DB_HOST", "testhost")
 	os.Setenv("DB_PORT", "5433")
@@ -41,7 +58,6 @@ func TestInitialize_CustomEnv(t *testing.T) {
 	os.Setenv("DB_PASSWORD", "testpass")
 	os.Setenv("DB_NAME", "testdb")
 	os.Setenv("DB_SSLMODE", "require")
-	defer os.Clearenv()
 
 	// Initialize with custom environment - will likely fail in test
 	// but we're testing environment variable handling
@@ -54,9 +70,8 @@ func TestInitialize_CustomEnv(t *testing.T) {
 
 func TestInitialize_InvalidSSLMode(t *testing.T) {
 	// Set invalid SSL mode
-	os.Clearenv()
+	clearEnv(t)
 	os.Setenv("DB_SSLMODE", "invalid_mode")
-	defer os.Clearenv()
 
 	_, err := Initialize()
 	if err == nil {
