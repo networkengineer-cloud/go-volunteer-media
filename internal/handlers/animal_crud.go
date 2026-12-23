@@ -254,7 +254,7 @@ func CreateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		case "foster":
 			animal.FosterStartDate = &now
 		case "bite_quarantine":
-			startDate, endDate, err := resolveNewQuarantineDates(now, req)
+			startDate, endDate, err := resolveNewQuarantineDates(shelterclock.DateOf(now, shelterclock.Location(db)), req)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
@@ -399,11 +399,12 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		oldStatus := animal.Status
 		newStatus := req.Status
 		now := time.Now()
+		today := shelterclock.DateOf(now, shelterclock.Location(tx))
 		enteredQuarantine := false
 		leftQuarantine := newStatus != "" && newStatus != oldStatus && oldStatus == "bite_quarantine"
 		var incidentEndDateAtExit *time.Time
 		if leftQuarantine {
-			resolvedEndDate, err := resolveBQExitEndDate(req.QuarantineEndDate, animal.QuarantineEndDate, animal.QuarantineStartDate, now)
+			resolvedEndDate, err := resolveBQExitEndDate(req.QuarantineEndDate, animal.QuarantineEndDate, animal.QuarantineStartDate, today)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
@@ -440,7 +441,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				animal.ArchivedDate = nil
 				animal.QuarantineIncidentDetails = ""
 			case "bite_quarantine":
-				startDate, endDate, err := resolveNewQuarantineDates(now, req)
+				startDate, endDate, err := resolveNewQuarantineDates(today, req)
 				if err != nil {
 					c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 					return

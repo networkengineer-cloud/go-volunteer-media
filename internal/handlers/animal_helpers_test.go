@@ -43,6 +43,7 @@ func setupAnimalTestDB(t *testing.T) *gorm.DB {
 		&models.AnimalBQIncident{},
 		&models.AnimalImage{},
 		&models.AnimalVideo{},
+		&models.SiteSetting{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
@@ -344,8 +345,8 @@ func TestResolveBQExitEndDate(t *testing.T) {
 		start := time.Date(2025, 11, 3, 0, 0, 0, 0, time.UTC)
 		stored := time.Date(2025, 11, 13, 0, 0, 0, 0, time.UTC)
 		explicit := time.Date(2025, 11, 6, 0, 0, 0, 0, time.UTC) // early exit, confirmed by staff
-		now := time.Date(2025, 11, 6, 12, 0, 0, 0, time.UTC)
-		result, err := resolveBQExitEndDate(NullableTime{Time: &explicit, Valid: true}, &stored, &start, now)
+		today := time.Date(2025, 11, 6, 0, 0, 0, 0, time.UTC)
+		result, err := resolveBQExitEndDate(NullableTime{Time: &explicit, Valid: true}, &stored, &start, today)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -358,8 +359,8 @@ func TestResolveBQExitEndDate(t *testing.T) {
 		start := time.Date(2025, 11, 10, 0, 0, 0, 0, time.UTC)
 		stored := time.Date(2025, 11, 20, 0, 0, 0, 0, time.UTC)
 		explicit := time.Date(2025, 11, 5, 0, 0, 0, 0, time.UTC)
-		now := time.Date(2025, 11, 10, 12, 0, 0, 0, time.UTC)
-		_, err := resolveBQExitEndDate(NullableTime{Time: &explicit, Valid: true}, &stored, &start, now)
+		today := time.Date(2025, 11, 10, 0, 0, 0, 0, time.UTC)
+		_, err := resolveBQExitEndDate(NullableTime{Time: &explicit, Valid: true}, &stored, &start, today)
 		if err == nil {
 			t.Fatal("expected an error, got nil")
 		}
@@ -374,8 +375,8 @@ func TestResolveBQExitEndDate(t *testing.T) {
 		// but that must not block the exit — an animal in this state would
 		// otherwise have no way to ever leave bite_quarantine status.
 		explicit := time.Date(2025, 11, 20, 0, 0, 0, 0, time.UTC)
-		now := time.Date(2025, 11, 10, 12, 0, 0, 0, time.UTC)
-		result, err := resolveBQExitEndDate(NullableTime{Time: &explicit, Valid: true}, nil, nil, now)
+		today := time.Date(2025, 11, 10, 0, 0, 0, 0, time.UTC)
+		result, err := resolveBQExitEndDate(NullableTime{Time: &explicit, Valid: true}, nil, nil, today)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -387,8 +388,8 @@ func TestResolveBQExitEndDate(t *testing.T) {
 	t.Run("no explicit end date, stored end date already passed, returns the stored date", func(t *testing.T) {
 		start := time.Date(2025, 11, 3, 0, 0, 0, 0, time.UTC)
 		stored := time.Date(2025, 11, 13, 0, 0, 0, 0, time.UTC)
-		now := time.Date(2025, 11, 16, 9, 0, 0, 0, time.UTC) // 3 days after the stored end date — closing out late
-		result, err := resolveBQExitEndDate(NullableTime{}, &stored, &start, now)
+		today := time.Date(2025, 11, 16, 0, 0, 0, 0, time.UTC) // 3 days after the stored end date — closing out late
+		result, err := resolveBQExitEndDate(NullableTime{}, &stored, &start, today)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -397,28 +398,28 @@ func TestResolveBQExitEndDate(t *testing.T) {
 		}
 	})
 
-	t.Run("no explicit end date, stored end date still in the future, returns now", func(t *testing.T) {
+	t.Run("no explicit end date, stored end date still in the future, returns today", func(t *testing.T) {
 		start := time.Date(2025, 11, 3, 0, 0, 0, 0, time.UTC)
 		stored := time.Date(2025, 11, 13, 0, 0, 0, 0, time.UTC)
-		now := time.Date(2025, 11, 6, 9, 0, 0, 0, time.UTC) // exiting 7 days early
-		result, err := resolveBQExitEndDate(NullableTime{}, &stored, &start, now)
+		today := time.Date(2025, 11, 6, 0, 0, 0, 0, time.UTC) // exiting 7 days early
+		result, err := resolveBQExitEndDate(NullableTime{}, &stored, &start, today)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if result == nil || !result.Equal(now) {
-			t.Errorf("expected %v, got %v", now, result)
+		if result == nil || !result.Equal(today) {
+			t.Errorf("expected %v, got %v", today, result)
 		}
 	})
 
-	t.Run("no explicit end date, no stored end date, returns now", func(t *testing.T) {
+	t.Run("no explicit end date, no stored end date, returns today", func(t *testing.T) {
 		start := time.Date(2025, 11, 3, 0, 0, 0, 0, time.UTC)
-		now := time.Date(2025, 11, 6, 9, 0, 0, 0, time.UTC)
-		result, err := resolveBQExitEndDate(NullableTime{}, nil, &start, now)
+		today := time.Date(2025, 11, 6, 0, 0, 0, 0, time.UTC)
+		result, err := resolveBQExitEndDate(NullableTime{}, nil, &start, today)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if result == nil || !result.Equal(now) {
-			t.Errorf("expected %v, got %v", now, result)
+		if result == nil || !result.Equal(today) {
+			t.Errorf("expected %v, got %v", today, result)
 		}
 	})
 }

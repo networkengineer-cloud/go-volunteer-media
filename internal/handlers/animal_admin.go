@@ -13,6 +13,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -91,11 +92,12 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 			updates["image_url"] = req.ImageURL
 		}
 		now := time.Now()
+		today := shelterclock.DateOf(now, shelterclock.Location(tx))
 		enteredQuarantine := false
 		leftQuarantine := req.Status != "" && req.Status != animal.Status && animal.Status == "bite_quarantine"
 		var incidentEndDateAtExit *time.Time
 		if leftQuarantine {
-			resolvedEndDate, err := resolveBQExitEndDate(req.QuarantineEndDate, animal.QuarantineEndDate, animal.QuarantineStartDate, now)
+			resolvedEndDate, err := resolveBQExitEndDate(req.QuarantineEndDate, animal.QuarantineEndDate, animal.QuarantineStartDate, today)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
@@ -105,12 +107,12 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 		var bqStartDate time.Time
 		var bqStartDateEdit *time.Time
 		if req.Status != "" && req.Status != animal.Status {
-			for column, value := range statusChangeUpdates(req.Status, now) {
+			for column, value := range statusChangeUpdates(req.Status, now, today) {
 				updates[column] = value
 			}
 			if req.Status == "bite_quarantine" {
 				enteredQuarantine = true
-				startDate, endDate, err := resolveNewQuarantineDates(now, req)
+				startDate, endDate, err := resolveNewQuarantineDates(today, req)
 				if err != nil {
 					c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 					return
@@ -361,14 +363,15 @@ func bulkUpdateAnimals(tx *gorm.DB, req BulkUpdateAnimalsRequest, now time.Time)
 	for i, a := range changing {
 		ids[i] = a.ID
 	}
-	if err := tx.Model(&models.Animal{}).Where("id IN ?", ids).Updates(statusChangeUpdates(*req.Status, now)).Error; err != nil {
+	today := shelterclock.DateOf(now, shelterclock.Location(tx))
+	if err := tx.Model(&models.Animal{}).Where("id IN ?", ids).Updates(statusChangeUpdates(*req.Status, now, today)).Error; err != nil {
 		return err
 	}
 
 	if *req.Status == "bite_quarantine" {
 		incidents := make([]models.AnimalBQIncident, len(ids))
 		for i, id := range ids {
-			incidents[i] = models.AnimalBQIncident{AnimalID: id, StartDate: now}
+			incidents[i] = models.AnimalBQIncident{AnimalID: id, StartDate: today}
 		}
 		return tx.Create(&incidents).Error
 	}
@@ -376,7 +379,7 @@ func bulkUpdateAnimals(tx *gorm.DB, req BulkUpdateAnimalsRequest, now time.Time)
 		if a.Status != "bite_quarantine" {
 			continue
 		}
-		end, err := resolveBQExitEndDate(NullableTime{}, a.QuarantineEndDate, a.QuarantineStartDate, now)
+		end, err := resolveBQExitEndDate(NullableTime{}, a.QuarantineEndDate, a.QuarantineStartDate, today)
 		if err != nil {
 			return err
 		}

@@ -2,9 +2,11 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { animalsApi, animalTagsApi, commentTagsApi, animalCommentsApi } from '../api/client';
 import type { AnimalTag, Animal, DuplicateNameInfo, AnimalImage } from '../api/client';
+import { useShelterTimeZone } from '../hooks/useShelterTimeZone';
 import { useToast } from '../hooks/useToast';
 import { calculateQuarantineEndDateISO, calculateAge, computeEstimatedBirthDate, formatCalendarDate } from '../utils/dateUtils';
 import { formatAnimalStatus } from '../utils/animalUtils';
+import { todayInZone } from '../utils/shelterTime';
 import FormField from '../components/FormField';
 import AgePicker from '../components/AgePicker';
 import Button from '../components/Button';
@@ -34,6 +36,10 @@ const AnimalForm: React.FC = () => {
   const { groupId, id } = useParams<{ groupId: string; id: string }>();
   const navigate = useNavigate();
   const toast = useToast();
+  const shelterTimeZone = useShelterTimeZone();
+  // The day quarantine dates default to, as on the server: not the browser's
+  // date, nor the UTC one, which is already tomorrow on a US evening.
+  const shelterToday = () => todayInZone(shelterTimeZone);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -274,14 +280,7 @@ const AnimalForm: React.FC = () => {
   // if it's still in the future, the quarantine was cut short and today is the
   // real closing date. ISO YYYY-MM-DD strings compare correctly as plain strings.
   const bqExitDefaultEndDate = (() => {
-    // Local calendar date, not new Date().toISOString() (UTC) — this modal's
-    // whole purpose is getting the closing date right, so a UTC-vs-local
-    // mismatch near midnight would defeat the point for non-UTC staff.
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    const today = `${y}-${m}-${d}`;
+    const today = shelterToday();
     if (originalQuarantineEndDate && originalQuarantineEndDate <= today) {
       return originalQuarantineEndDate;
     }
@@ -523,7 +522,7 @@ const AnimalForm: React.FC = () => {
     // Check if status changed to bite_quarantine
     if (formData.status === 'bite_quarantine' && originalStatus !== 'bite_quarantine') {
       // Show modal to get context and date
-      const initialQuarantineDate = formData.quarantine_start_date || new Date().toISOString().split('T')[0];
+      const initialQuarantineDate = formData.quarantine_start_date || shelterToday();
       setQuarantineDate(initialQuarantineDate);
       setQuarantineEndDateInput(calculateQuarantineEndDateISO(initialQuarantineDate));
       setShowQuarantineModal(true);
@@ -897,7 +896,7 @@ const AnimalForm: React.FC = () => {
                     // there would also kick in when a user directly clears the inline
                     // Start/End Date fields on an already-quarantined animal, silently
                     // replacing a real stored quarantine window with a fabricated one.
-                    const today = new Date().toISOString().split('T')[0];
+                    const today = shelterToday();
                     setFormData({
                       ...formData,
                       status: newStatus,

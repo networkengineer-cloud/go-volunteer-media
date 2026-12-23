@@ -117,6 +117,9 @@ So a flag you turn off during an outage can look on for that long.
   date can't be told apart and is still shown. An animal already in quarantine
   through a bulk edit can still show missing or old dates until someone corrects
   them on its edit page.
+- Quarantine dates that the portal filled in used to be the UTC day, so ones saved
+  on a US evening can be a day late (the end date up to three, over a weekend).
+  They aren't corrected automatically.
 - Photos and videos are links, not files.
 
 ## Local development
