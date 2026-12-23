@@ -149,8 +149,8 @@ CI has two workflows:
 
 These fail on clean `main`. Do not spend a session proving they are unrelated:
 
-- `go test ./internal/handlers/...` — `TestCreateGroup/accepts_valid_GroupMe_bot_id`
-  flakes
+- `go test ./internal/convert/...` — `TestLibreOfficeConverter_ToPDF_InvalidInput`,
+  only where LibreOffice is installed (it skips itself elsewhere)
 
 Counts drift. Confirm the current baseline on `main` rather than trusting this
 list, and say which failures are pre-existing in the PR body:
