@@ -67,6 +67,8 @@ tests:
   # must not count.
   - interval: 1m
     input_series:
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '1x40'
       - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/api/groups/:id", le="1"}'
         values: '0x40'
       - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/api/groups/:id", le="5"}'
@@ -92,6 +94,8 @@ tests:
 
   - interval: 1m
     input_series:
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="production"}'
+        values: '1x40'
       - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/healthz", le="1"}'
         values: '0x40'
       - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route="/healthz", le="+Inf"}'
@@ -218,3 +222,201 @@ tests:
             exp_annotations:
               summary: "go-volunteer-media (prod) failed to email 1 notification recipient(s) in 30 minutes"
               description: "Check the email provider (resend) status and the app logs for the failing addresses."
+
+  # --- Several replicas: each one exports its own series (`instance`). ---
+
+  # A saturated replica dies without a clean shutdown at minute 13 and a healthy
+  # one takes over. Its last readings must not keep the alert going.
+  - interval: 1m
+    input_series:
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production", instance="old"}'
+        values: '0+2x13'
+      - series: 'go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production", instance="old"}'
+        values: '10x13'
+      - series: 'go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production", instance="old"}'
+        values: '10x13'
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production", instance="new"}'
+        values: '_x14 0x26'
+      - series: 'go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production", instance="new"}'
+        values: '_x14 1x26'
+      - series: 'go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production", instance="new"}'
+        values: '_x14 10x26'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: GVMDBPoolSaturated
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: GVMDBPoolSaturated
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: GVMDBPoolSaturated
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GVMDBPoolSaturated
+        exp_alerts: []
+
+  # One replica had waits, another is busy without any: neither is saturated.
+  - interval: 1m
+    input_series:
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production", instance="a"}'
+        values: '0+2x40'
+      - series: 'go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production", instance="a"}'
+        values: '1x40'
+      - series: 'go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production", instance="a"}'
+        values: '10x40'
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production", instance="b"}'
+        values: '0x40'
+      - series: 'go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production", instance="b"}'
+        values: '10x40'
+      - series: 'go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production", instance="b"}'
+        values: '10x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GVMDBPoolSaturated
+        exp_alerts: []
+
+  # One saturated replica next to a healthy one still fires.
+  - interval: 1m
+    input_series:
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production", instance="a"}'
+        values: '0+2x40'
+      - series: 'go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production", instance="a"}'
+        values: '10x40'
+      - series: 'go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production", instance="a"}'
+        values: '10x40'
+      - series: 'go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production", instance="b"}'
+        values: '0x40'
+      - series: 'go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production", instance="b"}'
+        values: '1x40'
+      - series: 'go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production", instance="b"}'
+        values: '10x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GVMDBPoolSaturated
+        exp_alerts:
+          - exp_labels:
+              app: go-volunteer-media
+              env: production
+              severity: warning
+            exp_annotations:
+              summary: "go-volunteer-media (prod) DB connection pool is saturated"
+              description: "Requests are waiting for a Postgres connection. Look for slow queries in traces, or raise DB_MAX_OPEN_CONNS."
+
+  # A new replica starts at minute 10 and returns one 500 on each of four
+  # routes. Those series first appear at 1, which increase() alone misses.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="old", http_request_method="GET", http_route="/api/groups", http_response_status_code="200"}'
+        values: '0+1x40'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/groups", http_response_status_code="200"}'
+        values: '_x10 6x30'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/groups/:id", http_response_status_code="500"}'
+        values: '_x10 1x30'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/me", http_response_status_code="500"}'
+        values: '_x10 1x30'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/updates", http_response_status_code="500"}'
+        values: '_x10 1x30'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/animals", http_response_status_code="500"}'
+        values: '_x10 1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GVMHigh5xxRate
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: GVMHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              app: go-volunteer-media
+              env: production
+              severity: critical
+            exp_annotations:
+              summary: "go-volunteer-media (prod) 5xx ratio above 5% for 15 minutes"
+              description: "20% of requests are failing. Break down by http_route on the Service Overview dashboard."
+      - eval_time: 25m
+        alertname: GVMHigh5xxRate
+        exp_alerts: []
+
+  # Errors from long ago stay in the counter but are not new: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="a", http_request_method="GET", http_route="/api/groups", http_response_status_code="200"}'
+        values: '0+10x60'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="a", http_request_method="GET", http_route="/api/groups", http_response_status_code="500"}'
+        values: '1000x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GVMHigh5xxRate
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: GVMHigh5xxRate
+        exp_alerts: []
+
+  # A slow replica dies at minute 12 and a fast one takes over. The old
+  # replica's requests must not keep the alert going.
+  - interval: 1m
+    input_series:
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="production", instance="old"}'
+        values: '1x12'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="old", http_request_method="GET", http_route="/api/groups/:id", le="1"}'
+        values: '0x12'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="old", http_request_method="GET", http_route="/api/groups/:id", le="5"}'
+        values: '0+10x12'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="old", http_request_method="GET", http_route="/api/groups/:id", le="+Inf"}'
+        values: '0+10x12'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="old", http_request_method="GET", http_route="/api/groups/:id"}'
+        values: '0+10x12'
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="production", instance="new"}'
+        values: '_x13 1x27'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/groups/:id", le="1"}'
+        values: '_x13 0+10x27'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/groups/:id", le="5"}'
+        values: '_x13 0+10x27'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/groups/:id", le="+Inf"}'
+        values: '_x13 0+10x27'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="new", http_request_method="GET", http_route="/api/groups/:id"}'
+        values: '_x13 0+10x27'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: GVMSlowP95Latency
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GVMSlowP95Latency
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: GVMSlowP95Latency
+        exp_alerts: []
+
+  # One slow replica next to a fast one still fires.
+  - interval: 1m
+    input_series:
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="production", instance="a"}'
+        values: '1x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="a", http_request_method="GET", http_route="/api/groups/:id", le="1"}'
+        values: '0x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="a", http_request_method="GET", http_route="/api/groups/:id", le="5"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="a", http_request_method="GET", http_route="/api/groups/:id", le="+Inf"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="a", http_request_method="GET", http_route="/api/groups/:id"}'
+        values: '0+10x40'
+      - series: 'target_info{job="go-volunteer-media", deployment_environment_name="production", instance="b"}'
+        values: '1x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="b", http_request_method="GET", http_route="/api/groups/:id", le="1"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="b", http_request_method="GET", http_route="/api/groups/:id", le="5"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", instance="b", http_request_method="GET", http_route="/api/groups/:id", le="+Inf"}'
+        values: '0+10x40'
+      - series: 'http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", instance="b", http_request_method="GET", http_route="/api/groups/:id"}'
+        values: '0+10x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GVMSlowP95Latency
+        exp_alerts:
+          - exp_labels:
+              app: go-volunteer-media
+              env: production
+              severity: warning
+            exp_annotations:
+              summary: "go-volunteer-media (prod) GET p95 latency above 2s"
+              description: "p95 is 4.6s. Check DB pool saturation and slow routes on the Service Overview dashboard."
