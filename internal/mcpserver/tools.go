@@ -281,7 +281,8 @@ type quarantine struct {
 
 type biteIncident struct {
 	StartDate string `json:"start_date"`
-	EndDate   string `json:"end_date,omitempty" jsonschema:"empty while the quarantine is ongoing"`
+	EndDate   string `json:"end_date,omitempty"`
+	State     string `json:"state" jsonschema:"ongoing, ended, or end_unknown (it is over, but nobody recorded when)"`
 	Details   string `json:"details,omitempty"`
 }
 
@@ -346,16 +347,19 @@ func (c *call) getAnimal(in getAnimalInput) (getAnimalOutput, error) {
 	case in.AnimalID != 0:
 		err = c.profile().Where("id = ? AND group_id IN ?", in.AnimalID, groupIDs(groups)).Find(&found).Error
 	case name != "":
+		// "Rex" means Rex, even when there is also a Rexy. Asked for on its own,
+		// so that no number of partial matches can crowd it out.
+		err = c.profile().Where("group_id IN ? AND LOWER(name) = ?", groupIDs(groups), strings.ToLower(name)).
+			Order("name, id").Limit(maxMatches + 1).Find(&found).Error
+		if err != nil || len(found) > 0 {
+			break
+		}
 		for _, g := range groups {
 			var inGroup []models.Animal
 			if err = handlers.GroupAnimalsQuery(c.profile(), g.ID, "all", name).Order("name, id").Limit(maxMatches + 1).Find(&inGroup).Error; err != nil {
 				return out, err
 			}
 			found = append(found, inGroup...)
-		}
-		// "Rex" means Rex, even when there is also a Rexy.
-		if exact := slices.DeleteFunc(slices.Clone(found), func(a models.Animal) bool { return !strings.EqualFold(a.Name, name) }); len(exact) > 0 {
-			found = exact
 		}
 	default:
 		return out, userError("Give the animal's name or animal_id.")
@@ -409,9 +413,7 @@ func (c *call) details(a models.Animal, limit int) (*animalDetails, error) {
 	for _, h := range a.NameHistory {
 		d.PastNames = append(d.PastNames, rename{At: c.moment(h.CreatedAt), From: h.OldName, To: h.NewName})
 	}
-	for _, b := range a.BQIncidents {
-		d.BiteIncidents = append(d.BiteIncidents, c.incident(b))
-	}
+	d.BiteIncidents = c.incidents(a)
 	for _, sc := range a.Scripts {
 		d.Scripts = append(d.Scripts, sc.Title)
 	}
@@ -502,8 +504,26 @@ func (c *call) quarantine(a models.Animal) *quarantine {
 	}
 }
 
-func (c *call) incident(b models.AnimalBQIncident) biteIncident {
-	return biteIncident{StartDate: c.date(&b.StartDate), EndDate: c.date(b.EndDate), Details: clip(b.IncidentDetails, shortText)}
+// incidents lists the animal's bite incidents, which must all be loaded. One
+// without an end date is not always ongoing: bulk edits used to leave them open.
+// Only the newest can be, and only while the animal is in quarantine.
+func (c *call) incidents(a models.Animal) []biteIncident {
+	var newest uint
+	for _, b := range a.BQIncidents {
+		newest = max(newest, b.ID)
+	}
+	var out []biteIncident
+	for _, b := range a.BQIncidents {
+		state := "end_unknown"
+		switch {
+		case b.EndDate != nil:
+			state = "ended"
+		case a.Status == "bite_quarantine" && b.ID == newest:
+			state = "ongoing"
+		}
+		out = append(out, biteIncident{StartDate: c.date(&b.StartDate), EndDate: c.date(b.EndDate), State: state, Details: clip(b.IncidentDetails, shortText)})
+	}
+	return out
 }
 
 func age(a models.Animal) string {

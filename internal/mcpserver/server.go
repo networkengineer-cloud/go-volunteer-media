@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -111,24 +112,34 @@ var (
 func (s *Server) RegisterRoutes(router gin.IRouter, authRequired, approvalPage gin.HandlerFunc) {
 	on := s.RequireFlagOn()
 
-	mcpHandlers := []gin.HandlerFunc{on, ratelimit.Middleware(s.limiter, mcpLimit), gin.WrapH(s.mcp)}
-	router.GET("/mcp", mcpHandlers...)
-	router.POST("/mcp", mcpHandlers...)
-	router.DELETE("/mcp", mcpHandlers...)
+	// Gin redirects a path with a stray trailing slash before any handler runs,
+	// which would give the route away while the flag is off. So take everything
+	// below each path too: below names what is served there besides "/", and
+	// the rest is a 404.
+	handle := func(methods []string, path string, below []string, handlers ...gin.HandlerFunc) {
+		known := func(c *gin.Context) {
+			if rest := c.Param("rest"); rest != "/" && !slices.Contains(below, rest) {
+				notFound(c)
+			}
+		}
+		for _, method := range methods {
+			router.Handle(method, path, append([]gin.HandlerFunc{on}, handlers...)...)
+			router.Handle(method, path+"/*rest", append([]gin.HandlerFunc{on, known}, handlers...)...)
+		}
+	}
+	get, post := []string{http.MethodGet}, []string{http.MethodPost}
 
-	router.GET("/.well-known/oauth-protected-resource", on, s.protectedResourceMetadata)
-	router.GET("/.well-known/oauth-protected-resource/mcp", on, s.protectedResourceMetadata)
-	router.GET("/.well-known/oauth-authorization-server", on, s.authorizationServerMetadata)
-	router.POST("/oauth/token", on, ratelimit.Middleware(s.limiter, tokenLimit), s.token)
+	handle([]string{http.MethodGet, http.MethodPost, http.MethodDelete}, "/mcp", nil,
+		ratelimit.Middleware(s.limiter, mcpLimit), gin.WrapH(s.mcp))
+	handle(get, "/.well-known/oauth-protected-resource", []string{"/mcp", "/mcp/"}, s.protectedResourceMetadata)
+	handle(get, "/.well-known/oauth-authorization-server", nil, s.authorizationServerMetadata)
+	handle(post, "/oauth/token", nil, ratelimit.Middleware(s.limiter, tokenLimit), s.token)
 
 	// The page is a client route, but it isn't in spaRoutePrefixes: it must be
 	// a 404 while the flag is off.
-	for _, path := range []string{"/oauth/authorize", "/oauth/authorize/"} {
-		router.GET(path, on, approvalPage)
-		router.HEAD(path, on, approvalPage)
-	}
-	router.GET("/api/oauth/authorize", on, authRequired, s.describeAuthorization)
-	router.POST("/api/oauth/authorize", on, authRequired, ratelimit.Middleware(s.limiter, approveLimit), s.decideAuthorization)
+	handle([]string{http.MethodGet, http.MethodHead}, "/oauth/authorize", nil, approvalPage)
+	handle(get, "/api/oauth/authorize", nil, authRequired, s.describeAuthorization)
+	handle(post, "/api/oauth/authorize", nil, authRequired, ratelimit.Middleware(s.limiter, approveLimit), s.decideAuthorization)
 }
 
 // RequireFlagOn answers 404 unless the pilot flag is on.

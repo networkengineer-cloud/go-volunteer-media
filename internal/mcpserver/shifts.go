@@ -349,10 +349,9 @@ func (c *call) preShiftSummary(in preShiftInput) (preShiftOutput, error) {
 // modification, and those with a recent bite.
 func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
 	recent := c.now.AddDate(0, 0, -recentBiteDays).UTC()
-	recentBite := "end_date IS NULL OR end_date >= ? OR start_date >= ?"
-	bitten := c.db.Model(&models.AnimalBQIncident{}).Select("animal_id").Where(recentBite, recent, recent)
+	bitten := c.db.Model(&models.AnimalBQIncident{}).Select("animal_id").Where("end_date >= ? OR start_date >= ?", recent, recent)
 	var animals []models.Animal
-	err := c.db.Preload("BQIncidents", recentBite, recent, recent).Omit("protocol_document_data").
+	err := c.db.Preload("BQIncidents").Omit("protocol_document_data").
 		Where("group_id IN ?", groupIDs(groups)).
 		Where("status IN ? OR (status <> ? AND id IN (?))",
 			[]string{"bite_quarantine", "under_vet_care", "under_behavior_mod"}, "archived", bitten).
@@ -364,8 +363,12 @@ func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
 	out := []attention{}
 	for _, a := range animals[:min(len(animals), maxAttention)] {
 		item := attention{animalRef: c.ref(a), StatusSince: c.date(a.LastStatusChange), Quarantine: c.quarantine(a)}
-		for _, b := range a.BQIncidents {
-			item.BiteIncidents = append(item.BiteIncidents, c.incident(b))
+		for i, b := range c.incidents(a) {
+			row := a.BQIncidents[i]
+			ended := row.EndDate != nil && !row.EndDate.Before(recent)
+			if b.State == "ongoing" || ended || !row.StartDate.Before(recent) {
+				item.BiteIncidents = append(item.BiteIncidents, b)
+			}
 		}
 		out = append(out, item)
 	}

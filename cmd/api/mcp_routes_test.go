@@ -41,30 +41,57 @@ func registerTestMCPRoutes(t *testing.T, router *gin.Engine, on bool) {
 	server.RegisterRoutes(router, middleware.AuthRequired(db), spaShell([]byte(testIndexHTML)))
 }
 
-// While the flag is off nothing may show that the feature exists.
+// While the flag is off nothing may show that the feature exists. That includes
+// Gin's own redirects for stray slashes, which run before any handler.
 func TestMCPRoutes_404WhileTheFlagIsOff(t *testing.T) {
 	router := gin.New()
 	registerTestMCPRoutes(t, router, false)
-	for _, r := range []struct{ method, path string }{
+	routes := []struct{ method, path string }{
 		{http.MethodPost, "/mcp"},
 		{http.MethodGet, "/mcp"},
 		{http.MethodDelete, "/mcp"},
 		{http.MethodGet, "/.well-known/oauth-protected-resource"},
-		{http.MethodGet, "/.well-known/oauth-protected-resource/mcp"},
 		{http.MethodGet, "/.well-known/oauth-authorization-server"},
 		{http.MethodPost, "/oauth/token"},
 		{http.MethodGet, "/oauth/authorize"},
 		{http.MethodHead, "/oauth/authorize"},
-		{http.MethodGet, "/oauth/authorize/"},
-		{http.MethodHead, "/oauth/authorize/"},
 		{http.MethodGet, "/api/oauth/authorize"},
 		{http.MethodPost, "/api/oauth/authorize"},
-	} {
-		if w := doRequest(router, r.method, r.path); w.Code != http.StatusNotFound {
-			t.Errorf("%s %s: got %d, want 404", r.method, r.path, w.Code)
+	}
+	for _, r := range routes {
+		for _, below := range []string{"", "/", "//", "/mcp", "/mcp/", "/mcp//"} {
+			if w := doRequest(router, r.method, r.path+below); w.Code != http.StatusNotFound {
+				t.Errorf("%s %s: got %d, want 404", r.method, r.path+below, w.Code)
+			}
 		}
 	}
-	if len(router.Routes()) != 13 {
+	// Each path is registered twice: itself, and everything below it.
+	if len(router.Routes()) != 2*len(routes) {
 		t.Errorf("%d routes are registered; add new ones to this test", len(router.Routes()))
+	}
+}
+
+func TestMCPRoutes_StraySlashesWhileTheFlagIsOn(t *testing.T) {
+	router := gin.New()
+	registerTestMCPRoutes(t, router, true)
+	for _, r := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPost, "/mcp", http.StatusUnauthorized},
+		{http.MethodPost, "/mcp/", http.StatusUnauthorized},
+		{http.MethodPost, "/mcp/other", http.StatusNotFound},
+		{http.MethodGet, "/.well-known/oauth-protected-resource", http.StatusOK},
+		{http.MethodGet, "/.well-known/oauth-protected-resource/", http.StatusOK},
+		{http.MethodGet, "/.well-known/oauth-protected-resource/mcp", http.StatusOK},
+		{http.MethodGet, "/.well-known/oauth-protected-resource/mcp/", http.StatusOK},
+		{http.MethodGet, "/.well-known/oauth-protected-resource/other", http.StatusNotFound},
+		{http.MethodGet, "/oauth/authorize/", http.StatusOK},
+		{http.MethodGet, "/oauth/authorize/other", http.StatusNotFound},
+		{http.MethodGet, "/api/oauth/authorize/", http.StatusUnauthorized},
+	} {
+		if w := doRequest(router, r.method, r.path); w.Code != r.want {
+			t.Errorf("%s %s: got %d, want %d", r.method, r.path, w.Code, r.want)
+		}
 	}
 }

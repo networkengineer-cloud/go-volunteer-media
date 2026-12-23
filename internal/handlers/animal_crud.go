@@ -433,6 +433,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				// Always start clean, then apply provided value if any
 				animal.QuarantineApprovalStatus = ""
 				animal.QuarantineApprovalDate = nil
+				animal.QuarantineIncidentDetails = ""
 				if req.QuarantineApprovalStatus != nil && *req.QuarantineApprovalStatus != "" {
 					animal.QuarantineApprovalStatus = *req.QuarantineApprovalStatus
 					animal.QuarantineApprovalDate = &now
@@ -560,9 +561,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 			sendQuarantineNotificationEmail(rawDB, emailService, &animal)
 		}
 		if leftQuarantine {
-			if err := db.Model(&models.AnimalBQIncident{}).
-				Where("animal_id = ? AND end_date IS NULL", animal.ID).
-				Update("end_date", incidentEndDateAtExit).Error; err != nil {
+			if err := currentBQIncident(db, animal.ID).Update("end_date", incidentEndDateAtExit).Error; err != nil {
 				// Log error but don't fail the update
 				_ = c.Error(err)
 			}
@@ -576,9 +575,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				incidentUpdates["start_date"] = *midBQStartDate
 			}
 			if len(incidentUpdates) > 0 {
-				if err := db.Model(&models.AnimalBQIncident{}).
-					Where("animal_id = ? AND end_date IS NULL", animal.ID).
-					Updates(incidentUpdates).Error; err != nil {
+				if err := currentBQIncident(db, animal.ID).Updates(incidentUpdates).Error; err != nil {
 					// Log error but don't fail the update
 					_ = c.Error(err)
 				}

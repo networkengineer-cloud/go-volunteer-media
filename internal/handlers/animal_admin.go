@@ -13,6 +13,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UpdateAnimalAdmin updates an existing animal by ID (admin only, no group check needed)
@@ -95,29 +96,10 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 		var bqStartDate time.Time
 		var bqStartDateEdit *time.Time
 		if req.Status != "" && req.Status != animal.Status {
-			// Track status change
-			updates["status"] = req.Status
-			updates["last_status_change"] = now
-
-			// Update status-specific dates
-			switch req.Status {
-			case "available":
-				updates["foster_start_date"] = nil
-				updates["quarantine_start_date"] = nil
-				updates["quarantine_end_date"] = nil
-				updates["quarantine_approval_status"] = ""
-				updates["quarantine_approval_date"] = nil
-				updates["archived_date"] = nil
-				updates["quarantine_incident_details"] = ""
-			case "foster":
-				updates["foster_start_date"] = now
-				updates["quarantine_start_date"] = nil
-				updates["quarantine_end_date"] = nil
-				updates["quarantine_approval_status"] = ""
-				updates["quarantine_approval_date"] = nil
-				updates["archived_date"] = nil
-				updates["quarantine_incident_details"] = ""
-			case "bite_quarantine":
+			for column, value := range statusChangeUpdates(req.Status, now) {
+				updates[column] = value
+			}
+			if req.Status == "bite_quarantine" {
 				enteredQuarantine = true
 				startDate, endDate, err := resolveNewQuarantineDates(now, req)
 				if err != nil {
@@ -127,9 +109,6 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 				bqStartDate = startDate
 				updates["quarantine_start_date"] = startDate
 				updates["quarantine_end_date"] = *endDate
-				// Always start clean, then apply provided value if any
-				updates["quarantine_approval_status"] = ""
-				updates["quarantine_approval_date"] = nil
 				if req.QuarantineApprovalStatus != nil && *req.QuarantineApprovalStatus != "" {
 					updates["quarantine_approval_status"] = *req.QuarantineApprovalStatus
 					updates["quarantine_approval_date"] = now
@@ -137,32 +116,6 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 				if req.QuarantineIncidentDetails != nil {
 					updates["quarantine_incident_details"] = *req.QuarantineIncidentDetails
 				}
-				updates["foster_start_date"] = nil
-				updates["archived_date"] = nil
-			case "archived":
-				// Always clear approval fields on archive (defensive: approval is only meaningful during quarantine)
-				updates["quarantine_approval_status"] = ""
-				updates["quarantine_approval_date"] = nil
-				updates["archived_date"] = now
-				updates["quarantine_incident_details"] = ""
-			case "under_vet_care":
-				// No dedicated date field for vet care, so clear the same fields as "available"
-				updates["foster_start_date"] = nil
-				updates["quarantine_start_date"] = nil
-				updates["quarantine_end_date"] = nil
-				updates["quarantine_approval_status"] = ""
-				updates["quarantine_approval_date"] = nil
-				updates["archived_date"] = nil
-				updates["quarantine_incident_details"] = ""
-			case "under_behavior_mod":
-				// No dedicated date field for behavior mod, so clear the same fields as "available"
-				updates["foster_start_date"] = nil
-				updates["quarantine_start_date"] = nil
-				updates["quarantine_end_date"] = nil
-				updates["quarantine_approval_status"] = ""
-				updates["quarantine_approval_date"] = nil
-				updates["archived_date"] = nil
-				updates["quarantine_incident_details"] = ""
 			}
 		} else if animal.Status == "bite_quarantine" {
 			// Update approval status only when explicitly provided (nil = not sent = no change)
@@ -238,9 +191,7 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 			sendQuarantineNotificationEmail(db, emailService, &animal)
 		}
 		if leftQuarantine {
-			if err := dbCtx.Model(&models.AnimalBQIncident{}).
-				Where("animal_id = ? AND end_date IS NULL", animal.ID).
-				Update("end_date", incidentEndDateAtExit).Error; err != nil {
+			if err := currentBQIncident(dbCtx, animal.ID).Update("end_date", incidentEndDateAtExit).Error; err != nil {
 				logger.Error("Failed to close BQ incident", err)
 			}
 		}
@@ -253,9 +204,7 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 				incidentUpdates["start_date"] = *bqStartDateEdit
 			}
 			if len(incidentUpdates) > 0 {
-				if err := dbCtx.Model(&models.AnimalBQIncident{}).
-					Where("animal_id = ? AND end_date IS NULL", animal.ID).
-					Updates(incidentUpdates).Error; err != nil {
+				if err := currentBQIncident(dbCtx, animal.ID).Updates(incidentUpdates).Error; err != nil {
 					logger.Error("Failed to update BQ incident", err)
 				}
 			}
@@ -336,26 +285,12 @@ func BulkUpdateAnimals(db *gorm.DB) gin.HandlerFunc {
 			}
 		}
 
-		// Build update map
-		updates := make(map[string]interface{})
-		if req.GroupID != nil {
-			updates["group_id"] = *req.GroupID
-		}
-		if req.Status != nil {
-			updates["status"] = *req.Status
-			// Only for animals whose status really changes, as the single-animal
-			// updates do. SET expressions see the row's old values.
-			updates["last_status_change"] = gorm.Expr(
-				"CASE WHEN status <> ? THEN ? ELSE last_status_change END", *req.Status, time.Now())
-		}
-
-		if len(updates) == 0 {
+		if req.GroupID == nil && req.Status == nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "No updates provided"})
 			return
 		}
 
-		// Perform bulk update
-		if err := db.Model(&models.Animal{}).Where("id IN ?", req.AnimalIDs).Updates(updates).Error; err != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error { return bulkUpdateAnimals(tx, req, time.Now()) }); err != nil {
 			logger.Error("Failed to bulk update animals", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animals"})
 			return
@@ -372,6 +307,60 @@ func BulkUpdateAnimals(db *gorm.DB) gin.HandlerFunc {
 			"count":   len(req.AnimalIDs),
 		})
 	}
+}
+
+// bulkUpdateAnimals applies req inside tx. An animal whose status really changes
+// gets the same dates and bite incident records as from a single-animal update;
+// one that already has the status keeps its dates.
+func bulkUpdateAnimals(tx *gorm.DB, req BulkUpdateAnimalsRequest, now time.Time) error {
+	if req.GroupID != nil {
+		if err := tx.Model(&models.Animal{}).Where("id IN ?", req.AnimalIDs).Update("group_id", *req.GroupID).Error; err != nil {
+			return err
+		}
+	}
+	if req.Status == nil {
+		return nil
+	}
+
+	// Locked, so that two edits at once can't both open or close an incident.
+	var changing []models.Animal
+	if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
+		Select("id", "status", "quarantine_start_date", "quarantine_end_date").
+		Where("id IN ? AND status <> ?", req.AnimalIDs, *req.Status).
+		Order("id").Find(&changing).Error; err != nil {
+		return err
+	}
+	if len(changing) == 0 {
+		return nil
+	}
+	ids := make([]uint, len(changing))
+	for i, a := range changing {
+		ids[i] = a.ID
+	}
+	if err := tx.Model(&models.Animal{}).Where("id IN ?", ids).Updates(statusChangeUpdates(*req.Status, now)).Error; err != nil {
+		return err
+	}
+
+	if *req.Status == "bite_quarantine" {
+		incidents := make([]models.AnimalBQIncident, len(ids))
+		for i, id := range ids {
+			incidents[i] = models.AnimalBQIncident{AnimalID: id, StartDate: now}
+		}
+		return tx.Create(&incidents).Error
+	}
+	for _, a := range changing {
+		if a.Status != "bite_quarantine" {
+			continue
+		}
+		end, err := resolveBQExitEndDate(NullableTime{}, a.QuarantineEndDate, a.QuarantineStartDate, now)
+		if err != nil {
+			return err
+		}
+		if err := currentBQIncident(tx, a.ID).Update("end_date", end).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GetAllAnimals returns all animals (admin or group admin, for bulk edit page)

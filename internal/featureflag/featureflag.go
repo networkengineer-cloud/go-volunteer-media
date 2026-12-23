@@ -30,7 +30,9 @@ const MCPPilot = "mcp-pilot"
 // maxOutage is how long the last known flag values are trusted after the
 // connection to LaunchDarkly drops. The SDK reconnects its stream routinely,
 // so a short gap must not switch a feature off, but during a longer one a flag
-// that has been turned off would still look on.
+// that has been turned off would still look on. The time runs from when the SDK
+// notices: a connection that dies silently takes it up to 5 minutes (its stream
+// read timeout), so a flag can look on for up to about 7 minutes.
 const maxOutage = 2 * time.Minute
 
 // Client evaluates flags. A nil Client is valid and reports every flag off.

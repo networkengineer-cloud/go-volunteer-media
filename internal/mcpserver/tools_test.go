@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
@@ -42,6 +46,9 @@ func runToolChecks(t *testing.T, db *gorm.DB) {
 		{"long results", checkTruncation},
 		{"other groups stay hidden", checkGroups},
 		{"attention", checkAttention},
+		{"bite incidents without an end date", checkOpenIncidents},
+		{"bulk edits in and out of quarantine", checkBulkQuarantine},
+		{"exact names", checkExactName},
 		{"changes", checkChangeTypes},
 		{"bad input", checkBadInput},
 	} {
@@ -431,6 +438,105 @@ func checkAttention(t *testing.T, f *toolFixture) {
 	}
 	if want := []string{"Recent", "Quarantined", "Behavior", "Vet"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Bulk edits used to leave incidents open, so an open one is only ongoing when
+// it is the animal's newest and the animal is in quarantine.
+func checkOpenIncidents(t *testing.T, f *toolFixture) {
+	add := func(name, status string, starts ...string) {
+		a := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, name, "Dog")
+		must(t, f.db.Model(a).Update("status", status).Error)
+		for _, start := range starts {
+			must(t, f.db.Create(&models.AnimalBQIncident{AnimalID: a.ID, StartDate: day(t, start)}).Error)
+		}
+	}
+	add("Left long ago", "available", "2026-01-05")
+	add("Left lately", "available", "2026-07-01")
+	add("Vet", "under_vet_care", "2026-01-05")
+	add("Again", "bite_quarantine", "2026-01-05", "2026-05-01")
+
+	c := f.at("2026-07-15T12:00:00-05:00")
+	summary, err := c.preShiftSummary(preShiftInput{})
+	must(t, err)
+	states := func(bites []biteIncident) string {
+		var out []string
+		for _, b := range bites {
+			out = append(out, b.StartDate+" "+b.State)
+		}
+		return strings.Join(out, ", ")
+	}
+	got := map[string]string{}
+	for _, a := range summary.Attention {
+		got[a.Name] = states(a.BiteIncidents)
+	}
+	want := map[string]string{"Left lately": "2026-07-01 end_unknown", "Vet": "", "Again": "2026-05-01 ongoing"}
+	if !maps.Equal(got, want) {
+		t.Errorf("attention: got %q, want %q", got, want)
+	}
+	for name, want := range map[string]string{
+		"Left long ago": "2026-01-05 end_unknown",
+		"Again":         "2026-01-05 end_unknown, 2026-05-01 ongoing",
+	} {
+		out, err := c.getAnimal(getAnimalInput{Name: name})
+		must(t, err)
+		if got := states(out.Animal.BiteIncidents); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
+
+// The whole way through: the bulk edit page's handler, then what Claude is told.
+func checkBulkQuarantine(t *testing.T, f *toolFixture) {
+	must(t, f.db.Model(f.me).Update("is_admin", true).Error)
+	now := time.Now()
+	states := func() string {
+		c := f.at(now.Add(time.Minute).Format(time.RFC3339))
+		out, err := c.getAnimal(getAnimalInput{AnimalID: f.rex.ID})
+		must(t, err)
+		got := out.Animal.Status
+		for _, b := range out.Animal.BiteIncidents {
+			got += " " + b.State
+		}
+		return got
+	}
+	for _, step := range []struct{ status, want string }{
+		{"bite_quarantine", "bite_quarantine ongoing"},
+		{"available", "available ended"},
+		{"bite_quarantine", "bite_quarantine ended ongoing"},
+		{"under_vet_care", "under_vet_care ended ended"},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("user_id", f.me.ID)
+		c.Set("is_admin", true)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"animal_ids":[%d],"status":%q}`, f.rex.ID, step.status)))
+		handlers.BulkUpdateAnimals(f.db)(c)
+		if w.Code != http.StatusOK {
+			t.Fatalf("bulk edit: %d %s", w.Code, w.Body)
+		}
+		if got := states(); got != step.want {
+			t.Errorf("after a bulk edit to %s: got %q, want %q", step.status, got, step.want)
+		}
+	}
+}
+
+func checkExactName(t *testing.T, f *toolFixture) {
+	for i := range 27 {
+		handlers.CreateTestAnimal(t, f.db, f.dogs.ID, fmt.Sprintf("Betty %02d", i), "Dog")
+	}
+	ty := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Ty", "Dog")
+	c := f.at("2026-07-15T12:00:00-05:00")
+
+	out, err := c.getAnimal(getAnimalInput{Name: " tY "})
+	must(t, err)
+	if out.Animal == nil || out.Animal.AnimalID != ty.ID {
+		t.Errorf("asking for Ty gave %+v", out)
+	}
+	out, err = c.getAnimal(getAnimalInput{Name: "bett"})
+	must(t, err)
+	if len(out.Matches) != 25 || !out.Truncated {
+		t.Errorf("part of a name: %d matches, truncated %v", len(out.Matches), out.Truncated)
 	}
 }
 

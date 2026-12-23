@@ -165,6 +165,49 @@ func resolveQuarantineDateEdits(currentStart *time.Time, req AnimalRequest) (new
 	return newStart, newEnd, nil
 }
 
+// statusChangeUpdates returns the columns to set when an animal's status changes
+// to newStatus, including the dates and quarantine fields that go with it.
+// Entering quarantine starts it now, with the default end date and no details
+// left over from an earlier one. Used by UpdateAnimalAdmin and BulkUpdateAnimals.
+func statusChangeUpdates(newStatus string, now time.Time) map[string]interface{} {
+	updates := map[string]interface{}{"status": newStatus, "last_status_change": now}
+	switch newStatus {
+	case "available", "foster", "bite_quarantine", "under_vet_care", "under_behavior_mod":
+		// Vet care and behavior mod have no date field of their own;
+		// last_status_change is enough.
+		updates["foster_start_date"] = nil
+		updates["quarantine_start_date"] = nil
+		updates["quarantine_end_date"] = nil
+		updates["archived_date"] = nil
+	case "archived":
+		updates["archived_date"] = now
+	default:
+		return updates
+	}
+	// Approval and details only mean something during a quarantine.
+	updates["quarantine_approval_status"] = ""
+	updates["quarantine_approval_date"] = nil
+	updates["quarantine_incident_details"] = ""
+
+	switch newStatus {
+	case "foster":
+		updates["foster_start_date"] = now
+	case "bite_quarantine":
+		updates["quarantine_start_date"] = now
+		updates["quarantine_end_date"] = models.ComputeQuarantineEndDate(&now)
+	}
+	return updates
+}
+
+// currentBQIncident selects the incident of an animal's current quarantine: its
+// newest one, if still open. Bulk edits used to leave incidents open for good,
+// so an older open one belongs to a quarantine that ended on an unknown date and
+// must not be given this one's dates.
+func currentBQIncident(db *gorm.DB, animalID uint) *gorm.DB {
+	newest := db.Model(&models.AnimalBQIncident{}).Select("MAX(id)").Where("animal_id = ?", animalID)
+	return db.Model(&models.AnimalBQIncident{}).Where("id = (?) AND end_date IS NULL", newest)
+}
+
 // resolveBQExitEndDate determines the end date to stamp on the AnimalBQIncident row
 // being closed when an animal exits bite_quarantine. An explicit end date from the
 // request — typically confirmed by staff via the exit-confirmation modal — is used
@@ -180,8 +223,9 @@ func resolveQuarantineDateEdits(currentStart *time.Time, req AnimalRequest) (new
 // with the real closing moment instead of a future date, while a late closure (after
 // that date has already passed) stamps it with the originally-intended date rather
 // than the moment someone got around to closing it out. If there was no stored end
-// date either, now is used. Used by UpdateAnimal and UpdateAnimalAdmin so the
-// "closing" rule for a BQ incident stays identical across both write paths.
+// date either, now is used. Used by UpdateAnimal, UpdateAnimalAdmin and
+// BulkUpdateAnimals (which has no explicit end date) so the "closing" rule for a
+// BQ incident stays identical across all write paths.
 func resolveBQExitEndDate(explicitEnd NullableTime, storedEnd *time.Time, storedStart *time.Time, now time.Time) (*time.Time, error) {
 	if explicitEnd.Valid && explicitEnd.Time != nil {
 		if storedStart != nil && quarantineEndBeforeStart(*explicitEnd.Time, *storedStart) {

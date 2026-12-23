@@ -78,8 +78,10 @@ Then run `/mcp` in Claude Code and pick `myhaws` to sign in.
   server at once, turn the flag off or delete the connection's row from
   `mcp_grants`. Changing your password doesn't end it.
 
-If LaunchDarkly becomes unreachable, the app keeps the last known flag for two
-minutes and then treats it as off.
+If LaunchDarkly becomes unreachable, the app keeps the last known flag for up to
+about 7 minutes and then treats it as off: it can take 5 minutes to notice a
+connection that died silently, and it then waits 2 more in case it comes back.
+So a flag you turn off during an outage can look on for that long.
 
 ## How it works
 
@@ -90,8 +92,9 @@ minutes and then treats it as off.
   registration. Codes can only be sent to Claude's own callback or to an app on
   your computer (Claude Code), and the approval page says which.
 - Codes last 5 minutes, access tokens 1 hour. A refresh token works once and is
-  replaced. Using an old one again later ends the connection. Only hashes are
-  stored (`mcp_grants`, `mcp_tokens`).
+  replaced. Using an old one again later ends the connection, so if Claude loses
+  the reply to a refresh and retries after a minute, you have to connect again.
+  Only hashes are stored (`mcp_grants`, `mcp_tokens`).
 - MCP tokens don't work on the REST API, and app logins and API tokens don't
   work on `/mcp`.
 - LaunchDarkly receives your `public_id`, or the word `anonymous` before
@@ -106,6 +109,10 @@ minutes and then treats it as off.
   slot from their schedule.
 - Only an animal's latest status change is known. Edits to other profile fields,
   or to existing notes, aren't recorded.
+- Bulk edits used to leave bite incidents open and record none for animals moved
+  into quarantine. Claude is told the end date of those old incidents is
+  unknown. An animal already in quarantine through a bulk edit can still show
+  missing or old dates until someone corrects them on its edit page.
 - Photos and videos are links, not files.
 
 ## Local development
