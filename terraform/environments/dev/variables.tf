@@ -229,6 +229,12 @@ variable "weekly_coverage_reminder_enabled" {
   default     = false
 }
 
+variable "coverage_requests_feed_enabled" {
+  type        = bool
+  description = "Show coverage requests in the group activity feed."
+  default     = true
+}
+
 # Grafana Cloud / OpenTelemetry Configuration
 variable "grafana_otlp_endpoint" {
   type        = string
