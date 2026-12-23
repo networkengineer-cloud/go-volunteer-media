@@ -46,15 +46,28 @@ groups:
 
       # 2. Server errors. Needs at least 3 errors in the window so a single
       # 500 on a quiet evening does not page.
+      #
+      # increase() misses a new series' first value, and a route's first 500 (or
+      # a new replica's) is a new series that starts at 1. So a series with no
+      # samples in the previous 10 minutes counts at its current value instead.
       - alert: GVMHigh5xxRate
         expr: |
           (
-            sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m]))
+            sum(
+              (increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m]) and count_over_time(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m] offset 10m))
+              or last_over_time(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m])
+            )
             /
-            sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production"}[10m]))
+            sum(
+              (increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production"}[10m]) and count_over_time(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production"}[10m] offset 10m))
+              or last_over_time(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production"}[10m])
+            )
           ) > 0.05
           and
-          sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m])) >= 3
+          sum(
+            (increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m]) and count_over_time(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m] offset 10m))
+            or last_over_time(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_response_status_code=~"5.."}[10m])
+          ) >= 3
         for: 5m
         labels:
           severity: critical
@@ -67,14 +80,22 @@ groups:
       # 3. Slow reads. GET only, and excludes health probes, static assets,
       # uploads, media streaming and document downloads, which are slow (or
       # irrelevant) by design. Needs some traffic so one slow request on an
-      # idle app does not page.
+      # idle app does not page. Only counts replicas that exported in the last
+      # 2 minutes (target_info), so a stopped replica's slow requests do not
+      # linger for the rest of the window.
       - alert: GVMSlowP95Latency
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/uploads/.*|/api/images/.*|/api/videos/.*|/api/documents/.*|/api/group-documents/.*|/api/script-files/.*"}[10m]))
+            sum by (le) (
+              rate(http_server_request_duration_seconds_bucket{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/uploads/.*|/api/images/.*|/api/videos/.*|/api/documents/.*|/api/group-documents/.*|/api/script-files/.*"}[10m])
+              and on (instance) count_over_time(target_info{job="go-volunteer-media", deployment_environment_name="production"}[2m])
+            )
           ) > 2
           and
-          sum(increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/uploads/.*|/api/images/.*|/api/videos/.*|/api/documents/.*|/api/group-documents/.*|/api/script-files/.*"}[10m])) >= 20
+          sum(
+            increase(http_server_request_duration_seconds_count{job="go-volunteer-media", deployment_environment_name="production", http_request_method="GET", http_route!~"/health|/healthz|/assets/.*|/uploads/.*|/api/images/.*|/api/videos/.*|/api/documents/.*|/api/group-documents/.*|/api/script-files/.*"}[10m])
+            and on (instance) count_over_time(target_info{job="go-volunteer-media", deployment_environment_name="production"}[2m])
+          ) >= 20
         for: 15m
         labels:
           severity: warning
@@ -84,13 +105,18 @@ groups:
           summary: "go-volunteer-media (prod) GET p95 latency above 2s"
           description: "p95 is {{ $value | humanizeDuration }}. Check DB pool saturation and slow routes on the Service Overview dashboard."
 
-      # 4. Database pool saturated: callers are queueing for a connection.
+      # 4. Database pool saturated: callers are queueing for a connection. Each
+      # replica has its own pool, so waits and usage are compared per replica.
+      # The 2m range skips a stopped replica, whose last reading would otherwise
+      # stay current for 5 minutes.
       - alert: GVMDBPoolSaturated
         expr: |
-          sum(increase(go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production"}[10m])) > 10
-          and
-          max(go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production"})
-            >= 0.9 * max(go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production"})
+          count(
+            sum by (instance) (increase(go_sql_connections_wait_count_total{job="go-volunteer-media", deployment_environment_name="production"}[10m])) > 10
+            and
+            max by (instance) (last_over_time(go_sql_connections_in_use{job="go-volunteer-media", deployment_environment_name="production"}[2m]))
+              >= 0.9 * max by (instance) (last_over_time(go_sql_connections_max_open{job="go-volunteer-media", deployment_environment_name="production"}[2m]))
+          ) > 0
         for: 10m
         labels:
           severity: warning

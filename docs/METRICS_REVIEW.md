@@ -132,9 +132,9 @@ All scoped to `deployment_environment_name="production"`.
 | Alert | Fires when | Severity |
 | --- | --- | --- |
 | `GVMTelemetryMissing` | no `target_info` sample for 10 min (the 2026-12-08 gap was 17 min) | critical |
-| `GVMHigh5xxRate` | >5% 5xx over 10 min **and** at least 3 errors, for 5 min | critical |
-| `GVMSlowP95Latency` | GET p95 >2s over 10 min with at least 20 requests, for 15 min | warning |
-| `GVMDBPoolSaturated` | >10 pool waits in 10 min and in-use ≥90% of max, for 10 min | warning |
+| `GVMHigh5xxRate` | >5% 5xx over 10 min **and** at least 3 errors, for 5 min; counts a new series' first value, which `increase()` skips | critical |
+| `GVMSlowP95Latency` | GET p95 >2s over 10 min with at least 20 requests, for 15 min; only replicas that reported in the last 2 min | warning |
+| `GVMDBPoolSaturated` | >10 pool waits in 10 min and in-use ≥90% of max on the same replica, for 10 min | warning |
 | `GVMDBPoolWait` | any pool wait in 5 min (earlier warning than `GVMDBPoolSaturated`) | warning |
 | `GVMEmbeddingSweepStalled` | heartbeat didn't increase in 15 min | warning |
 | `GVMCoverageDigestSweepStalled` | heartbeat didn't increase in 15 min | warning |
