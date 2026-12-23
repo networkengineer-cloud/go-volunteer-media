@@ -1,18 +1,19 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.28.0"
@@ -82,44 +83,63 @@ func TestBuildResource_ServiceInstanceIDFallsBackToHostname(t *testing.T) {
 	}
 }
 
-func TestMetricViews_DropHTTPBodySizeHistograms(t *testing.T) {
-	ctx := context.Background()
-	reader := sdkmetric.NewManualReader()
-	opts := []sdkmetric.Option{sdkmetric.WithReader(reader)}
-	for _, v := range metricViews() {
-		opts = append(opts, sdkmetric.WithView(v))
-	}
-	mp := sdkmetric.NewMeterProvider(opts...)
-	defer func() { _ = mp.Shutdown(ctx) }()
+// TestInit_DropsHTTPBodySizeHistograms goes through Init and the real OTLP
+// exporter, so it also fails if initMetrics stops applying metricViews.
+// Metric names appear verbatim in the uncompressed protobuf body.
+func TestInit_DropsHTTPBodySizeHistograms(t *testing.T) {
+	var mu sync.Mutex
+	var exported bytes.Buffer
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/metrics" {
+			mu.Lock()
+			_, _ = exported.ReadFrom(r.Body)
+			mu.Unlock()
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
 
-	meter := mp.Meter("test")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
+	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+
+	ctx := context.Background()
+	Init(ctx, "test-service", "test", "test-version")
+	defer func() { _ = Shutdown(ctx) }()
+
 	for _, name := range []string{
 		"http.server.request.body.size",
 		"http.server.response.body.size",
 		"http.server.request.duration",
 	} {
-		h, err := meter.Int64Histogram(name)
+		h, err := Meter("test").Int64Histogram(name)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 		h.Record(ctx, 42)
 	}
-
-	var rm metricdata.ResourceMetrics
-	if err := reader.Collect(ctx, &rm); err != nil {
-		t.Fatalf("collect: %v", err)
+	if err := FlushMetrics(ctx); err != nil {
+		t.Fatalf("FlushMetrics: %v", err)
 	}
-	got := map[string]bool{}
-	for _, sm := range rm.ScopeMetrics {
-		for _, m := range sm.Metrics {
-			got[m.Name] = true
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !bytes.Contains(exported.Bytes(), []byte("http.server.request.duration")) {
+		t.Fatal("http.server.request.duration was not exported; other HTTP metrics must be kept")
+	}
+	for _, name := range []string{"http.server.request.body.size", "http.server.response.body.size"} {
+		if bytes.Contains(exported.Bytes(), []byte(name)) {
+			t.Errorf("%s was exported, want it dropped", name)
 		}
 	}
-	if got["http.server.request.body.size"] || got["http.server.response.body.size"] {
-		t.Fatalf("body-size histograms should be dropped, got %v", got)
-	}
-	if !got["http.server.request.duration"] {
-		t.Fatalf("other HTTP metrics must still be exported, got %v", got)
+}
+
+func TestFlushMetrics_NoOpWhenDisabled(t *testing.T) {
+	prev := otel.GetMeterProvider()
+	otel.SetMeterProvider(metricnoop.NewMeterProvider())
+	defer otel.SetMeterProvider(prev)
+
+	if err := FlushMetrics(context.Background()); err != nil {
+		t.Fatalf("FlushMetrics with telemetry disabled: %v", err)
 	}
 }
 

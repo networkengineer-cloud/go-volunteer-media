@@ -302,6 +302,16 @@ func initLogs(ctx context.Context, res *resource.Resource) error {
 	return nil
 }
 
+// FlushMetrics exports everything recorded so far instead of waiting for the
+// periodic reader's next tick (60s by default). A no-op when telemetry is
+// disabled: the no-op and pre-Init global providers have nothing to flush.
+func FlushMetrics(ctx context.Context) error {
+	if mp, ok := otel.GetMeterProvider().(*sdkmetric.MeterProvider); ok {
+		return mp.ForceFlush(ctx)
+	}
+	return nil
+}
+
 // Shutdown flushes and stops all configured providers. Safe to call even if
 // Init was a no-op — shutdownFuncs is simply empty in that case. Safe to
 // call concurrently: the shared state is drained under mu before running
