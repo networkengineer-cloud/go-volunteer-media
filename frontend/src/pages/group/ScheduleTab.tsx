@@ -3,6 +3,8 @@ import axios from 'axios';
 import { scheduleApi, groupsApi } from '../../api/client';
 import type { GroupMember, PendingScheduleChange, ScheduleSlot, ScheduleCadence } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
+import { useShelterTimeZone } from '../../hooks/useShelterTimeZone';
+import { todayInZone } from '../../utils/shelterTime';
 import SkeletonLoader from '../../components/SkeletonLoader';
 import ErrorState from '../../components/ErrorState';
 import ScheduleOverview from './ScheduleOverview';
@@ -13,14 +15,6 @@ import CadenceLegend from './CadenceLegend';
 import UpcomingScheduleChanges from './UpcomingScheduleChanges';
 import { DAYS, HOURS, slotKey, formatDateLabel, formatSlotRangeLabel, maxHourFor, nextCadence, rowHeaderFor } from './scheduleGrid';
 import './ScheduleTab.css';
-
-// localTodayIso is today's date (YYYY-MM-DD) in the viewer's timezone, the
-// earliest value the "Effective from" picker allows.
-function localTodayIso(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
 
 export interface ScheduleTabProps {
   groupId: number;
@@ -47,9 +41,11 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
   const [effectiveDate, setEffectiveDate] = useState('');
   const [pendingChanges, setPendingChanges] = useState<PendingScheduleChange[]>([]);
   const [cancellingChangeId, setCancellingChangeId] = useState<number | null>(null);
+  // Today at the shelter: the earliest date the "Effective from" picker allows.
+  const today = todayInZone(useShelterTimeZone());
   // A future effective date: the grid then shows (and a save starts from)
   // the schedule in force on that date, earlier pending changes included.
-  const futureDate = effectiveDate && effectiveDate > localTodayIso() ? effectiveDate : undefined;
+  const futureDate = effectiveDate && effectiveDate > today ? effectiveDate : undefined;
 
   // Whose schedule is on screen now. A save or cancel that resolves after
   // the admin picked someone else must not write its result into the new
@@ -402,7 +398,7 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
                 id="schedule-effective-date"
                 type="date"
                 className="schedule-tab__effective-input"
-                min={localTodayIso()}
+                min={today}
                 value={effectiveDate}
                 onChange={e => setEffectiveDate(e.target.value)}
                 aria-describedby="schedule-effective-hint"
@@ -413,7 +409,7 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
             </button>
           </div>
           <p id="schedule-effective-hint" className="schedule-tab__hours-caption">
-            Leave the date blank to apply now, or pick a future date to plan the change. With a date picked, the grid shows the schedule as it will be that day.
+            Changes apply right away unless you pick a future date. With a future date picked, the grid shows the schedule as it will be that day.
           </p>
 
           <UpcomingScheduleChanges

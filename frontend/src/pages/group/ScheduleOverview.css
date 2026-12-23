@@ -80,6 +80,12 @@
   overflow: hidden;
 }
 
+/* Closed hours aren't clickable; the rule above outranks the plain
+   --disabled rule in ScheduleTab.css. */
+.schedule-overview .schedule-grid__slot--disabled {
+  cursor: default;
+}
+
 /* Same touch sizing as .schedule-grid__slot in ScheduleTab.css, repeated
    because the rule above outranks it. */
 @media (pointer: coarse) {

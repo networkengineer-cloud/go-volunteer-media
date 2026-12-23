@@ -74,9 +74,9 @@ describe('computeCandidateOccurrences', () => {
 
   it('excludes dates before today even if within the given range', () => {
     const slots: ScheduleSlot[] = [{ day_of_week: 2, hour: 10 }];
-    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const result = computeCandidateOccurrences(slots, yesterday, yesterday);
-    expect(result).toEqual([]);
+    // Tuesdays 8/11 and 8/18, either side of a Wednesday "today".
+    const result = computeCandidateOccurrences(slots, '2026-08-11', '2026-08-18', '2026-08-12');
+    expect(result).toEqual([{ date: '2026-08-18', hour: 10 }]);
   });
 
   it('returns an empty list when start is after end', () => {
