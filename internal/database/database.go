@@ -449,6 +449,20 @@ func quoteIdentifier(name string) string {
 	return `"` + name + `"`
 }
 
+// addMissingColumns runs addSQL only if the table lacks one of the columns.
+// ADD COLUMN IF NOT EXISTS takes an ACCESS EXCLUSIVE lock even when the column
+// is there, and migrations run on every start, so without this check a restart
+// could block all queries on the table behind a long transaction. addSQL still
+// needs IF NOT EXISTS: another replica may add the columns after the check.
+func addMissingColumns(db *gorm.DB, table, addSQL string, columns ...string) error {
+	for _, column := range columns {
+		if !db.Migrator().HasColumn(table, column) {
+			return db.Exec(addSQL).Error
+		}
+	}
+	return nil
+}
+
 // createCustomIndexes creates custom indexes that GORM doesn't support via struct tags
 // This includes functional indexes and partial indexes for performance optimization
 func createCustomIndexes(db *gorm.DB) error {
@@ -553,7 +567,7 @@ func createCustomIndexes(db *gorm.DB) error {
 			)
 		) STORED
 	`
-	if err := db.Exec(animalSearchVectorQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animals", animalSearchVectorQuery, "search_vector"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add search_vector column to animals")
 	} else {
 		logging.Info("Ensured animals.search_vector column exists")
@@ -586,7 +600,7 @@ func createCustomIndexes(db *gorm.DB) error {
 		ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS search_vector tsvector
 		GENERATED ALWAYS AS (to_tsvector('english', coalesce(content, ''))) STORED
 	`
-	if err := db.Exec(commentSearchVectorQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animal_comments", commentSearchVectorQuery, "search_vector"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add search_vector column to animal_comments")
 	} else {
 		logging.Info("Ensured animal_comments.search_vector column exists")
@@ -619,13 +633,13 @@ func createCustomIndexes(db *gorm.DB) error {
 	// before this function, before the vector extension exists).
 	//
 	// Unlike the STORED generated tsvector columns above, adding a plain
-	// nullable vector column is metadata-only — no table rewrite, no
-	// ACCESS EXCLUSIVE lock, no maintenance-window concern.
+	// nullable vector column is metadata-only — no table rewrite, so the
+	// ACCESS EXCLUSIVE lock is brief and needs no maintenance window.
 	animalEmbeddingColumnsQuery := fmt.Sprintf(`
 		ALTER TABLE animals ADD COLUMN IF NOT EXISTS embedding vector(%d);
 		ALTER TABLE animals ADD COLUMN IF NOT EXISTS embedding_updated_at timestamptz
 	`, vectorEmbeddingDimension)
-	if err := db.Exec(animalEmbeddingColumnsQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animals", animalEmbeddingColumnsQuery, "embedding", "embedding_updated_at"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add embedding columns to animals (is the pgvector extension available?)")
 	} else {
 		logging.Info("Ensured animals.embedding/embedding_updated_at columns exist")
@@ -644,7 +658,7 @@ func createCustomIndexes(db *gorm.DB) error {
 		ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS embedding vector(%d);
 		ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS embedding_updated_at timestamptz
 	`, vectorEmbeddingDimension)
-	if err := db.Exec(commentEmbeddingColumnsQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animal_comments", commentEmbeddingColumnsQuery, "embedding", "embedding_updated_at"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add embedding columns to animal_comments (is the pgvector extension available?)")
 	} else {
 		logging.Info("Ensured animal_comments.embedding/embedding_updated_at columns exist")
@@ -670,7 +684,7 @@ func createCustomIndexes(db *gorm.DB) error {
 			to_tsvector('english', coalesce(title, '') || ' ' || coalesce(content, ''))
 		) STORED
 	`
-	if err := db.Exec(updateSearchVectorQuery).Error; err != nil {
+	if err := addMissingColumns(db, "updates", updateSearchVectorQuery, "search_vector"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add search_vector column to updates")
 	} else {
 		logging.Info("Ensured updates.search_vector column exists")
@@ -689,7 +703,7 @@ func createCustomIndexes(db *gorm.DB) error {
 		ALTER TABLE updates ADD COLUMN IF NOT EXISTS embedding vector(%d);
 		ALTER TABLE updates ADD COLUMN IF NOT EXISTS embedding_updated_at timestamptz
 	`, vectorEmbeddingDimension)
-	if err := db.Exec(updateEmbeddingColumnsQuery).Error; err != nil {
+	if err := addMissingColumns(db, "updates", updateEmbeddingColumnsQuery, "embedding", "embedding_updated_at"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add embedding columns to updates (is the pgvector extension available?)")
 	} else {
 		logging.Info("Ensured updates.embedding/embedding_updated_at columns exist")
