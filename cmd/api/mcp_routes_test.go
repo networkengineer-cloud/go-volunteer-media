@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -46,6 +47,7 @@ func registerTestMCPRoutes(t *testing.T, router *gin.Engine, on bool) {
 func TestMCPRoutes_404WhileTheFlagIsOff(t *testing.T) {
 	router := gin.New()
 	registerTestMCPRoutes(t, router, false)
+	router.NoRoute(spaFallback([]byte(testIndexHTML)))
 	routes := []struct{ method, path string }{
 		{http.MethodPost, "/mcp"},
 		{http.MethodGet, "/mcp"},
@@ -60,8 +62,16 @@ func TestMCPRoutes_404WhileTheFlagIsOff(t *testing.T) {
 	}
 	for _, r := range routes {
 		for _, below := range []string{"", "/", "//", "/mcp", "/mcp/", "/mcp//"} {
-			if w := doRequest(router, r.method, r.path+below); w.Code != http.StatusNotFound {
+			unknown := "/no-such-page"
+			if strings.HasPrefix(r.path, "/api/") {
+				unknown = "/api/no-such-route"
+			}
+			w, want := doRequest(router, r.method, r.path+below), doRequest(router, r.method, unknown)
+			if w.Code != http.StatusNotFound {
 				t.Errorf("%s %s: got %d, want 404", r.method, r.path+below, w.Code)
+			}
+			if w.Body.String() != want.Body.String() || w.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
+				t.Errorf("%s %s: got %q, unlike an unknown address (%q)", r.method, r.path+below, w.Body, want.Body)
 			}
 		}
 	}

@@ -153,8 +153,15 @@ func (s *Server) RequireFlagOn() gin.HandlerFunc {
 	}
 }
 
+// notFound answers like the app does for an unknown address (spaFallback in
+// cmd/api), so that the answer doesn't show that the route exists.
 func notFound(c *gin.Context) {
-	c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "Not found"})
+	c.Abort()
+	if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+		return
+	}
+	c.String(http.StatusNotFound, "404 page not found")
 }
 
 // errNoUser means the account behind a token no longer exists.
