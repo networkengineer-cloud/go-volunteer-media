@@ -106,6 +106,17 @@ export interface PaginatedResponse<T> {
   hasMore: boolean;
 }
 
+// Who wrote, uploaded, requested or claimed something. Contact details are only
+// on the members list and profiles, never here.
+export interface Author {
+  id: number;
+  public_id?: string; // As on User; missing if the user was deleted
+  username: string;
+  first_name: string;
+  last_name: string;
+}
+
+// A user's whole account: your own, or one you manage
 export interface User {
   id: number;
   public_id: string; // Random UUID; use instead of the numeric id outside the app
@@ -283,7 +294,7 @@ export interface Update {
   image_url: string;
   send_groupme: boolean;
   created_at: string;
-  user?: User;
+  user?: Author;
 }
 
 export interface Announcement {
@@ -294,7 +305,7 @@ export interface Announcement {
   send_email: boolean;
   send_groupme: boolean;
   created_at: string;
-  user?: User;
+  user?: Author;
 }
 
 export interface AnimalImage {
@@ -309,7 +320,7 @@ export interface AnimalImage {
   file_size: number;
   created_at: string;
   deleted_at?: string | null;
-  user?: User;
+  user?: Author;
 }
 
 export interface AnimalVideo {
@@ -323,7 +334,7 @@ export interface AnimalVideo {
   duration_seconds: number;
   file_size: number;
   created_at: string;
-  user?: User;
+  user?: Author;
 }
 
 export interface AnimalMedia {
@@ -343,7 +354,7 @@ export interface AnimalComment {
   deleted_at?: string | null;
   metadata?: SessionMetadata;
   tags?: CommentTag[];
-  user?: User;
+  user?: Author;
 }
 
 export interface SessionMetadata {
@@ -366,7 +377,7 @@ export interface CommentHistory {
   image_url: string;
   metadata?: SessionMetadata;
   edited_by: number;
-  user?: User;
+  user?: Author;
 }
 
 export interface PaginatedCommentsResponse {
@@ -415,7 +426,7 @@ export interface CoverageRequestShift {
   hour: number;
   status: string;
   priority: string;
-  claimed_by_user?: User;
+  claimed_by_user?: Author;
 }
 
 export interface ActivityItem {
@@ -424,7 +435,7 @@ export interface ActivityItem {
   created_at: string;
   updated_at?: string;
   user_id: number;
-  user?: User;
+  user?: Author;
   content: string;
   title?: string;
   image_url?: string;

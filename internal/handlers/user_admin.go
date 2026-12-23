@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
@@ -19,25 +20,63 @@ import (
 	"gorm.io/gorm"
 )
 
-// adminUserResponse wraps User to expose admin-only fields that are hidden
-// on the base model to prevent leaking through embedded User objects in
-// non-admin API responses (e.g. comment authors, announcement authors).
-type adminUserResponse struct {
-	models.User
-	RequiresPasswordSetup bool       `json:"requires_password_setup"`
-	LastLogin             *time.Time `json:"last_login,omitempty"`
-	// Lockout fields shadow the json:"-" fields on models.User so they appear
-	// only in admin-scoped responses.
-	LockedUntil         *time.Time `json:"locked_until"`
-	FailedLoginAttempts int        `json:"failed_login_attempts"`
+// accountResponse is a whole user account, contact details included. Only the
+// user themself and the people who manage their account may get one. To name
+// the author of some content, use models.Author.
+type accountResponse struct {
+	ID                        uint                  `json:"id"`
+	PublicID                  *uuid.UUID            `json:"public_id,omitempty"`
+	CreatedAt                 time.Time             `json:"created_at"`
+	UpdatedAt                 time.Time             `json:"updated_at"`
+	Username                  string                `json:"username"`
+	FirstName                 string                `json:"first_name"`
+	LastName                  string                `json:"last_name"`
+	Email                     string                `json:"email"`
+	IsAdmin                   bool                  `json:"is_admin"`
+	PhoneNumber               string                `json:"phone_number"`
+	HideEmail                 bool                  `json:"hide_email"`
+	HidePhoneNumber           bool                  `json:"hide_phone_number"`
+	DefaultGroupID            *uint                 `json:"default_group_id"`
+	Groups                    []models.Group        `json:"groups,omitempty"`
+	SkillTags                 []models.UserSkillTag `json:"skill_tags,omitempty"`
+	EmailNotificationsEnabled bool                  `json:"email_notifications_enabled"`
+	ShowLengthOfStay          bool                  `json:"show_length_of_stay"`
 }
 
-// toAdminUserResponse copies admin-only fields into the outer struct to
-// shadow the embedded models.User fields (tagged json:"-") so they appear in
-// admin JSON responses.
+func toAccountResponse(u models.User) accountResponse {
+	return accountResponse{
+		ID:                        u.ID,
+		PublicID:                  u.PublicID,
+		CreatedAt:                 u.CreatedAt,
+		UpdatedAt:                 u.UpdatedAt,
+		Username:                  u.Username,
+		FirstName:                 u.FirstName,
+		LastName:                  u.LastName,
+		Email:                     u.Email,
+		IsAdmin:                   u.IsAdmin,
+		PhoneNumber:               u.PhoneNumber,
+		HideEmail:                 u.HideEmail,
+		HidePhoneNumber:           u.HidePhoneNumber,
+		DefaultGroupID:            u.DefaultGroupID,
+		Groups:                    u.Groups,
+		SkillTags:                 u.SkillTags,
+		EmailNotificationsEnabled: u.EmailNotificationsEnabled,
+		ShowLengthOfStay:          u.ShowLengthOfStay,
+	}
+}
+
+// adminUserResponse adds the fields only admins see to a user's account.
+type adminUserResponse struct {
+	accountResponse
+	RequiresPasswordSetup bool       `json:"requires_password_setup"`
+	LastLogin             *time.Time `json:"last_login,omitempty"`
+	LockedUntil           *time.Time `json:"locked_until"`
+	FailedLoginAttempts   int        `json:"failed_login_attempts"`
+}
+
 func toAdminUserResponse(u models.User) adminUserResponse {
 	return adminUserResponse{
-		User:                  u,
+		accountResponse:       toAccountResponse(u),
 		RequiresPasswordSetup: u.RequiresPasswordSetup,
 		LastLogin:             u.LastLogin,
 		LockedUntil:           u.LockedUntil,
@@ -320,7 +359,7 @@ func AdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerFunc {
 
 				// Provide actionable error message - admin can resend invitation
 				c.JSON(http.StatusCreated, gin.H{
-					"user": user,
+					"user": toAccountResponse(user),
 					"warning": "User created successfully, but the setup email could not be sent. " +
 						"You can use the 'Reset Password' button on the user's profile to send a new setup email, " +
 						"or manually provide them with a temporary password.",
@@ -329,7 +368,7 @@ func AdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerFunc {
 			}
 
 			c.JSON(http.StatusCreated, gin.H{
-				"user":    user,
+				"user":    toAccountResponse(user),
 				"message": "User created successfully. Password setup email sent to " + user.Email,
 			})
 			return
@@ -516,7 +555,7 @@ func GroupAdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerF
 				logger.Error("Failed to send password setup email", err)
 
 				c.JSON(http.StatusCreated, gin.H{
-					"user": user,
+					"user": toAccountResponse(user),
 					"warning": "User created successfully, but the setup email could not be sent. " +
 						"You can use the 'Reset Password' button on the user's profile to send a new setup email.",
 				})
@@ -530,7 +569,7 @@ func GroupAdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerF
 			}).Info("User created by group admin")
 
 			c.JSON(http.StatusCreated, gin.H{
-				"user":    user,
+				"user":    toAccountResponse(user),
 				"message": "User created successfully. Password setup email sent to " + user.Email,
 			})
 			return

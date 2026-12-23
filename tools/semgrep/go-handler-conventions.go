@@ -13,6 +13,7 @@ import (
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 )
 
 func GoodHandler(db *gorm.DB) gin.HandlerFunc {
@@ -127,5 +128,48 @@ func InlineRoleChecks(db *gorm.DB) gin.HandlerFunc {
 		db.Where("group_id = ?", 1).Find(&userGroups)
 		// ok: handler-inline-role-check
 		db.Model(nil).Update("is_group_admin", true)
+	}
+}
+
+type feedItem struct {
+	ID uint `json:"id"`
+	// ruleid: response-contains-raw-user
+	User *models.User `json:"user,omitempty"`
+	// ruleid: response-contains-raw-user
+	Claimers []models.User `json:"claimers"`
+	// ok: response-contains-raw-user
+	Author *models.Author `json:"author,omitempty"`
+	// ok: response-contains-raw-user
+	Internal models.User `json:"-"`
+	// ok: response-contains-raw-user
+	caller *models.User
+}
+
+type embedsUser struct {
+	// ruleid: response-contains-raw-user
+	models.User
+	Rank float64 `json:"rank"`
+}
+
+// ruleid: response-contains-raw-user
+type plainUser models.User
+
+func ReturnsUsers(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		db := middleware.GetDB(c, db)
+		var user models.User
+		db.First(&user)
+		var users []models.User
+		db.Find(&users)
+		// ruleid: response-contains-raw-user
+		c.JSON(http.StatusOK, user)
+		// ruleid: response-contains-raw-user
+		c.JSON(http.StatusOK, users)
+		// ruleid: response-contains-raw-user
+		c.JSON(http.StatusOK, gin.H{"message": "Created", "user": user})
+		// ok: response-contains-raw-user
+		c.JSON(http.StatusOK, gin.H{"user": user.AsAuthor()})
+		// ok: response-contains-raw-user
+		c.JSON(http.StatusOK, gin.H{"user": toAccountResponse(user), "username": user.Username})
 	}
 }

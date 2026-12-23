@@ -28,7 +28,7 @@ type ActivityItem struct {
 	Type           string                  `json:"type"` // "comment", "announcement", "coverage_request"
 	CreatedAt      time.Time               `json:"created_at"`
 	UserID         uint                    `json:"user_id"`
-	User           *models.User            `json:"user,omitempty"`
+	User           *models.Author          `json:"user,omitempty"`
 	Content        string                  `json:"content"`
 	Title          string                  `json:"title,omitempty"` // For announcements
 	ImageURL       string                  `json:"image_url,omitempty"`
@@ -52,11 +52,11 @@ type CoverageRequestShift struct {
 	// scheduleGrid.ts's formatDateLabel/dayOfWeekFromIso (fed a "date"
 	// string with a literal "T00:00:00Z" appended) would then double-suffix
 	// into an invalid date string.
-	Date          string       `json:"date"`
-	Hour          int          `json:"hour"`
-	Status        string       `json:"status"`
-	Priority      string       `json:"priority"`
-	ClaimedByUser *models.User `json:"claimed_by_user,omitempty"`
+	Date          string         `json:"date"`
+	Hour          int            `json:"hour"`
+	Status        string         `json:"status"`
+	Priority      string         `json:"priority"`
+	ClaimedByUser *models.Author `json:"claimed_by_user,omitempty"`
 }
 
 // ActivityFeedSummary provides quick stats about concerns
@@ -274,7 +274,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 					Type:      "announcement",
 					CreatedAt: update.CreatedAt,
 					UserID:    update.UserID,
-					User:      &update.User,
+					User:      update.User.AsAuthor(),
 					Content:   update.Content,
 					Title:     update.Title,
 					ImageURL:  update.ImageURL,
@@ -328,7 +328,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 						Hour:          req.Hour,
 						Status:        string(req.Status),
 						Priority:      req.Priority,
-						ClaimedByUser: req.ClaimedByUser,
+						ClaimedByUser: req.ClaimedByUser.AsAuthor(),
 					})
 				}
 				activityItems = append(activityItems, ActivityItem{
@@ -336,7 +336,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 					Type:           "coverage_request",
 					CreatedAt:      first.CreatedAt,
 					UserID:         first.RequestedByUserID,
-					User:           &first.RequestedByUser,
+					User:           first.RequestedByUser.AsAuthor(),
 					CoverageShifts: shifts,
 				})
 			}
@@ -489,7 +489,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 						Type:      "comment",
 						CreatedAt: comment.CreatedAt,
 						UserID:    comment.UserID,
-						User:      &comment.User,
+						User:      comment.User.AsAuthor(),
 						Content:   comment.Content,
 						ImageURL:  comment.ImageURL,
 						AnimalID:  &comment.AnimalID,

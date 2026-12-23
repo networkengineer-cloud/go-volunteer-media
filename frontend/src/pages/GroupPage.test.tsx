@@ -427,7 +427,7 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               { id: 10, date: '2026-09-25', hour: 14, status: 'open' },
@@ -464,13 +464,13 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               { id: 10, date: '2026-09-25', hour: 14, status: 'open' },
               {
                 id: 11, date: '2026-09-26', hour: 9, status: 'claimed',
-                claimed_by_user: { id: 3, username: 'sam', email: 'sam@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+                claimed_by_user: { id: 3, username: 'sam', first_name: '', last_name: '' },
               },
             ],
           }],
@@ -505,14 +505,14 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               { id: 10, date: '2026-09-25', hour: 14, status: 'open' },
               { id: 11, date: '2026-09-26', hour: 9, status: 'open' },
               {
                 id: 12, date: '2026-09-27', hour: 9, status: 'claimed',
-                claimed_by_user: { id: 3, username: 'sam', email: 'sam@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+                claimed_by_user: { id: 3, username: 'sam', first_name: '', last_name: '' },
               },
             ],
           }],
@@ -541,7 +541,7 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               { id: 10, date: '2026-09-25', hour: 14, status: 'open' },
@@ -572,16 +572,16 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               {
                 id: 10, date: '2026-09-25', hour: 14, status: 'claimed',
-                claimed_by_user: { id: 3, username: 'sam', email: 'sam@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+                claimed_by_user: { id: 3, username: 'sam', first_name: '', last_name: '' },
               },
               {
                 id: 11, date: '2026-09-26', hour: 9, status: 'claimed',
-                claimed_by_user: { id: 3, username: 'sam', email: 'sam@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+                claimed_by_user: { id: 3, username: 'sam', first_name: '', last_name: '' },
               },
             ],
           }],
@@ -609,7 +609,7 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               { id: 10, date: '2026-09-25', hour: 14, status: 'open' },
@@ -641,13 +641,13 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               { id: 10, date: '2026-09-25', hour: 14, status: 'open' },
               {
                 id: 11, date: '2026-09-26', hour: 9, status: 'claimed',
-                claimed_by_user: { id: 3, username: 'sam', email: 'sam@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+                claimed_by_user: { id: 3, username: 'sam', first_name: '', last_name: '' },
               },
             ],
           }],
@@ -680,7 +680,7 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: [
               { id: 10, date: '2026-09-25', hour: 14, status: 'claimed' },
@@ -725,7 +725,7 @@ describe('GroupPage', () => {
             type: 'coverage_request',
             created_at: '2026-09-01T12:00:00Z',
             user_id: 2,
-            user: { id: 2, username: 'jane', email: 'jane@example.com', phone_number: '', hide_email: false, hide_phone_number: false, is_admin: false },
+            user: { id: 2, username: 'jane', first_name: '', last_name: '' },
             content: '',
             coverage_shifts: manyShifts,
           }],

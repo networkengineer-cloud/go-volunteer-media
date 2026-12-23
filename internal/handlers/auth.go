@@ -29,9 +29,9 @@ type LoginRequest struct {
 }
 
 type AuthResponse struct {
-	Token     string      `json:"token"`
-	User      models.User `json:"user"`
-	LastLogin *time.Time  `json:"last_login,omitempty"`
+	Token     string          `json:"token"`
+	User      accountResponse `json:"user"`
+	LastLogin *time.Time      `json:"last_login,omitempty"`
 }
 
 // Register creates a new user account
@@ -89,7 +89,7 @@ func Register(db *gorm.DB) gin.HandlerFunc {
 
 		c.JSON(http.StatusCreated, AuthResponse{
 			Token: token,
-			User:  user,
+			User:  toAccountResponse(user),
 		})
 	}
 }
@@ -227,7 +227,7 @@ func Login(db *gorm.DB) gin.HandlerFunc {
 
 		c.JSON(http.StatusOK, AuthResponse{
 			Token:     token,
-			User:      user,
+			User:      toAccountResponse(user),
 			LastLogin: user.LastLogin,
 		})
 	}
