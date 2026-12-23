@@ -34,6 +34,15 @@ var spaRoutePrefixes = map[string]bool{
 	"admin":          true,
 }
 
+// spaShell serves index.html. The approval page of the MCP server uses it from
+// a route of its own, /oauth/authorize: that path is left out of
+// spaRoutePrefixes because it must be a 404 while the feature is off.
+func spaShell(indexBytes []byte) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
+	}
+}
+
 // getAndHead registers handler for both GET and HEAD. Gin does not answer HEAD
 // on GET routes, so without this a HEAD request falls through to the 404.
 func getAndHead(router *gin.Engine, path string, handler gin.HandlerFunc) {
@@ -54,9 +63,7 @@ func registerHealthRoutes(router *gin.Engine, db *gorm.DB) {
 // tests exercise the same routing main() uses.
 func registerFrontendRoutes(router *gin.Engine, distFS fs.FS, indexBytes []byte, assetsFS fs.FS) {
 	// Serve frontend from embedded filesystem (guarantees correct MIME types)
-	router.GET("/", func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
-	})
+	router.GET("/", spaShell(indexBytes))
 	getAndHead(router, "/favicon.svg", func(c *gin.Context) {
 		c.FileFromFS("favicon.svg", http.FS(distFS))
 	})

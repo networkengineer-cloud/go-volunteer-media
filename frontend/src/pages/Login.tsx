@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { useSiteSettings } from '../hooks/useSiteSettings';
@@ -35,7 +35,6 @@ const Login: React.FC = () => {
   });
   
   const { login } = useAuth();
-  const navigate = useNavigate();
   const toast = useToast();
   const [searchParams] = useSearchParams();
   const { settings } = useSiteSettings();
@@ -114,16 +113,8 @@ const Login: React.FC = () => {
 
     try {
       await login(username, password);
+      // PublicRoute (App.tsx) now takes the user on to where they were going.
       toast.showSuccess('Successfully logged in!');
-      
-      // Redirect back to original page if there was one
-      const redirectPath = sessionStorage.getItem('redirectAfterLogin');
-      if (redirectPath) {
-        sessionStorage.removeItem('redirectAfterLogin');
-        navigate(redirectPath);
-      } else {
-        navigate('/dashboard');
-      }
     } catch (err: unknown) {
       // Enhanced error handling for account lockout
       const errAny = err as { response?: { data?: { error?: string; locked_until?: string; retry_in_mins?: number; attempts_remaining?: number } } };

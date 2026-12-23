@@ -18,6 +18,20 @@ export const usersApi = {
   unlock: (userId: number) => api.post<{ message: string; user: User }>(`/users/${userId}/unlock`),
 };
 
+// Connecting Claude (MCP pilot). params is the OAuth request Claude sent the
+// browser here with, passed on unchanged.
+export interface ClaudeAuthorization {
+  username: string;
+  redirect_host: string; // where approving sends the user
+  is_local: boolean; // true for an app on this computer (Claude Code)
+}
+
+export const claudeAuthorizationApi = {
+  get: (params: Record<string, string>) => api.get<ClaudeAuthorization>('/oauth/authorize', { params }),
+  decide: (params: Record<string, string>, approve: boolean) =>
+    api.post<{ redirect_url: string }>('/oauth/authorize', { ...params, approve }),
+};
+
 // API Tokens (admin, self-service — each admin manages only their own)
 export const apiTokensApi = {
   list: () => api.get<ApiToken[]>('/admin/api-tokens'),

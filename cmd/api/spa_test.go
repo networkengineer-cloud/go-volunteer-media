@@ -42,6 +42,7 @@ func newFrontendTestRouter(t *testing.T) *gin.Engine {
 	router := gin.New()
 	registerCoreMiddleware(router, "test-service")
 	router.GET("/api/settings", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{}) })
+	registerTestMCPRoutes(t, router, true)
 	registerFrontendRoutes(router, dist, []byte(testIndexHTML), assets)
 	return router
 }

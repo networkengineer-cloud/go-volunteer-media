@@ -343,6 +343,10 @@ func BulkUpdateAnimals(db *gorm.DB) gin.HandlerFunc {
 		}
 		if req.Status != nil {
 			updates["status"] = *req.Status
+			// Only for animals whose status really changes, as the single-animal
+			// updates do. SET expressions see the row's old values.
+			updates["last_status_change"] = gorm.Expr(
+				"CASE WHEN status <> ? THEN ? ELSE last_status_change END", *req.Status, time.Now())
 		}
 
 		if len(updates) == 0 {

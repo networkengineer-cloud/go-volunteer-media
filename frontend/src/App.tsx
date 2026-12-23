@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { SiteSettingsProvider } from './contexts/SiteSettingsContext';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -26,6 +26,7 @@ import Settings from './pages/Settings';
 import UserProfilePage from './pages/UserProfilePage';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminApiTokensPage from './pages/AdminApiTokensPage';
+import AuthorizeClaudePage from './pages/AuthorizeClaudePage';
 import './App.css';
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -34,11 +35,29 @@ const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
 };
 
+// Like PrivateRoute, but comes back to this page (with its query) after login.
+const ReturnAfterLoginRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated, isLoading } = useAuth();
+  const { pathname, search } = useLocation();
+  const needsLogin = !isLoading && !isAuthenticated;
+  useEffect(() => {
+    if (needsLogin) sessionStorage.setItem('redirectAfterLogin', pathname + search);
+  }, [needsLogin, pathname, search]);
+  if (isLoading) return <LoadingSpinner label="Loading" />;
+  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+};
+
+// Leaves the login page: back to the page that needed the login, if any.
+const RedirectAfterLogin: React.FC = () => {
+  const [to] = useState(() => sessionStorage.getItem('redirectAfterLogin') || '/dashboard');
+  useEffect(() => sessionStorage.removeItem('redirectAfterLogin'), []);
+  return <Navigate to={to} />;
+};
 
 const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  return !isAuthenticated ? <>{children}</> : <Navigate to="/dashboard" />;
+  return !isAuthenticated ? <>{children}</> : <RedirectAfterLogin />;
 };
 
 const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -189,6 +208,14 @@ function App() {
               <PrivateRoute>
                 <PhotoGallery />
               </PrivateRoute>
+            }
+          />
+          <Route
+            path="/oauth/authorize"
+            element={
+              <ReturnAfterLoginRoute>
+                <AuthorizeClaudePage />
+              </ReturnAfterLoginRoute>
             }
           />
           <Route

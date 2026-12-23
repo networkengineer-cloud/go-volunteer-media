@@ -51,6 +51,8 @@ dropping is not automatic.
 | `database` | Connection setup, migrations, seed data (`seed.go`), pgvector readiness check. Forces `time.Local` to UTC in `init()`. |
 | `shelterclock` | "What day is it at the shelter": the `shelter_timezone` site setting (fallback `SHELTER_TIMEZONE`, else America/Chicago). |
 | `storage` | `storageProvider` abstraction: `postgres` (default) or `azure` blob. See the `image-upload` skill. |
+| `mcpserver` | Read-only MCP server at `/mcp` with its own OAuth sign-in, so Claude can read the portal as a pilot user. See `docs/MCP.md`. |
+| `featureflag` | Per-user flags from LaunchDarkly. Fails closed; sends only `User.PublicID`. |
 | `email` | Provider abstraction: Resend or SMTP. No-ops cleanly when unconfigured. |
 | `groupme` | Outbound GroupMe bot posts for announcements/coverage requests. |
 | `embedding` | Voyage embeddings + a background reconciliation sweep that backfills missing vectors. |
@@ -190,6 +192,10 @@ when unset; a configured API key alone is not enough. When a feature
 "doesn't appear in prod despite the flag being on", check for a *second* gate on
 the frontend — that class of bug cost a prod debugging session in #315.
 
+Per-user rollouts use LaunchDarkly through `internal/featureflag`
+(`LAUNCHDARKLY_SDK_KEY`, unset means off). The only flag is `mcp-pilot`: while
+it is off, every route in `internal/mcpserver` must be a 404.
+
 Optional integrations degrade rather than fail: no `VOYAGE_API_KEY` → search is
 keyword-only; no email config → password reset and notifications are disabled;
 no OTLP endpoint → telemetry is a no-op.
@@ -222,5 +228,5 @@ no OTLP endpoint → telemetry is a no-op.
 ## Reference docs
 
 `README.md` (features/stack) · `SETUP.md` · `DEPLOYMENT.md` · `TESTING.md` ·
-`API.md` · `STORAGE.md` · `SECURITY.md` · `docs/EMAIL_CONFIGURATION.md` ·
+`API.md` · `STORAGE.md` · `SECURITY.md` · `docs/EMAIL_CONFIGURATION.md` · `docs/MCP.md` ·
 `terraform/README.md`

@@ -498,193 +498,206 @@ func GetGroupScheduleOverview(db *gorm.DB) gin.HandlerFunc {
 
 		applyDueBeforeRead(db, scopeGroup(groupIDParam))
 
-		var slots []models.ShiftSlot
-		if err := db.Preload("User").Where("group_id = ?", groupIDParam).
-			Order("day_of_week, hour").Find(&slots).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule overview"})
-			return
-		}
-
-		// Pending future changes due by the end of the viewed week change
-		// that member's slots from their effective date on.
-		var pending []models.PendingScheduleChange
-		if err := db.Preload("User").Where("group_id = ? AND effective_date <= ?", groupIDParam, weekEnd).
-			Order("effective_date, id").Find(&pending).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule overview"})
-			return
-		}
-		pendingByUser := make(map[uint][]models.PendingScheduleChange)
-		pendingUsers := make([]uint, 0)
-		for _, p := range pending {
-			if _, seen := pendingByUser[p.UserID]; !seen {
-				pendingUsers = append(pendingUsers, p.UserID)
-			}
-			pendingByUser[p.UserID] = append(pendingByUser[p.UserID], p)
-		}
-		sort.Slice(pendingUsers, func(i, j int) bool { return pendingUsers[i] < pendingUsers[j] })
-
-		// Members with pending changes get their schedule rebuilt per date:
-		// current slots with each change due by then layered on top.
-		currentByUser := make(map[uint][]scheduleSlotInput)
-		for _, s := range slots {
-			if _, ok := pendingByUser[s.UserID]; ok {
-				currentByUser[s.UserID] = append(currentByUser[s.UserID],
-					scheduleSlotInput{DayOfWeek: s.DayOfWeek, Hour: s.Hour, Cadence: s.Cadence})
-			}
-		}
-
-		// slotsOn returns every member's slot on date's weekday under the
-		// schedule in force on that date, sorted by hour.
-		slotsOn := func(date time.Time) []models.ShiftSlot {
-			weekday := int(date.Weekday())
-			out := make([]models.ShiftSlot, 0)
-			for _, s := range slots {
-				if _, hasPending := pendingByUser[s.UserID]; s.DayOfWeek == weekday && !hasPending {
-					out = append(out, s)
-				}
-			}
-			for _, uid := range pendingUsers {
-				changes := pendingByUser[uid]
-				for _, ps := range layerChanges(currentByUser[uid], changes, date) {
-					if ps.DayOfWeek == weekday {
-						out = append(out, models.ShiftSlot{
-							UserID: uid, GroupID: changes[0].GroupID, DayOfWeek: ps.DayOfWeek,
-							Hour: ps.Hour, Cadence: ps.Cadence, User: changes[0].User,
-						})
-					}
-				}
-			}
-			sort.SliceStable(out, func(i, j int) bool { return out[i].Hour < out[j].Hour })
-			return out
-		}
-
-		var coverageRequests []models.ShiftCoverageRequest
-		if err := db.Preload("ClaimedByUser").
-			Where("group_id = ? AND date >= ? AND date <= ? AND status != ?",
-				groupIDParam, weekStart, weekEnd, models.CoverageRequestCancelled).
-			Find(&coverageRequests).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch coverage requests"})
-			return
-		}
-		// Keyed by requester so multiple members sharing the same recurring
-		// (day_of_week, hour) bucket can each have their own coverage
-		// request for the same calendar date without clobbering each
-		// other. claimedByDateHour is grouped separately (not keyed by
-		// requester) since a "covering" entry is added per-claim, not
-		// per-original-member.
-		requestsByDateHourUser := make(map[dateHourUserKey]models.ShiftCoverageRequest, len(coverageRequests))
-		claimedByDateHour := make(map[dateHourKey][]models.ShiftCoverageRequest)
-		for _, r := range coverageRequests {
-			dateStr := r.Date.Format("2006-01-02")
-			requestsByDateHourUser[dateHourUserKey{Date: dateStr, Hour: r.Hour, UserID: r.RequestedByUserID}] = r
-			if r.Status == models.CoverageRequestClaimed {
-				key := dateHourKey{Date: dateStr, Hour: r.Hour}
-				claimedByDateHour[key] = append(claimedByDateHour[key], r)
-			}
-		}
-
-		// The viewer's own recurring commitments across every group they're
-		// in (pending changes included, so each date uses the schedule in
-		// force then), and any request they've already claimed this week -
-		// both feed the per-slot "conflict" flag.
-		viewerCommitments, err := loadUserCommitments(db, callerUserID)
+		groupID, _ := authz.ParseGroupID(groupIDParam) // callerCan rejected anything invalid
+		result, err := ScheduleRoster(db, groupID, callerUserID, weekStart, weekEnd)
 		if err != nil {
+			middleware.GetLogger(c).Error("Failed to fetch schedule overview", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch schedule overview"})
 			return
-		}
-		viewerClaimedBusy := make(map[dateHourKey]bool)
-		for _, r := range coverageRequests {
-			if r.Status == models.CoverageRequestClaimed && r.ClaimedByUserID != nil && *r.ClaimedByUserID == callerUserID {
-				viewerClaimedBusy[dateHourKey{Date: r.Date.Format("2006-01-02"), Hour: r.Hour}] = true
-			}
-		}
-
-		result := make([]scheduleOverviewSlot, 0)
-		for offset := 0; offset < 7; offset++ {
-			date := weekStart.AddDate(0, 0, offset)
-			dateStr := date.Format("2006-01-02")
-			daySlots := slotsOn(date)
-			for i := 0; i < len(daySlots); {
-				j := i
-				for j < len(daySlots) && daySlots[j].Hour == daySlots[i].Hour {
-					j++
-				}
-				bucket := struct {
-					DayOfWeek int
-					Hour      int
-					Members   []models.ShiftSlot
-				}{DayOfWeek: int(date.Weekday()), Hour: daySlots[i].Hour, Members: daySlots[i:j]}
-				i = j
-				conflict := viewerCommitments.hasSlotOn(date, bucket.Hour) ||
-					viewerClaimedBusy[dateHourKey{Date: dateStr, Hour: bucket.Hour}]
-
-				members := make([]scheduleOverviewMember, 0, len(bucket.Members)+1)
-				for _, s := range bucket.Members {
-					if !slotActiveForWeek(s.Cadence, weekStartOf(date)) {
-						continue
-					}
-					req, hasRequest := requestsByDateHourUser[dateHourUserKey{Date: dateStr, Hour: bucket.Hour, UserID: s.UserID}]
-					if hasRequest && req.Status == models.CoverageRequestClaimed {
-						// This member handed their shift off - drop them,
-						// the claimant(s) are added below instead.
-						continue
-					}
-					m := scheduleOverviewMember{
-						UserID:    s.UserID,
-						Username:  s.User.Username,
-						FirstName: s.User.FirstName,
-						LastName:  s.User.LastName,
-						Cadence:   s.Cadence,
-						Status:    "normal",
-					}
-					if hasRequest && req.Status == models.CoverageRequestOpen {
-						m.Status = "needs_coverage"
-						m.Priority = req.Priority
-						reqID := req.ID
-						m.CoverageRequestID = &reqID
-						if s.UserID != callerUserID {
-							m.Claimable = !conflict
-							m.Conflict = conflict
-						}
-					}
-					members = append(members, m)
-				}
-				// Dedupe-by-user_id guard: even with the root-cause fix in
-				// replaceGroupScheduleForUser (cancelRedundantClaims),
-				// this backstop ensures no future code path can ever produce a
-				// duplicate member in one slot's output - e.g. a "normal" entry
-				// from a ShiftSlot and a "covering" entry from a stale claim for
-				// the same user would otherwise both render, causing a duplicate
-				// React key and double-counted availability tallies.
-				seenUserIDs := make(map[uint]bool, len(members))
-				for _, m := range members {
-					seenUserIDs[m.UserID] = true
-				}
-				for _, r := range claimedByDateHour[dateHourKey{Date: dateStr, Hour: bucket.Hour}] {
-					if r.ClaimedByUser == nil || seenUserIDs[r.ClaimedByUser.ID] {
-						continue
-					}
-					seenUserIDs[r.ClaimedByUser.ID] = true
-					reqID := r.ID
-					members = append(members, scheduleOverviewMember{
-						UserID:            r.ClaimedByUser.ID,
-						Username:          r.ClaimedByUser.Username,
-						FirstName:         r.ClaimedByUser.FirstName,
-						LastName:          r.ClaimedByUser.LastName,
-						Status:            "covering",
-						CoverageRequestID: &reqID,
-					})
-				}
-
-				result = append(result, scheduleOverviewSlot{
-					Date:      dateStr,
-					DayOfWeek: bucket.DayOfWeek,
-					Hour:      bucket.Hour,
-					Members:   members,
-				})
-			}
 		}
 
 		c.JSON(http.StatusOK, gin.H{"week_start": weekStart.Format("2006-01-02"), "slots": result})
 	}
+}
+
+// ScheduleRoster returns the effective roster for every (date, hour) slot from
+// one calendar date to another, inclusive (UTC midnights, as from
+// shelterclock). viewerID is who Claimable and Conflict are worked out for.
+//
+// It only reads: pending changes that are due but not applied yet are layered
+// on. Past schedules aren't stored, so past dates use the current one.
+func ScheduleRoster(db *gorm.DB, groupID, viewerID uint, from, to time.Time) ([]RosterSlot, error) {
+	var slots []models.ShiftSlot
+	if err := db.Preload("User").Where("group_id = ?", groupID).
+		Order("day_of_week, hour").Find(&slots).Error; err != nil {
+		return nil, err
+	}
+
+	// Pending future changes due by the end of the range change
+	// that member's slots from their effective date on.
+	var pending []models.PendingScheduleChange
+	if err := db.Preload("User").Where("group_id = ? AND effective_date <= ?", groupID, to).
+		Order("effective_date, id").Find(&pending).Error; err != nil {
+		return nil, err
+	}
+	pendingByUser := make(map[uint][]models.PendingScheduleChange)
+	pendingUsers := make([]uint, 0)
+	for _, p := range pending {
+		if _, seen := pendingByUser[p.UserID]; !seen {
+			pendingUsers = append(pendingUsers, p.UserID)
+		}
+		pendingByUser[p.UserID] = append(pendingByUser[p.UserID], p)
+	}
+	sort.Slice(pendingUsers, func(i, j int) bool { return pendingUsers[i] < pendingUsers[j] })
+
+	// Members with pending changes get their schedule rebuilt per date:
+	// current slots with each change due by then layered on top.
+	currentByUser := make(map[uint][]scheduleSlotInput)
+	for _, s := range slots {
+		if _, ok := pendingByUser[s.UserID]; ok {
+			currentByUser[s.UserID] = append(currentByUser[s.UserID],
+				scheduleSlotInput{DayOfWeek: s.DayOfWeek, Hour: s.Hour, Cadence: s.Cadence})
+		}
+	}
+
+	// slotsOn returns every member's slot on date's weekday under the
+	// schedule in force on that date, sorted by hour.
+	slotsOn := func(date time.Time) []models.ShiftSlot {
+		weekday := int(date.Weekday())
+		out := make([]models.ShiftSlot, 0)
+		for _, s := range slots {
+			if _, hasPending := pendingByUser[s.UserID]; s.DayOfWeek == weekday && !hasPending {
+				out = append(out, s)
+			}
+		}
+		for _, uid := range pendingUsers {
+			changes := pendingByUser[uid]
+			for _, ps := range layerChanges(currentByUser[uid], changes, date) {
+				if ps.DayOfWeek == weekday {
+					out = append(out, models.ShiftSlot{
+						UserID: uid, GroupID: changes[0].GroupID, DayOfWeek: ps.DayOfWeek,
+						Hour: ps.Hour, Cadence: ps.Cadence, User: changes[0].User,
+					})
+				}
+			}
+		}
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Hour < out[j].Hour })
+		return out
+	}
+
+	var coverageRequests []models.ShiftCoverageRequest
+	if err := db.Preload("ClaimedByUser").
+		Where("group_id = ? AND date >= ? AND date <= ? AND status != ?",
+			groupID, from, to, models.CoverageRequestCancelled).
+		Find(&coverageRequests).Error; err != nil {
+		return nil, err
+	}
+	// Keyed by requester so multiple members sharing the same recurring
+	// (day_of_week, hour) bucket can each have their own coverage
+	// request for the same calendar date without clobbering each
+	// other. claimedByDateHour is grouped separately (not keyed by
+	// requester) since a "covering" entry is added per-claim, not
+	// per-original-member.
+	requestsByDateHourUser := make(map[dateHourUserKey]models.ShiftCoverageRequest, len(coverageRequests))
+	claimedByDateHour := make(map[dateHourKey][]models.ShiftCoverageRequest)
+	for _, r := range coverageRequests {
+		dateStr := r.Date.Format("2006-01-02")
+		requestsByDateHourUser[dateHourUserKey{Date: dateStr, Hour: r.Hour, UserID: r.RequestedByUserID}] = r
+		if r.Status == models.CoverageRequestClaimed {
+			key := dateHourKey{Date: dateStr, Hour: r.Hour}
+			claimedByDateHour[key] = append(claimedByDateHour[key], r)
+		}
+	}
+
+	// The viewer's own recurring commitments across every group they're
+	// in (pending changes included, so each date uses the schedule in
+	// force then), and any request they've already claimed in the range -
+	// both feed the per-slot "conflict" flag.
+	viewerCommitments, err := loadUserCommitments(db, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	viewerClaimedBusy := make(map[dateHourKey]bool)
+	for _, r := range coverageRequests {
+		if r.Status == models.CoverageRequestClaimed && r.ClaimedByUserID != nil && *r.ClaimedByUserID == viewerID {
+			viewerClaimedBusy[dateHourKey{Date: r.Date.Format("2006-01-02"), Hour: r.Hour}] = true
+		}
+	}
+
+	result := make([]scheduleOverviewSlot, 0)
+	for date := from; !date.After(to); date = date.AddDate(0, 0, 1) {
+		dateStr := date.Format("2006-01-02")
+		daySlots := slotsOn(date)
+		for i := 0; i < len(daySlots); {
+			j := i
+			for j < len(daySlots) && daySlots[j].Hour == daySlots[i].Hour {
+				j++
+			}
+			bucket := struct {
+				DayOfWeek int
+				Hour      int
+				Members   []models.ShiftSlot
+			}{DayOfWeek: int(date.Weekday()), Hour: daySlots[i].Hour, Members: daySlots[i:j]}
+			i = j
+			conflict := viewerCommitments.hasSlotOn(date, bucket.Hour) ||
+				viewerClaimedBusy[dateHourKey{Date: dateStr, Hour: bucket.Hour}]
+
+			members := make([]scheduleOverviewMember, 0, len(bucket.Members)+1)
+			for _, s := range bucket.Members {
+				if !slotActiveForWeek(s.Cadence, weekStartOf(date)) {
+					continue
+				}
+				req, hasRequest := requestsByDateHourUser[dateHourUserKey{Date: dateStr, Hour: bucket.Hour, UserID: s.UserID}]
+				if hasRequest && req.Status == models.CoverageRequestClaimed {
+					// This member handed their shift off - drop them,
+					// the claimant(s) are added below instead.
+					continue
+				}
+				m := scheduleOverviewMember{
+					UserID:    s.UserID,
+					Username:  s.User.Username,
+					FirstName: s.User.FirstName,
+					LastName:  s.User.LastName,
+					Cadence:   s.Cadence,
+					Status:    "normal",
+				}
+				if hasRequest && req.Status == models.CoverageRequestOpen {
+					m.Status = "needs_coverage"
+					m.Priority = req.Priority
+					reqID := req.ID
+					m.CoverageRequestID = &reqID
+					if s.UserID != viewerID {
+						m.Claimable = !conflict
+						m.Conflict = conflict
+					}
+				}
+				members = append(members, m)
+			}
+			// Dedupe-by-user_id guard: even with the root-cause fix in
+			// replaceGroupScheduleForUser (cancelRedundantClaims),
+			// this backstop ensures no future code path can ever produce a
+			// duplicate member in one slot's output - e.g. a "normal" entry
+			// from a ShiftSlot and a "covering" entry from a stale claim for
+			// the same user would otherwise both render, causing a duplicate
+			// React key and double-counted availability tallies.
+			seenUserIDs := make(map[uint]bool, len(members))
+			for _, m := range members {
+				seenUserIDs[m.UserID] = true
+			}
+			for _, r := range claimedByDateHour[dateHourKey{Date: dateStr, Hour: bucket.Hour}] {
+				if r.ClaimedByUser == nil || seenUserIDs[r.ClaimedByUser.ID] {
+					continue
+				}
+				seenUserIDs[r.ClaimedByUser.ID] = true
+				reqID := r.ID
+				members = append(members, scheduleOverviewMember{
+					UserID:            r.ClaimedByUser.ID,
+					Username:          r.ClaimedByUser.Username,
+					FirstName:         r.ClaimedByUser.FirstName,
+					LastName:          r.ClaimedByUser.LastName,
+					Status:            "covering",
+					CoverageRequestID: &reqID,
+				})
+			}
+
+			result = append(result, scheduleOverviewSlot{
+				Date:      dateStr,
+				DayOfWeek: bucket.DayOfWeek,
+				Hour:      bucket.Hour,
+				Members:   members,
+			})
+		}
+	}
+
+	return result, nil
 }

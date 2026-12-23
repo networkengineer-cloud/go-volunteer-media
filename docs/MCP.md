@@ -1,0 +1,126 @@
+# Claude access (MCP server)
+
+The app serves a read-only [MCP](https://modelcontextprotocol.io) server at
+`/mcp`, so Claude can answer questions such as "what changed with Biscuit since
+Tuesday?" or "get me ready for my shift". You sign in with your normal portal
+login and Claude sees what you can see in the app, minus volunteers' contact
+details.
+
+It is a pilot for named users. The LaunchDarkly flag `mcp-pilot` decides who
+can use it. For everyone else, and while the flag is off, every route is a 404.
+
+## Tools
+
+| Tool | What it returns |
+| --- | --- |
+| `get_animal` | One animal's profile, notes, photo and video links, past names and bite incidents |
+| `list_animals` | A group's animals with status and latest note |
+| `list_changes` | Everything new since a time: notes, media, group updates, renames, status changes, bite incidents |
+| `pre_shift_summary` | Your next shift, what changed since your last one, animals that need care, open coverage requests |
+| `list_shifts` | Who is on shift, for up to 31 days |
+
+There are no tools that change anything. Dates mean the shelter's calendar day.
+
+## Setup
+
+Do this once per environment. Dev and prod have separate SDK keys and separate
+user IDs.
+
+1. **Find your `public_id`.** Log in to the portal in that environment, open the
+   browser's developer tools, go to *Network*, reload, and click the request
+   named `me`. Copy `public_id` from the response. It is different in dev and
+   prod, and changes if the database is re-seeded.
+2. **Create the flag in LaunchDarkly.** Make a boolean flag with the key
+   `mcp-pilot`. In the environment, add an individual target for the context
+   kind `user` whose key is your `public_id`, serving **true**. Set the default
+   rule to **false**. Turn targeting **on**.
+3. **Copy the SDK key.** In LaunchDarkly's settings for that environment, copy
+   the **server-side SDK key** (it starts with `sdk-`).
+4. **Give the app the key.** In the environment's HCP Terraform workspace, add a
+   Terraform variable `launchdarkly_sdk_key` with the key as its value and mark
+   it *Sensitive*. Then deploy as usual. Outside Terraform, set the environment
+   variable `LAUNCHDARKLY_SDK_KEY`.
+5. **Check it.** `curl -i -X POST https://www.myhaws.org/mcp` should answer 401.
+   A 404 means the flag is off or the app can't reach LaunchDarkly. If curl
+   works but Claude can't connect, look in Cloudflare's security events: claude.ai
+   calls from Anthropic's servers, which bot protection may block. Allow `/mcp`,
+   `/oauth/token` and `/.well-known/oauth-*`.
+
+`FRONTEND_URL` must be the address people use for the portal, because the
+sign-in addresses are built from it. Terraform already sets it.
+
+## Connect Claude
+
+**claude.ai, desktop and mobile.** Under *Settings → Connectors*, add a custom
+connector:
+
+- URL: `https://www.myhaws.org/mcp` (for dev, `https://dev.myhaws.org/mcp`).
+  It must be the `FRONTEND_URL` followed by `/mcp`, exactly.
+- OAuth client ID, under the advanced settings: `myhaws-claude`
+- OAuth client secret: leave empty
+
+Then connect, log in to the portal if asked, and choose **Allow**.
+
+**Claude Code.**
+
+```bash
+claude mcp add --transport http --client-id myhaws-claude myhaws https://www.myhaws.org/mcp
+```
+
+Then run `/mcp` in Claude Code and pick `myhaws` to sign in.
+
+## Turn it off
+
+- **For everyone:** turn the flag off in LaunchDarkly. The next call is a 404.
+- **For one person:** remove their target.
+- **One connection:** remove the connector in Claude. That deletes Claude's copy
+  of the tokens. An unused connection lapses after 30 days. To end it on the
+  server at once, turn the flag off or delete the connection's row from
+  `mcp_grants`. Changing your password doesn't end it.
+
+If LaunchDarkly becomes unreachable, the app keeps the last known flag for two
+minutes and then treats it as off.
+
+## How it works
+
+- The code is in `internal/mcpserver` (server, OAuth and tools) and
+  `internal/featureflag`. Queries shared with the REST API are in
+  `internal/handlers/queries.go`.
+- Sign-in is OAuth 2.1 with PKCE. There is one fixed client ID and no client
+  registration. Codes can only be sent to Claude's own callback or to an app on
+  your computer (Claude Code), and the approval page says which.
+- Codes last 5 minutes, access tokens 1 hour. A refresh token works once and is
+  replaced. Using an old one again later ends the connection. Only hashes are
+  stored (`mcp_grants`, `mcp_tokens`).
+- MCP tokens don't work on the REST API, and app logins and API tokens don't
+  work on `/mcp`.
+- LaunchDarkly receives your `public_id`, or the word `anonymous` before
+  sign-in. It never gets a numeric ID, name or email.
+- Every tool call is logged as the audit event `mcp_tool_call` with the user's
+  ID, tool, time and whether it worked, never what was asked or returned.
+
+## Limits
+
+- "Last shift" is worked out from today's schedule, because old schedules aren't
+  kept. A shift you covered is missed if the other person later removed that
+  slot from their schedule.
+- Only an animal's latest status change is known. Edits to other profile fields,
+  or to existing notes, aren't recorded.
+- Photos and videos are links, not files.
+
+## Local development
+
+Without an SDK key every MCP route is a 404. With a key from a LaunchDarkly test
+environment:
+
+```bash
+LAUNCHDARKLY_SDK_KEY=sdk-... go run ./cmd/api
+claude mcp add --transport http --client-id myhaws-claude myhaws-local http://localhost:5173/mcp
+```
+
+The tests need no key; they use LaunchDarkly's offline test data:
+
+```bash
+go test ./internal/mcpserver ./internal/featureflag
+cd frontend && npx playwright test connect-claude
+```

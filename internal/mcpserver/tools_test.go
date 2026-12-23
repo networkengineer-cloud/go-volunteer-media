@@ -1,0 +1,510 @@
+package mcpserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"gorm.io/gorm"
+)
+
+func TestTools(t *testing.T) { runToolChecks(t, newTestDB(t)) }
+
+// toolFixture is one volunteer in one of two groups. The shelter is in
+// Chicago, the default zone.
+type toolFixture struct {
+	t             *testing.T
+	db            *gorm.DB
+	s             *Server
+	me, colleague *models.User
+	dogs, cats    *models.Group // I am only in dogs
+	rex, tom      *models.Animal
+}
+
+// runToolChecks runs every tool check on db, SQLite or Postgres.
+func runToolChecks(t *testing.T, db *gorm.DB) {
+	s, err := New(db, everyone{}, nil, "https://portal.example.org")
+	must(t, err)
+	for i, check := range []struct {
+		name string
+		run  func(*testing.T, *toolFixture)
+	}{
+		{"today is the shelter's date", checkToday},
+		{"a day of changes is a shelter day", checkChangeDays},
+		{"last shift", checkLastShift},
+		{"future schedule changes", checkPendingSchedule},
+		{"long results", checkTruncation},
+		{"other groups stay hidden", checkGroups},
+		{"attention", checkAttention},
+		{"changes", checkChangeTypes},
+		{"bad input", checkBadInput},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			f := &toolFixture{t: t, db: db, s: s}
+			user := func(name string) *models.User {
+				u := &models.User{Username: fmt.Sprintf("%s%d", name, i), FirstName: name, LastName: "V",
+					Email: fmt.Sprintf("%s%d@example.org", name, i), Password: "x", PhoneNumber: "555-0100"}
+				must(t, db.Create(u).Error)
+				return u
+			}
+			group := func(name string) *models.Group {
+				g := &models.Group{Name: fmt.Sprintf("Test %s %d", name, i), SchedulingEnabled: true}
+				must(t, db.Create(g).Error)
+				return g
+			}
+			f.me, f.colleague = user("me"), user("colleague")
+			f.dogs, f.cats = group("dogs"), group("cats")
+			handlers.AddUserToGroupWithAdmin(t, db, f.me.ID, f.dogs.ID, false)
+			f.rex = handlers.CreateTestAnimal(t, db, f.dogs.ID, "Rex", "Dog")
+			f.tom = handlers.CreateTestAnimal(t, db, f.cats.ID, "Tom", "Cat")
+			check.run(t, f)
+		})
+	}
+}
+
+// at is the call I would make at that moment.
+func (f *toolFixture) at(rfc3339 string) *call {
+	f.t.Helper()
+	now, err := time.Parse(time.RFC3339, rfc3339)
+	must(f.t, err)
+	f.s.now = func() time.Time { return now }
+	c, err := f.s.newCall(context.Background(), f.me)
+	must(f.t, err)
+	return c
+}
+
+func (f *toolFixture) note(animal *models.Animal, at, text string) {
+	f.t.Helper()
+	created, err := time.Parse(time.RFC3339, at)
+	must(f.t, err)
+	must(f.t, f.db.Create(&models.AnimalComment{AnimalID: animal.ID, UserID: f.colleague.ID, Content: text, CreatedAt: created.UTC()}).Error)
+}
+
+func (f *toolFixture) slot(u *models.User, day time.Weekday, hour int) {
+	f.t.Helper()
+	must(f.t, f.db.Create(&models.ShiftSlot{UserID: u.ID, GroupID: f.dogs.ID, DayOfWeek: int(day), Hour: hour, Cadence: "weekly"}).Error)
+}
+
+// coverage records from's request to have a shift covered, taken by to if set.
+func (f *toolFixture) coverage(from, to *models.User, date string, hour int) {
+	f.t.Helper()
+	r := models.ShiftCoverageRequest{GroupID: f.dogs.ID, RequestedByUserID: from.ID, Date: day(f.t, date), Hour: hour,
+		Status: models.CoverageRequestOpen, Priority: "normal"}
+	if to != nil {
+		r.Status, r.ClaimedByUserID = models.CoverageRequestClaimed, &to.ID
+	}
+	must(f.t, f.db.Create(&r).Error)
+}
+
+func day(t *testing.T, date string) time.Time {
+	t.Helper()
+	d, err := time.Parse(dateLayout, date)
+	must(t, err)
+	return d
+}
+
+func texts(changes []change) []string {
+	out := []string{}
+	for _, ch := range changes {
+		out = append(out, ch.Text)
+	}
+	return out
+}
+
+func checkToday(t *testing.T, f *toolFixture) {
+	for _, tt := range []struct{ now, today string }{
+		{"2026-07-14T23:00:00-05:00", "2026-07-14"}, // already the 15th in UTC
+		{"2026-07-15T00:30:00-05:00", "2026-07-15"},
+		{"2026-01-14T23:00:00-06:00", "2026-01-14"},
+		{"2026-03-07T23:00:00-06:00", "2026-03-07"}, // the night the clocks go forward
+		{"2026-03-08T23:30:00-05:00", "2026-03-08"},
+		{"2026-10-31T23:30:00-05:00", "2026-10-31"}, // and back
+		{"2026-11-01T23:30:00-06:00", "2026-11-01"},
+	} {
+		out, err := f.at(tt.now).listShifts(listShiftsInput{})
+		must(t, err)
+		if out.Today != tt.today || out.StartDate != tt.today {
+			t.Errorf("at %s: today %s, start %s, want %s", tt.now, out.Today, out.StartDate, tt.today)
+		}
+	}
+
+	// A late-evening question is still about that evening's date.
+	f.slot(f.me, time.Tuesday, 10)
+	out, err := f.at("2026-07-14T23:00:00-05:00").listShifts(listShiftsInput{EndDate: "2026-07-14"})
+	must(t, err)
+	if len(out.Shifts) != 1 || out.Shifts[0].Date != "2026-07-14" || out.Shifts[0].Weekday != "Tuesday" {
+		t.Errorf("got %+v", out.Shifts)
+	}
+}
+
+func checkChangeDays(t *testing.T, f *toolFixture) {
+	for _, tt := range []struct{ date, first, last string }{
+		{"2026-07-14", "2026-07-14T05:00:00Z", "2026-07-15T04:59:59Z"},
+		{"2026-03-08", "2026-03-08T06:00:00Z", "2026-03-09T04:59:59Z"}, // 23 hours long
+		{"2026-11-01", "2026-11-01T05:00:00Z", "2026-11-02T05:59:59Z"}, // 25 hours long
+	} {
+		first, _ := time.Parse(time.RFC3339, tt.first)
+		last, _ := time.Parse(time.RFC3339, tt.last)
+		f.note(f.rex, first.Add(-time.Second).Format(time.RFC3339), "day before "+tt.date)
+		f.note(f.rex, tt.first, "start of "+tt.date)
+		f.note(f.rex, tt.last, "end of "+tt.date)
+		f.note(f.rex, last.Add(time.Second).Format(time.RFC3339), "day after "+tt.date)
+
+		out, err := f.at("2026-12-01T12:00:00-06:00").listChanges(listChangesInput{Since: tt.date, Until: tt.date})
+		must(t, err)
+		if got, want := texts(out.Changes), []string{"end of " + tt.date, "start of " + tt.date}; !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", tt.date, got, want)
+		}
+		if !strings.HasPrefix(out.Changes[0].At, tt.date+"T23:59:59-0") {
+			t.Errorf("%s: shown as %s, want shelter time", tt.date, out.Changes[0].At)
+		}
+	}
+
+	// Times without a zone are the shelter's.
+	out, err := f.at("2026-12-01T12:00:00-06:00").listChanges(listChangesInput{Since: "2026-07-14T23:59", Until: "2026-07-15 00:00"})
+	must(t, err)
+	if got := texts(out.Changes); !slices.Equal(got, []string{"end of 2026-07-14"}) {
+		t.Errorf("times: got %q", got)
+	}
+}
+
+func checkLastShift(t *testing.T, f *toolFixture) {
+	// 2026-07-15 is a Wednesday. I work Tuesdays 9 to 11, my colleague Mondays.
+	f.slot(f.me, time.Tuesday, 9)
+	f.slot(f.me, time.Tuesday, 10)
+	f.slot(f.colleague, time.Monday, 14)
+	f.slot(f.colleague, time.Tuesday, 10)
+	summary := func() preShiftOutput {
+		t.Helper()
+		out, err := f.at("2026-07-15T12:00:00-05:00").preShiftSummary(preShiftInput{})
+		must(t, err)
+		return out
+	}
+
+	out := summary()
+	if out.LastShift == nil || out.LastShift.Date != "2026-07-14" || out.ChangesSince != "2026-07-14T11:00:00-05:00" {
+		t.Errorf("usual shift: got %+v since %s", out.LastShift, out.ChangesSince)
+	}
+	if out.Shift == nil || out.Shift.Date != "2026-07-21" || out.Shift.Time != "9:00–11:00 AM" {
+		t.Errorf("next shift: got %+v", out.Shift)
+	}
+
+	// I gave Tuesday away and covered Monday, so Monday is my last shift.
+	f.coverage(f.me, f.colleague, "2026-07-14", 9)
+	f.coverage(f.me, f.colleague, "2026-07-14", 10)
+	f.coverage(f.colleague, f.me, "2026-07-13", 14)
+	f.note(f.rex, "2026-07-13T14:59:00-05:00", "during my shift")
+	f.note(f.rex, "2026-07-13T15:01:00-05:00", "after my shift")
+	// The next shift has one open request, by my colleague; another is on a
+	// different day.
+	f.coverage(f.colleague, nil, "2026-07-21", 10)
+	f.coverage(f.colleague, nil, "2026-07-20", 14)
+	out = summary()
+	if out.LastShift == nil || out.LastShift.Date != "2026-07-13" || out.ChangesSince != "2026-07-13T15:00:00-05:00" {
+		t.Errorf("covered shift: got %+v since %s", out.LastShift, out.ChangesSince)
+	}
+	if got := texts(out.Changes); !slices.Equal(got, []string{"after my shift"}) {
+		t.Errorf("changes: got %q", got)
+	}
+	if r := out.OpenCoverageRequests; len(r) != 1 || r[0].Date != "2026-07-21" || r[0].Name != "colleague V" || r[0].IsYours {
+		t.Errorf("open requests: got %+v", r)
+	}
+
+	// The next shift is also given away, so it's the one after.
+	f.coverage(f.me, f.colleague, "2026-07-21", 9)
+	f.coverage(f.me, f.colleague, "2026-07-21", 10)
+	if out = summary(); out.Shift == nil || out.Shift.Date != "2026-07-28" {
+		t.Errorf("next shift given away: got %+v", out.Shift)
+	}
+
+	// During a shift, that shift is the one to prepare for.
+	during, err := f.at("2026-07-28T10:30:00-05:00").preShiftSummary(preShiftInput{})
+	must(t, err)
+	if during.Shift == nil || during.Shift.Date != "2026-07-28" || during.LastShift == nil || during.LastShift.Date == "2026-07-28" {
+		t.Errorf("during a shift: got %+v after %+v", during.Shift, during.LastShift)
+	}
+
+	// Without any shift: the last seven days, and it says so.
+	must(t, f.db.Where("user_id = ?", f.me.ID).Delete(&models.ShiftSlot{}).Error)
+	must(t, f.db.Where("group_id = ?", f.dogs.ID).Delete(&models.ShiftCoverageRequest{}).Error)
+	if out = summary(); out.Shift != nil || out.LastShift != nil || out.ChangesSince != "2026-07-08T12:00:00-05:00" ||
+		!strings.Contains(out.Note, "last 7 days") || !strings.Contains(out.Note, "no shift") {
+		t.Errorf("no shifts: got %+v", out)
+	}
+
+	// A group that doesn't use scheduling still gets its changes.
+	must(t, f.db.Model(f.dogs).Update("scheduling_enabled", false).Error)
+	if out = summary(); out.Shift != nil || len(out.Changes) != 2 || !strings.Contains(out.Note, "Scheduling is not turned on") {
+		t.Errorf("without scheduling: got %+v", out)
+	}
+}
+
+func checkPendingSchedule(t *testing.T, f *toolFixture) {
+	f.slot(f.me, time.Tuesday, 9)
+	must(t, f.db.Create(&models.PendingScheduleChange{
+		UserID: f.me.ID, GroupID: f.dogs.ID, EffectiveDate: day(t, "2026-07-20"), CreatedByUserID: f.me.ID,
+		Added:   []models.PendingScheduleSlot{{DayOfWeek: int(time.Thursday), Hour: 11, Cadence: "weekly"}},
+		Removed: []models.PendingScheduleSlot{{DayOfWeek: int(time.Tuesday), Hour: 9, Cadence: "weekly"}},
+	}).Error)
+
+	out, err := f.at("2026-07-14T08:00:00-05:00").listShifts(listShiftsInput{EndDate: "2026-07-31", OnlyMine: true})
+	must(t, err)
+	var got []string
+	for _, s := range out.Shifts {
+		got = append(got, s.Date+" "+s.Time)
+	}
+	want := []string{"2026-07-14 9:00 AM", "2026-07-23 11:00 AM", "2026-07-30 11:00 AM"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	summary, err := f.at("2026-07-14T12:00:00-05:00").preShiftSummary(preShiftInput{})
+	must(t, err)
+	if summary.Shift == nil || summary.Shift.Date != "2026-07-23" {
+		t.Errorf("next shift: got %+v", summary.Shift)
+	}
+	// Reading must not apply the change early.
+	var pending int64
+	f.db.Model(&models.PendingScheduleChange{}).Where("group_id = ?", f.dogs.ID).Count(&pending)
+	if pending != 1 {
+		t.Error("the pending change is gone")
+	}
+}
+
+func checkTruncation(t *testing.T, f *toolFixture) {
+	const total = 130
+	start := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	var notes []models.AnimalComment
+	for i := range total {
+		// In pairs with the same time, so that ties are covered too.
+		notes = append(notes, models.AnimalComment{AnimalID: f.rex.ID, UserID: f.colleague.ID, Content: fmt.Sprint("note ", i), CreatedAt: start.Add(time.Duration(i/2) * time.Minute)})
+	}
+	must(t, f.db.Create(&notes).Error)
+	c := f.at("2026-07-02T12:00:00-05:00")
+
+	seen := map[string]bool{}
+	in := listChangesInput{Since: "2026-07-01", Limit: 50}
+	for pages := 1; ; pages++ {
+		out, err := c.listChanges(in)
+		must(t, err)
+		for _, text := range texts(out.Changes) {
+			if seen[text] {
+				t.Errorf("%s came twice", text)
+			}
+			seen[text] = true
+		}
+		if !out.Truncated {
+			if pages != 3 {
+				t.Errorf("took %d pages, want 3", pages)
+			}
+			break
+		}
+		in.Offset += len(out.Changes)
+		in.Until = out.Until
+	}
+	if len(seen) != total {
+		t.Errorf("read %d changes, want %d", len(seen), total)
+	}
+	if out, err := c.listChanges(listChangesInput{Since: "2026-07-01", Limit: 100000}); err != nil || len(out.Changes) != maxLimit || !out.Truncated {
+		t.Errorf("a huge limit: got %d, truncated %v, %v", len(out.Changes), out.Truncated, err)
+	}
+
+	animal, err := c.getAnimal(getAnimalInput{Name: "Rex"})
+	must(t, err)
+	if !animal.Truncated || len(animal.Animal.Notes) != 10 || animal.Animal.TotalNotes != total {
+		t.Errorf("animal: truncated %v, %d of %d notes", animal.Truncated, len(animal.Animal.Notes), animal.Animal.TotalNotes)
+	}
+
+	f.note(f.rex, "2026-07-02T11:00:00-05:00", strings.Repeat("ü", longText+1))
+	animal, err = c.getAnimal(getAnimalInput{AnimalID: f.rex.ID})
+	must(t, err)
+	if text := animal.Animal.Notes[0].Text; text != strings.Repeat("ü", longText)+"… [cut off]" {
+		t.Errorf("a long note isn't marked as cut off")
+	}
+
+	handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Ace", "Dog")
+	list, err := c.listAnimals(listAnimalsInput{Limit: 1})
+	must(t, err)
+	if !list.Truncated || list.Total != 2 || len(list.Animals) != 1 || list.Animals[0].Name != "Ace" {
+		t.Errorf("list: %+v", list)
+	}
+	list, err = c.listAnimals(listAnimalsInput{Limit: 1, Offset: 1})
+	must(t, err)
+	if list.Truncated || list.Animals[0].LatestNote == nil || !strings.HasSuffix(list.Animals[0].LatestNote.Text, "[cut off]") {
+		t.Errorf("second page: %+v", list)
+	}
+
+	// Two groups with every slot of the week filled, for the longest range.
+	handlers.AddUserToGroupWithAdmin(t, f.db, f.me.ID, f.cats.ID, false)
+	var slots []models.ShiftSlot
+	for _, g := range []*models.Group{f.dogs, f.cats} {
+		for weekday := range 7 {
+			for hour := 8; hour <= 15; hour++ {
+				slots = append(slots, models.ShiftSlot{UserID: f.colleague.ID, GroupID: g.ID, DayOfWeek: weekday, Hour: hour, Cadence: "weekly"})
+			}
+		}
+	}
+	must(t, f.db.Create(&slots).Error)
+	shifts, err := f.at("2026-07-02T12:00:00-05:00").listShifts(listShiftsInput{EndDate: "2026-08-01"})
+	must(t, err)
+	if !shifts.Truncated || len(shifts.Shifts) != maxShiftSlots || shifts.Shifts[0].Date != "2026-07-02" {
+		t.Errorf("shifts: truncated %v, %d", shifts.Truncated, len(shifts.Shifts))
+	}
+	if first, second := shifts.Shifts[0].Group, shifts.Shifts[8].Group; first == second {
+		t.Error("cutting off must drop the latest dates, not a whole group")
+	}
+}
+
+func checkGroups(t *testing.T, f *toolFixture) {
+	const now = "2026-07-15T12:00:00-05:00"
+	f.note(f.tom, "2026-07-15T10:00:00-05:00", "a cat's secret")
+	f.note(f.rex, "2026-07-15T10:00:00-05:00", "a dog's note")
+	c := f.at(now)
+	for name, in := range map[string]getAnimalInput{
+		"by ID": {AnimalID: f.tom.ID}, "by name": {Name: "Tom"}, "by group": {Name: "Tom", Group: f.cats.Name},
+	} {
+		if out, err := c.getAnimal(in); err == nil {
+			t.Errorf("%s: got %+v", name, out)
+		}
+	}
+	if _, err := c.listAnimals(listAnimalsInput{Group: fmt.Sprint(f.cats.ID)}); err == nil {
+		t.Error("listed another group's animals")
+	}
+	if _, err := c.listShifts(listShiftsInput{Group: f.cats.Name}); err == nil {
+		t.Error("listed another group's shifts")
+	}
+	out, err := c.listChanges(listChangesInput{Since: "2026-07-15"})
+	must(t, err)
+	if got := texts(out.Changes); !slices.Equal(got, []string{"a dog's note"}) {
+		t.Errorf("changes: got %q", got)
+	}
+
+	// Removed from the group: gone at the next call.
+	must(t, f.db.Where("user_id = ?", f.me.ID).Delete(&models.UserGroup{}).Error)
+	if _, err := f.at(now).getAnimal(getAnimalInput{AnimalID: f.rex.ID}); err == nil {
+		t.Error("still sees the group after being removed from it")
+	}
+
+	// A site admin sees every group, as in the app, until demoted.
+	must(t, f.db.Model(f.me).Update("is_admin", true).Error)
+	if _, err := f.at(now).getAnimal(getAnimalInput{AnimalID: f.tom.ID}); err != nil {
+		t.Errorf("site admin: %v", err)
+	}
+	must(t, f.db.Exec("UPDATE users SET is_admin = ? WHERE id = ?", false, f.me.ID).Error)
+	if _, err := f.at(now).getAnimal(getAnimalInput{AnimalID: f.tom.ID}); err == nil {
+		t.Error("a demoted admin still sees every group")
+	}
+}
+
+func checkAttention(t *testing.T, f *toolFixture) {
+	add := func(name, status string) *models.Animal {
+		a := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, name, "Dog")
+		must(t, f.db.Model(a).Update("status", status).Error)
+		return a
+	}
+	bite := func(a *models.Animal, start string, end *time.Time) {
+		must(t, f.db.Create(&models.AnimalBQIncident{AnimalID: a.ID, StartDate: day(t, start), EndDate: end, IncidentDetails: "nipped"}).Error)
+	}
+	recentEnd, oldEnd := day(t, "2026-07-01"), day(t, "2026-01-10")
+	add("Quarantined", "bite_quarantine")
+	add("Vet", "under_vet_care")
+	add("Behavior", "under_behavior_mod")
+	add("Fostered", "foster")
+	bite(add("Recent", "available"), "2026-06-21", &recentEnd)
+	bite(add("Longago", "available"), "2026-01-01", &oldEnd)
+	bite(add("Archived", "archived"), "2026-07-10", nil)
+	bite(f.tom, "2026-07-10", nil) // another group
+
+	out, err := f.at("2026-07-15T12:00:00-05:00").preShiftSummary(preShiftInput{})
+	must(t, err)
+	var got []string
+	for _, a := range out.Attention {
+		got = append(got, a.Name)
+		if (a.Name == "Recent") != (len(a.BiteIncidents) == 1) || (a.Name == "Quarantined") != (a.Quarantine != nil) {
+			t.Errorf("%+v", a)
+		}
+	}
+	if want := []string{"Recent", "Quarantined", "Behavior", "Vet"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func checkChangeTypes(t *testing.T, f *toolFixture) {
+	when := time.Date(2026, 7, 14, 15, 0, 0, 0, time.UTC)
+	must(t, f.db.Create(&models.AnimalImage{AnimalID: &f.rex.ID, UserID: f.colleague.ID, ImageURL: "/api/images/x", Caption: "a photo", CreatedAt: when}).Error)
+	must(t, f.db.Create(&models.AnimalVideo{AnimalID: f.rex.ID, UserID: f.colleague.ID, VideoURL: "/api/videos/x", Caption: "a video", CreatedAt: when.Add(1)}).Error)
+	must(t, f.db.Create(&models.Update{GroupID: f.dogs.ID, UserID: f.colleague.ID, Title: "Heat", Content: "Bring water", CreatedAt: when.Add(2 * time.Second)}).Error)
+	must(t, f.db.Create(&models.AnimalNameHistory{AnimalID: f.rex.ID, OldName: "Max", NewName: "Rex", ChangedBy: f.colleague.ID, CreatedAt: when.Add(3 * time.Second)}).Error)
+	must(t, f.db.Create(&models.AnimalBQIncident{AnimalID: f.rex.ID, StartDate: day(t, "2026-07-14"), IncidentDetails: "nipped", CreatedAt: when.Add(4 * time.Second)}).Error)
+	must(t, f.db.Model(f.rex).Updates(map[string]any{"status": "under_vet_care", "last_status_change": when.Add(5 * time.Second), "created_at": when.AddDate(-1, 0, 0)}).Error)
+	gone := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Gone", "Dog")
+	f.note(gone, "2026-07-14T10:00:00-05:00", "on a deleted animal")
+	must(t, f.db.Delete(gone).Error)
+
+	c := f.at("2026-07-15T12:00:00-05:00")
+	out, err := c.listChanges(listChangesInput{Since: "2026-07-14"})
+	must(t, err)
+	var got []string
+	for _, ch := range out.Changes {
+		got = append(got, ch.Type+": "+ch.Text)
+		if ch.Type != "group_update" && (ch.Animal != "Rex" || ch.AnimalID != f.rex.ID) || ch.Group != f.dogs.Name {
+			t.Errorf("%+v", ch)
+		}
+		if strings.HasPrefix(ch.URL, "/") {
+			t.Errorf("%s has a relative link %s", ch.Type, ch.URL)
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"bite_incident: Bite quarantine started 2026-07-14: nipped",
+		"group_update: Heat: Bring water",
+		"photo: a photo",
+		"rename: Renamed from Max to Rex",
+		"status_change: Status is now under_vet_care",
+		"video: a video",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+
+	animal, err := c.getAnimal(getAnimalInput{Name: "rex"})
+	must(t, err)
+	d := animal.Animal
+	if len(d.Media) != 2 || d.TotalMedia != 2 || len(d.PastNames) != 1 || len(d.BiteIncidents) != 1 || d.Status != "under_vet_care" {
+		t.Errorf("animal: %+v", d)
+	}
+}
+
+func checkBadInput(t *testing.T, f *toolFixture) {
+	c := f.at("2026-07-15T12:00:00-05:00")
+	for name, run := range map[string]func() error{
+		"no since":         func() error { _, err := c.listChanges(listChangesInput{}); return err },
+		"since later":      func() error { _, err := c.listChanges(listChangesInput{Since: "2027-01-01"}); return err },
+		"offset":           func() error { _, err := c.listChanges(listChangesInput{Since: "2026-07-01", Offset: -1}); return err },
+		"no animal":        func() error { _, err := c.getAnimal(getAnimalInput{}); return err },
+		"unknown status":   func() error { _, err := c.listAnimals(listAnimalsInput{Status: "lost"}); return err },
+		"bad date":         func() error { _, err := c.listShifts(listShiftsInput{StartDate: "07/15/2026"}); return err },
+		"backwards":        func() error { _, err := c.listShifts(listShiftsInput{EndDate: "2026-07-01"}); return err },
+		"too many days":    func() error { _, err := c.listShifts(listShiftsInput{EndDate: "2026-08-15"}); return err },
+		"summary for past": func() error { _, err := c.preShiftSummary(preShiftInput{Date: "2026-07-14"}); return err },
+	} {
+		var forUser userError
+		if err := run(); !errors.As(err, &forUser) {
+			t.Errorf("%s: got %v, want an error meant for the user", name, err)
+		}
+	}
+
+	// Several animals with one name: ask which, rather than guess.
+	handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Rex", "Dog")
+	handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Rexy", "Dog")
+	out, err := c.getAnimal(getAnimalInput{Name: "REX"})
+	must(t, err)
+	if out.Animal != nil || len(out.Matches) != 2 {
+		t.Errorf("two animals called Rex: got %+v", out)
+	}
+}

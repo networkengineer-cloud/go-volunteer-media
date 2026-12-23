@@ -1174,10 +1174,13 @@ func TestBulkUpdateAnimals_StatusUpdate(t *testing.T) {
 	animal1 := createTestAnimal(t, db, group.ID, "Rex", "Dog")
 	animal2 := createTestAnimal(t, db, group.ID, "Fluffy", "Cat")
 	animal3 := createTestAnimal(t, db, group.ID, "Max", "Dog")
+	alreadyFostered := createTestAnimal(t, db, group.ID, "Bella", "Dog")
+	longAgo := time.Now().AddDate(0, -1, 0).UTC().Truncate(time.Second)
+	db.Model(alreadyFostered).Updates(map[string]interface{}{"status": "foster", "last_status_change": longAgo})
 
 	newStatus := "foster"
 	bulkReq := BulkUpdateAnimalsRequest{
-		AnimalIDs: []uint{animal1.ID, animal2.ID, animal3.ID},
+		AnimalIDs: []uint{animal1.ID, animal2.ID, animal3.ID, alreadyFostered.ID},
 		Status:    &newStatus,
 	}
 
@@ -1199,8 +1202,8 @@ func TestBulkUpdateAnimals_StatusUpdate(t *testing.T) {
 		t.Fatalf("Failed to unmarshal response: %v", err)
 	}
 
-	if response["count"].(float64) != 3 {
-		t.Errorf("Expected count 3, got %v", response["count"])
+	if response["count"].(float64) != 4 {
+		t.Errorf("Expected count 4, got %v", response["count"])
 	}
 
 	// Verify animals were updated
@@ -1211,6 +1214,15 @@ func TestBulkUpdateAnimals_StatusUpdate(t *testing.T) {
 		if animal.Status != "foster" {
 			t.Errorf("Expected animal %s to have status 'foster', got '%s'", animal.Name, animal.Status)
 		}
+		if animal.LastStatusChange == nil || time.Since(*animal.LastStatusChange) > time.Minute {
+			t.Errorf("Expected animal %s to have a new status change date, got %v", animal.Name, animal.LastStatusChange)
+		}
+	}
+
+	var unchanged models.Animal
+	db.First(&unchanged, alreadyFostered.ID)
+	if unchanged.LastStatusChange == nil || !unchanged.LastStatusChange.Equal(longAgo) {
+		t.Errorf("An animal whose status stays the same must keep its status change date, got %v", unchanged.LastStatusChange)
 	}
 }
 

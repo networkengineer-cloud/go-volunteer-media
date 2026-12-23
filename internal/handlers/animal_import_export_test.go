@@ -151,6 +151,11 @@ func TestImportAnimalsCSV_Success(t *testing.T) {
 	if len(animals) != 2 {
 		t.Errorf("Expected 2 animals in database, got %d", len(animals))
 	}
+	for _, a := range animals {
+		if a.LastStatusChange == nil {
+			t.Errorf("Expected %s to have a status change date", a.Name)
+		}
+	}
 }
 
 // TestImportAnimalsCSV_UnderVetCareStatus tests importing an animal with the under_vet_care status

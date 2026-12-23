@@ -91,31 +91,7 @@ func GetAnimals(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Build query with filters
-		query := db.Where("group_id = ?", groupID)
-
-		// Status filter (default to "available", "bite_quarantine", "under_vet_care", and "under_behavior_mod" if not specified)
-		status := c.Query("status")
-		if status == "" {
-			// Default: show available, bite_quarantine, under_vet_care, and under_behavior_mod animals
-			query = query.Where("status IN ?", []string{"available", "bite_quarantine", "under_vet_care", "under_behavior_mod"})
-		} else if status != "all" {
-			// Support comma-separated statuses for multiple filters
-			if strings.Contains(status, ",") {
-				statuses := strings.Split(status, ",")
-				query = query.Where("status IN ?", statuses)
-			} else {
-				query = query.Where("status = ?", status)
-			}
-		}
-
-		// Name search filter
-		nameSearch := c.Query("name")
-		if nameSearch != "" {
-			// Escape SQL wildcards to prevent unintended pattern matching
-			escaped := escapeSQLWildcards(strings.ToLower(nameSearch))
-			query = query.Where("LOWER(name) LIKE ?", "%"+escaped+"%")
-		}
+		query := GroupAnimalsQuery(db, groupID, c.Query("status"), c.Query("name"))
 
 		var baseAnimals []models.Animal
 		if err := query.Preload("Tags").Find(&baseAnimals).Error; err != nil {
@@ -180,7 +156,7 @@ func GetAnimal(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		var animal models.Animal
-		if err := db.Preload("Tags").Preload("NameHistory").Preload("Scripts").Preload("BQIncidents", "end_date IS NOT NULL").Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
+		if err := AnimalProfileQuery(db).Preload("BQIncidents", "end_date IS NOT NULL").Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found"})
 			return
 		}

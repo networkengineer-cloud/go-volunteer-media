@@ -180,8 +180,9 @@ func (l *Logger) log(level Level, msg string, err error) {
 	if reqID, ok := l.fields["request_id"].(string); ok {
 		entry.RequestID = reqID
 	}
-	if userID, ok := l.fields["user_id"].(string); ok {
-		entry.UserID = userID
+	// A number in most callers, including every audit event.
+	if userID := l.fields["user_id"]; userID != nil {
+		entry.UserID = fmt.Sprint(userID)
 	}
 	if traceID, ok := l.fields["trace_id"].(string); ok {
 		entry.TraceID = traceID
@@ -215,6 +216,9 @@ func (l *Logger) log(level Level, msg string, err error) {
 	} else {
 		// Simple text format
 		output = fmt.Sprintf("[%s] %s: %s", entry.Timestamp, entry.Level, entry.Message)
+		if entry.UserID != "" {
+			output += " user_id=" + entry.UserID
+		}
 		if len(entry.Fields) > 0 {
 			output += fmt.Sprintf(" %v", entry.Fields)
 		}
