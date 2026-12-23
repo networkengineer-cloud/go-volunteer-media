@@ -70,11 +70,13 @@ services:
           memory: 256M
     healthcheck:
       # The runtime image has no wget or curl, so ask over bash's /dev/tcp.
+      # `read -t` makes the check exit by itself if the server never replies;
+      # Docker's timeout would leave the process running. $$ is a literal $.
       test:
         - CMD
         - bash
         - -c
-        - exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\r\nHost:localhost\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '
+        - exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\r\nHost:localhost\r\n\r\n' >&3 && read -t 5 -r status <&3 && [[ $$status == *' 200 '* ]]
       interval: 30s
       timeout: 10s
       retries: 3

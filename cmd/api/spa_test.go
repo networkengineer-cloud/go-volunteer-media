@@ -159,6 +159,11 @@ func TestSPAFallback_ServesEveryAppRoute(t *testing.T) {
 	if len(matches) < 10 {
 		t.Fatalf("expected to find App.tsx routes, found %d", len(matches))
 	}
+	// A path written any other way (path={...}, single quotes) would be skipped
+	// silently, so refuse it rather than leave that route unchecked.
+	if all := regexp.MustCompile(`\bpath\s*[=:]`).FindAllString(string(src), -1); len(all) != len(matches) {
+		t.Fatalf("App.tsx has %d paths but only %d are written as path=\"...\"; use that form so this test can check them", len(all), len(matches))
+	}
 	param := regexp.MustCompile(`:[A-Za-z]+`)
 	router := newFrontendTestRouter(t)
 	for _, m := range matches {
