@@ -472,12 +472,21 @@ func TestCreateGroup(t *testing.T) {
 			},
 			expectedStatus: http.StatusCreated,
 			checkFunc: func(t *testing.T, db *gorm.DB, w *httptest.ResponseRecorder) {
-				var group models.Group
-				if err := json.Unmarshal(w.Body.Bytes(), &group); err != nil {
+				// Not models.Group: it hides the bot ID from JSON (json:"-").
+				var resp adminGroupResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 					t.Fatalf("Failed to unmarshal response: %v", err)
 				}
-				if group.GroupMeBotID != "abcdef0123456789abcdef0123" {
-					t.Errorf("Expected GroupMeBotID to be set, got '%s'", group.GroupMeBotID)
+				if resp.GroupMeBotID != "abcdef0123456789abcdef0123" {
+					t.Errorf("Expected GroupMeBotID in the response, got '%s'", resp.GroupMeBotID)
+				}
+
+				var stored models.Group
+				if err := db.First(&stored, resp.ID).Error; err != nil {
+					t.Fatalf("Failed to load the created group: %v", err)
+				}
+				if stored.GroupMeBotID != "abcdef0123456789abcdef0123" {
+					t.Errorf("Expected GroupMeBotID to be saved, got '%s'", stored.GroupMeBotID)
 				}
 			},
 		},

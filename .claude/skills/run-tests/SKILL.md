@@ -92,8 +92,8 @@ racing — SQLite will pass tests that Postgres would fail.
 ### Known failures (baseline)
 
 `CLAUDE.md` lists tests that fail on clean `main` (e.g.
-`TestCreateGroup/accepts_valid_GroupMe_bot_id` flakes). Confirm the current
-baseline on `main` before calling a failure a regression, and name
+`TestLibreOfficeConverter_ToPDF_InvalidInput`, where LibreOffice is installed).
+Confirm the current baseline on `main` before calling a failure a regression, and name
 pre-existing failures in the PR body.
 
 ---
