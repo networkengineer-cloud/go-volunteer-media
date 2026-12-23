@@ -124,11 +124,11 @@ func embedAndPersist(ctx context.Context, span trace.Span, db *gorm.DB, embedder
 	defer cancel()
 	vectors, err := embedder.EmbedDocuments(ctx, texts)
 	if err != nil {
-		telemetry.Fail(span, fmt.Errorf("failed to embed %s: %w", resourceName, err), "embed failed")
+		telemetry.RecordError(span, fmt.Errorf("failed to embed %s: %w", resourceName, err), "embed failed")
 		return
 	}
 	if len(vectors) != len(rows) {
-		telemetry.Fail(span, fmt.Errorf("embedder returned %d vectors for %d %s", len(vectors), len(rows), resourceName), "vector count mismatch")
+		telemetry.RecordError(span, fmt.Errorf("embedder returned %d vectors for %d %s", len(vectors), len(rows), resourceName), "vector count mismatch")
 		return
 	}
 
@@ -165,7 +165,7 @@ func sweepAnimals(db *gorm.DB, embedder Embedder) {
 		Where("animals.embedding IS NULL OR animals.embedding_updated_at < animals.updated_at").
 		Limit(sweepBatchSize).
 		Find(&dbRows).Error; err != nil {
-		telemetry.Fail(span, fmt.Errorf("failed to query stale animal embeddings: %w", err), "query failed")
+		telemetry.RecordError(span, fmt.Errorf("failed to query stale animal embeddings: %w", err), "query failed")
 		return
 	}
 
@@ -204,7 +204,7 @@ func sweepComments(db *gorm.DB, embedder Embedder) {
 		Where("animal_comments.embedding IS NULL OR animal_comments.embedding_updated_at < animal_comments.updated_at").
 		Limit(sweepBatchSize).
 		Find(&dbRows).Error; err != nil {
-		telemetry.Fail(span, fmt.Errorf("failed to query stale comment embeddings: %w", err), "query failed")
+		telemetry.RecordError(span, fmt.Errorf("failed to query stale comment embeddings: %w", err), "query failed")
 		return
 	}
 
@@ -235,7 +235,7 @@ func sweepUpdates(db *gorm.DB, embedder Embedder) {
 		Where("updates.embedding IS NULL OR updates.embedding_updated_at < updates.updated_at").
 		Limit(sweepBatchSize).
 		Find(&dbRows).Error; err != nil {
-		telemetry.Fail(span, fmt.Errorf("failed to query stale update embeddings: %w", err), "query failed")
+		telemetry.RecordError(span, fmt.Errorf("failed to query stale update embeddings: %w", err), "query failed")
 		return
 	}
 

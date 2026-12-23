@@ -6,32 +6,34 @@
 // Conventions shown here (match internal/handlers/schedule.go):
 //   - Shadow the closure's db with middleware.GetDB(c, db) as the first line.
 //     Never assign to the outer db with "=" — it is shared across requests.
-//   - Read identity from context (middleware.GetUserID / c.Get("is_admin")),
-//     never from the request body.
+//   - Authorize with callerCan(c, db, authz.<Action>, groupID) - the central
+//     policy in internal/authz. Pick the Action that names what the endpoint
+//     does; never check is_admin or group-admin flags inline. Identity comes
+//     from the auth context, never from the request body.
 //   - Return generic error messages to the client and log the real error.
 package handlers
 
 import (
 	"errors"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 )
 
-// GetFoos returns all Foos for a group. Requires group membership (or site admin).
+// GetFoos returns all Foos for a group. Requires authz.ViewGroup (group member or site admin).
 func GetFoos(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAccess(db, userID, isAdmin, groupID) {
-			respondForbidden(c, "forbidden")
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
@@ -41,26 +43,24 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to fetch foos")
 			return
 		}
-		respondOK(c, foos)
+		c.JSON(http.StatusOK, foos)
 	}
 }
 
-// GetFooByID returns a single Foo by ID. Requires group membership (or site admin).
+// GetFooByID returns a single Foo by ID. Requires authz.ViewGroup (group member or site admin).
 func GetFooByID(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAccess(db, userID, isAdmin, groupID) {
-			respondForbidden(c, "forbidden")
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
 		fooID, err := strconv.ParseUint(c.Param("fooId"), 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid foo id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid foo id"})
 			return
 		}
 
@@ -74,20 +74,18 @@ func GetFooByID(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to fetch foo")
 			return
 		}
-		respondOK(c, foo)
+		c.JSON(http.StatusOK, foo)
 	}
 }
 
-// CreateFoo creates a new Foo in the given group. Requires group admin (or site admin).
+// CreateFoo creates a new Foo in the given group. Requires authz.ManageContent (group admin or site admin).
 func CreateFoo(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
-			respondForbidden(c, "forbidden")
+		if !callerCan(c, db, authz.ManageContent, groupID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
@@ -96,13 +94,13 @@ func CreateFoo(db *gorm.DB) gin.HandlerFunc {
 			Description string `json:"description"`
 		}
 		if err := c.ShouldBindJSON(&input); err != nil {
-			respondBadRequest(c, "invalid request body")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 			return
 		}
 
 		parsedGroupID, err := strconv.ParseUint(groupID, 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid group id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid group id"})
 			return
 		}
 
@@ -116,26 +114,24 @@ func CreateFoo(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to create foo")
 			return
 		}
-		respondCreated(c, foo)
+		c.JSON(http.StatusCreated, foo)
 	}
 }
 
-// UpdateFoo updates an existing Foo by ID. Requires group admin (or site admin).
+// UpdateFoo updates an existing Foo by ID. Requires authz.ManageContent (group admin or site admin).
 func UpdateFoo(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
-			respondForbidden(c, "forbidden")
+		if !callerCan(c, db, authz.ManageContent, groupID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
 		fooID, err := strconv.ParseUint(c.Param("fooId"), 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid foo id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid foo id"})
 			return
 		}
 
@@ -156,7 +152,7 @@ func UpdateFoo(db *gorm.DB) gin.HandlerFunc {
 			Description *string `json:"description"`
 		}
 		if err := c.ShouldBindJSON(&input); err != nil {
-			respondBadRequest(c, "invalid request body")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 			return
 		}
 
@@ -179,26 +175,24 @@ func UpdateFoo(db *gorm.DB) gin.HandlerFunc {
 			respondInternalError(c, "Failed to update foo")
 			return
 		}
-		respondOK(c, foo)
+		c.JSON(http.StatusOK, foo)
 	}
 }
 
-// DeleteFoo soft-deletes a Foo by ID. Requires group admin (or site admin).
+// DeleteFoo soft-deletes a Foo by ID. Requires authz.ManageContent (group admin or site admin).
 func DeleteFoo(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
-			respondForbidden(c, "forbidden")
+		if !callerCan(c, db, authz.ManageContent, groupID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
 		fooID, err := strconv.ParseUint(c.Param("fooId"), 10, 64)
 		if err != nil {
-			respondBadRequest(c, "invalid foo id")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid foo id"})
 			return
 		}
 
@@ -212,6 +206,6 @@ func DeleteFoo(db *gorm.DB) gin.HandlerFunc {
 			respondNotFound(c, "not found")
 			return
 		}
-		respondNoContent(c)
+		c.Status(http.StatusNoContent)
 	}
 }

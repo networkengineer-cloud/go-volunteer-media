@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { loginAsAdmin as loginAsAdminHelper, testUsers } from './helpers/auth';
+import { loginAsAdmin as loginAsAdminHelper } from './helpers/auth';
 
 /**
  * Admin Password Reset E2E Tests
@@ -12,7 +12,6 @@ import { loginAsAdmin as loginAsAdminHelper, testUsers } from './helpers/auth';
  */
 
 // Seeded demo credentials
-const ADMIN_USER = testUsers.admin;
 const TEST_USER = {
   username: 'sophia',
   password: 'demo1234',

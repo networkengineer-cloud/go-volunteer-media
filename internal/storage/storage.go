@@ -83,10 +83,7 @@ func LoadConfig() Config {
 		provider = "postgres" // Default to current behavior for backward compatibility
 	}
 
-	useManagedID := false
-	if os.Getenv("AZURE_STORAGE_USE_MANAGED_IDENTITY") == "true" {
-		useManagedID = true
-	}
+	useManagedID := os.Getenv("AZURE_STORAGE_USE_MANAGED_IDENTITY") == "true"
 
 	return Config{
 		Provider:           provider,
@@ -105,10 +102,10 @@ func NewProvider(config Config, db *gorm.DB) (Provider, error) {
 		return NewPostgresProvider(db), nil
 	case "azure":
 		if config.AzureAccountName == "" || config.AzureContainerName == "" {
-			return nil, errors.New("Azure storage configuration incomplete: account name and container name required")
+			return nil, errors.New("azure storage configuration incomplete: account name and container name required")
 		}
 		if !config.AzureUseManagedID && config.AzureAccountKey == "" {
-			return nil, errors.New("Azure storage configuration incomplete: account key required (or enable managed identity)")
+			return nil, errors.New("azure storage configuration incomplete: account key required (or enable managed identity)")
 		}
 		return NewAzureBlobProvider(
 			config.AzureAccountName,

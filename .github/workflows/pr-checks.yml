@@ -88,10 +88,7 @@ jobs:
           npx eslint --no-warn-ignored "${files[@]}"
       - name: Type check (tsc -b)
         # `tsc --noEmit` on the root tsconfig checks nothing (it only holds
-        # project references); `tsc -b` checks the app. Main currently has
-        # 8 type errors, so this step reports without failing until they are
-        # fixed (AR-26). Remove continue-on-error then.
-        continue-on-error: true
+        # project references); `tsc -b` checks the app.
         run: npx tsc -b
 
   semgrep:

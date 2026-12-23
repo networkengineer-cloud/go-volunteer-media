@@ -30,6 +30,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/lifecycle"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/ratelimit"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/telemetry"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/version"
@@ -186,10 +187,20 @@ func main() {
 	stopCoverageDigestSweep := handlers.StartCoverageDigestSweep(db, emailService, groupMeService, 60*time.Second)
 
 	// Weekly coverage reminder (WEEKLY_COVERAGE_REMINDER_ENABLED): Sunday afternoon (shelter time, see
-	// SHELTER_TIMEZONE / WEEKLY_COVERAGE_REMINDER_HOUR), each scheduling group
+	// the shelter_timezone site setting and WEEKLY_COVERAGE_REMINDER_HOUR), each scheduling group
 	// is emailed the coverage requests still open for the coming week. Safe
 	// with multiple replicas — each group's send is claimed in the database.
 	stopWeeklyCoverageReminder := handlers.StartWeeklyCoverageReminder(db, emailService, 5*time.Minute)
+
+	// Pending schedule sweep: applies future-dated schedule changes once
+	// their effective date arrives. Safe with multiple replicas — each change
+	// is deleted inside the same transaction that applies it.
+	stopPendingScheduleSweep := handlers.StartPendingScheduleSweep(db, time.Hour)
+
+	// Shared auth rate limiter; its sweep deletes expired counters. Safe
+	// with multiple replicas - the delete is idempotent.
+	authRateLimiter := ratelimit.New(db)
+	stopRateLimitSweep := authRateLimiter.StartSweep(10*time.Minute, time.Hour)
 
 	// Load embedded frontend assets at startup
 	distFS, err := fs.Sub(frontend.DistFS, "dist")
@@ -255,20 +266,22 @@ func main() {
 	// Serve video blobs through the backend proxy (public, no auth required)
 	api.GET("/videos/:uuid", handlers.ServeVideo(db, storageProvider))
 
-	// Public routes (with rate limiting for auth endpoints)
-	authRateLimit := 5
-	if v := os.Getenv("AUTH_RATE_LIMIT_PER_MINUTE"); v != "" {
-		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
-			authRateLimit = parsed
-		}
-	}
-	authLimiter := middleware.RateLimit(authRateLimit, 1*time.Minute)
-	api.POST("/login", authLimiter, handlers.Login(db))
+	// Public routes (with rate limiting for auth endpoints). Counters are
+	// shared across replicas (internal/ratelimit). Login is limited per
+	// account + IP, so volunteers sharing the shelter's public IP don't
+	// throttle each other, with a looser per-IP ceiling on top. The account
+	// recovery routes share one tight per-IP limit (see ratelimit.AuthLimits).
+	authChecks := ratelimit.NewAuthChecks(ratelimit.AuthLimits{
+		PerAccountPerMinute:    envPositiveInt("AUTH_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.PerAccountPerMinute),
+		LoginPerIPPerMinute:    envPositiveInt("AUTH_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.LoginPerIPPerMinute),
+		RecoveryPerIPPerMinute: envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.RecoveryPerIPPerMinute),
+		RecoveryPerIPPerHour:   envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR", ratelimit.DefaultAuthLimits.RecoveryPerIPPerHour),
+	})
+	api.POST("/login", ratelimit.Middleware(authRateLimiter, authChecks.Login...), handlers.Login(db))
 	// Registration disabled - invite-only system. Admins can create users via /api/admin/users
-	// api.POST("/register", authLimiter, handlers.Register(db))
-	api.POST("/request-password-reset", authLimiter, handlers.RequestPasswordReset(db, emailService))
-	api.POST("/reset-password", authLimiter, handlers.ResetPassword(db))
-	api.POST("/setup-password", authLimiter, handlers.SetupPassword(db)) // New user password setup (invite flow)
+	api.POST("/request-password-reset", ratelimit.Middleware(authRateLimiter, authChecks.RequestPasswordReset...), handlers.RequestPasswordReset(db, emailService))
+	api.POST("/reset-password", ratelimit.Middleware(authRateLimiter, authChecks.ResetPassword...), handlers.ResetPassword(db))
+	api.POST("/setup-password", ratelimit.Middleware(authRateLimiter, authChecks.SetupPassword...), handlers.SetupPassword(db)) // New user password setup (invite flow)
 
 	// Site settings (public read)
 	api.GET("/settings", handlers.GetSiteSettings(db))
@@ -468,6 +481,8 @@ func main() {
 			group.PATCH("/weekly-coverage-reminder", handlers.UpdateGroupWeeklyCoverageReminder(db))
 			group.GET("/schedule/me", handlers.GetMySchedule(db))
 			group.PUT("/schedule/me", handlers.UpdateMySchedule(db))
+			group.GET("/schedule/me/pending", handlers.ListMyPendingScheduleChanges(db))
+			group.DELETE("/schedule/me/pending/:changeId", handlers.CancelMyPendingScheduleChange(db))
 			group.GET("/schedule/overview", handlers.GetGroupScheduleOverview(db))
 			group.GET("/schedule/coverage-requests", handlers.ListCoverageRequests(db))
 			group.POST("/schedule/coverage-requests", handlers.CreateCoverageRequest(db))
@@ -482,6 +497,8 @@ func main() {
 			group.DELETE("/schedule/coverage-requests/:requestId", handlers.CancelCoverageRequest(db))
 			group.GET("/schedule/:userId", handlers.GetMemberSchedule(db))
 			group.PUT("/schedule/:userId", handlers.UpdateMemberSchedule(db))
+			group.GET("/schedule/:userId/pending", handlers.ListMemberPendingScheduleChanges(db))
+			group.DELETE("/schedule/:userId/pending/:changeId", handlers.CancelMemberPendingScheduleChange(db))
 
 			// Content moderation - group admin or site admin can view deleted content
 			group.GET("/deleted-comments", handlers.GetDeletedComments(db))
@@ -603,7 +620,7 @@ func main() {
 	// push shutdown past Container Apps' 30s termination grace period. In
 	// parallel the total stays at the longest single wait.
 	var stopSweeps sync.WaitGroup
-	for _, stop := range []func(){stopEmbeddingSweep, stopCoverageDigestSweep, stopWeeklyCoverageReminder} {
+	for _, stop := range []func(){stopEmbeddingSweep, stopCoverageDigestSweep, stopWeeklyCoverageReminder, stopPendingScheduleSweep, stopRateLimitSweep} {
 		stopSweeps.Go(stop)
 	}
 	stopSweeps.Wait()
@@ -651,4 +668,15 @@ func registerCoreMiddleware(router *gin.Engine, serviceName string) {
 	router.Use(gin.Recovery())
 	router.Use(otelgin.Middleware(serviceName, otelgin.WithGinMetricAttributeFn(unmatchedRouteMetricAttrs)))
 	router.Use(gin.Recovery())
+}
+
+// envPositiveInt returns the env var key as a positive int, or def when it
+// is unset or not a positive integer.
+func envPositiveInt(key string, def int) int {
+	if v := os.Getenv(key); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return def
 }

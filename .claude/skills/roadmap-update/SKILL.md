@@ -43,11 +43,8 @@ Create an issue with the `roadmap-update` label using this template:
 
 **Labels to apply:** `roadmap-update`
 
-To open the issue:
-1. Go to the repository's Issues tab on GitHub
-2. Click "New issue"
-3. Use the template above
-4. Apply the `roadmap-update` label before submitting
+Open it with `gh issue create --title "[Roadmap Update] <Feature Name>" --label roadmap-update --body-file <file>`,
+with the body written to a file from the template above.
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: frontend-styling
-description: Change CSS in the go-volunteer-media React frontend without causing a follow-up fix PR. Covers this app's global-cascade hazard (no CSS modules, 70+ unscoped .btn-primary/.btn-secondary rules across 12 page stylesheets), the inverted dark-mode neutral scale, the design tokens and which to use for CTAs, how to win a specificity fight correctly, and how to verify dark mode before opening a PR. Use whenever editing, adding, or reviewing any .css file under frontend/src.
+description: Change CSS in the go-volunteer-media React frontend without causing a follow-up fix PR. Covers this app's global-cascade hazard (no CSS modules; unscoped .btn-primary/.btn-secondary rules in many page stylesheets), the inverted dark-mode neutral scale, the design tokens and which to use for CTAs, how to win a specificity fight correctly, and how to verify dark mode before opening a PR. Use whenever editing, adding, or reviewing any .css file under frontend/src.
 ---
 
 # Frontend Styling
@@ -21,7 +21,7 @@ Every one is an instance of the same three facts below.
 
 ## Fact 1: every stylesheet is global
 
-`frontend/src` has 51 `.css` files and **zero** `.module.css`. Each is a plain
+`frontend/src` has dozens of `.css` files and **zero** `.module.css`. Each is a plain
 `import './Foo.css'` that Vite concatenates into one bundle. There is no
 component scoping. A rule written in `Login.css` applies to the Login page *and
 to every other page in the app*.
@@ -31,15 +31,11 @@ Worse, `components/Modal.tsx` and `components/DateRangePicker.tsx` call
 the page that rendered it, so any page-scoped ancestor selector you were relying
 on does not match inside a modal.
 
-Twelve files define unscoped `.btn-primary` / `.btn-secondary` rules — 72 of them:
+A dozen-plus files define unscoped `.btn-primary` / `.btn-secondary` rules
+(`UsersPage.css` and `Login.css` have the most). List the current set with:
 
-```
-pages/UsersPage.css            16    pages/AdminApiTokensPage.css     6
-pages/Login.css                 7    pages/PhotoGallery.css           5
-pages/BulkEditAnimalsPage.css   7    pages/Settings.css               4
-pages/AdminAnimalTagsPage.css   7    pages/GroupPage.css              4
-pages/Dashboard.css             6    pages/Form.css                   4
-components/ConfirmDialog.css    3    components/admin/AnnouncementsTab.css 3
+```bash
+grep -rlE '^\s*\.btn-(primary|secondary)[^/*]*[{,]\s*$' --include='*.css' frontend/src
 ```
 
 At equal specificity, the winner is decided by bundle load order. That is not
@@ -143,4 +139,4 @@ Leave a comment saying which global rule you are beating, as that file does.
   should not grow.
 - No `[data-theme='dark']` block unless tokens can't do it.
 - No unscoped element or utility selectors (`.card`, `button`, `.btn-*`) — they
-  leak to all 51 stylesheets' worth of pages.
+  leak to every page.

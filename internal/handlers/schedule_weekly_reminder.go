@@ -16,6 +16,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -35,11 +36,6 @@ import (
 // weekly send can be turned off without silencing the rest of schedule email.
 
 const (
-	// defaultShelterTimeZone is used when SHELTER_TIMEZONE is unset or invalid.
-	// The rest of the app runs in UTC (see database.init); this is the one
-	// place that needs to know what "Sunday 5 PM" means locally.
-	defaultShelterTimeZone = "America/Chicago"
-
 	// defaultWeeklyReminderHour is the local hour on Sunday at or after which
 	// the reminder goes out. WEEKLY_COVERAGE_REMINDER_HOUR overrides it.
 	defaultWeeklyReminderHour = 17
@@ -57,21 +53,6 @@ const (
 // is on. Opt-in, like the other feature flags: unset means off.
 func weeklyCoverageReminderEnabled() bool {
 	return embedding.OptInEnvFlag("WEEKLY_COVERAGE_REMINDER_ENABLED")
-}
-
-// shelterLocation returns the shelter's time zone from SHELTER_TIMEZONE,
-// falling back to defaultShelterTimeZone.
-func shelterLocation() *time.Location {
-	name := os.Getenv("SHELTER_TIMEZONE")
-	if name == "" {
-		name = defaultShelterTimeZone
-	}
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		logging.Warn(fmt.Sprintf("Invalid SHELTER_TIMEZONE %q; using %s", name, defaultShelterTimeZone))
-		loc, _ = time.LoadLocation(defaultShelterTimeZone)
-	}
-	return loc
 }
 
 // weeklyReminderHour returns the local send hour on Sunday (0-23).
@@ -234,7 +215,6 @@ func sendWeeklyCoverageReminders(db *gorm.DB, emailService *email.Service, now t
 // claimed in the database first. Returns a stop function for graceful
 // shutdown that waits (bounded) for an in-flight pass.
 func StartWeeklyCoverageReminder(db *gorm.DB, emailService *email.Service, interval time.Duration) (stop func()) {
-	loc := shelterLocation()
 	sendHour := weeklyReminderHour()
 
 	ticker := time.NewTicker(interval)
@@ -246,6 +226,9 @@ func StartWeeklyCoverageReminder(db *gorm.DB, emailService *email.Service, inter
 		for {
 			select {
 			case now := <-ticker.C:
+				// Read each pass so a change in Site Settings applies
+				// without a restart.
+				loc := shelterclock.Location(db)
 				sendWeeklyCoverageReminders(db, emailService, now, loc, sendHour, done)
 			case <-done:
 				ticker.Stop()

@@ -21,10 +21,9 @@ test.describe('Invite-Only User Creation Security', () => {
     await page.waitForLoadState('networkidle');
   });
 
-  test('1. Complete invite flow: create user, set password, login', async ({ page, request }) => {
+  test('1. Complete invite flow: create user, set password, login', async ({ page }) => {
     const uniqueUsername = `testuser_${Date.now()}`;
     const userEmail = `${uniqueUsername}@test.local`;
-    const userPassword = 'TestPassword123!';
 
     // Step 1: Create user with email setup enabled
     await page.click('button:has-text("Add User")');
@@ -59,7 +58,7 @@ test.describe('Invite-Only User Creation Security', () => {
     expect(tokenBeforeSetup).toBeNull();
   });
 
-  test('2. User cannot login before password setup is complete', async ({ page, request }) => {
+  test('2. User cannot login before password setup is complete', async ({ page }) => {
     const uniqueUsername = `blockeduser_${Date.now()}`;
     const userEmail = `${uniqueUsername}@test.local`;
 
@@ -92,7 +91,7 @@ test.describe('Invite-Only User Creation Security', () => {
     expect(token).toBeNull();
   });
 
-  test('3. Setup token endpoint exists and is separate from reset endpoint', async ({ page, request }) => {
+  test('3. Setup token endpoint exists and is separate from reset endpoint', async ({ request }) => {
     // Test that /api/setup-password endpoint exists
     const setupResponse = await request.post('/api/setup-password', {
       data: {

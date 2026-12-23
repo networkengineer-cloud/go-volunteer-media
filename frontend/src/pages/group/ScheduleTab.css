@@ -10,10 +10,16 @@
 }
 
 .schedule-tab__picker select {
-  padding: 0.4rem 0.6rem;
+  /* Safari ignores padding and index.css's global 44px min-height on a
+     native select, so draw our own arrow (a mid gray that reads at 3:1+ on
+     both themes' --surface). */
+  -webkit-appearance: none;
+  appearance: none;
+  max-width: 100%;
+  padding: 0.4rem 2rem 0.4rem 0.6rem;
   border: 1px solid var(--neutral-300);
   border-radius: 6px;
-  background: var(--surface);
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%237c8594' d='M6 8L1 3h10z'/%3E%3C/svg%3E") no-repeat right 0.6rem center;
   color: var(--text-primary);
 }
 
@@ -74,11 +80,30 @@
   }
 }
 
+/* 1rem text stops iOS zooming the page when the select gets focus. */
+@media (pointer: coarse) {
+  .schedule-tab__picker select {
+    font-size: 1rem;
+  }
+}
+
 .schedule-grid {
   display: grid;
   grid-template-columns: 90px repeat(7, 1fr);
   gap: 2px;
   overflow-x: auto;
+}
+
+/* Keep each time range on one line where there's room; phones keep the
+   narrow, wrapping column so the day cells stay tappable. */
+@media (min-width: 641px) {
+  .schedule-grid {
+    grid-template-columns: max-content repeat(7, 1fr);
+  }
+
+  .schedule-grid__cell--rowheader {
+    white-space: nowrap;
+  }
 }
 
 .schedule-grid__row {
@@ -132,6 +157,14 @@
   justify-content: center;
 }
 
+/* Finger-sized cells on touch devices; mouse users keep the compact rows.
+   ScheduleOverview.css repeats this for its more specific slot rule. */
+@media (pointer: coarse) {
+  .schedule-grid__slot {
+    min-height: 44px;
+  }
+}
+
 .schedule-grid__slot:hover {
   border-color: var(--brand);
 }
@@ -141,8 +174,68 @@
   outline-offset: 1px;
 }
 
+/* Deliberately not .btn-primary: that class is styled by many unscoped,
+   global page stylesheets whose margins and sizes leak in here. */
 .schedule-tab__save {
+  min-height: 44px;
+  min-width: 140px; /* no width jump when the label becomes "Saving…" */
+  padding: 0.625rem 1.25rem;
+  background: var(--brand);
+  color: var(--brand-contrast);
+  border: none;
+  border-radius: 8px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+/* White on dark theme's solid --brand is only ~3:1, so darken the fill with
+   the same mix as the dark "weekly" cells below (~4.9:1). */
+[data-theme='dark'] .schedule-tab__save {
+  background: color-mix(in srgb, var(--brand) 68%, var(--surface));
+}
+
+.schedule-tab .schedule-tab__save:hover:not(:disabled) {
+  background: var(--brand-600);
+}
+
+.schedule-tab__save:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.schedule-tab__save:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Effective-from date picker beside Save. */
+.schedule-tab__save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
   margin-top: 1rem;
+}
+
+.schedule-tab__effective {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.schedule-tab__effective-input {
+  box-sizing: border-box;
+  min-height: 44px; /* matches Save beside it */
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--neutral-300);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
 }
 
 /* width: auto overrides the unscoped, global .btn-secondary { width: 100% }
@@ -214,17 +307,12 @@
   font-weight: 600;
 }
 
+/* No border or fill, so closed hours read as empty space and only bookable
+   cells look like cells. */
 .schedule-grid__slot--disabled {
-  height: auto;
-  min-height: 32px;
-  border: 1px dashed var(--neutral-200);
-  border-radius: 4px;
-  background: var(--neutral-50);
+  border: none;
+  background: transparent;
   cursor: default;
-}
-
-.schedule-grid__slot--terminal {
-  border-style: dashed;
 }
 
 /* Light theme anchors "weekly" to --brand-600 (a distinct, darker token -
@@ -337,7 +425,7 @@
   line-height: 1;
   color: #fff;
   flex: none;
-  vertical-align: -2px;
+  vertical-align: 1px; /* centers the chip on the text beside it */
 }
 
 .schedule-grid__cadence-chip--a {
@@ -383,9 +471,4 @@
    order. */
 .schedule-tab > .schedule-grid .schedule-grid__cadence-tag {
   color: var(--brand-contrast);
-}
-
-[data-theme='dark'] .schedule-grid__slot--disabled {
-  border-color: var(--neutral-300);
-  background: var(--neutral-100);
 }

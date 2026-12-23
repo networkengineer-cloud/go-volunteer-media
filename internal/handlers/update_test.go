@@ -45,6 +45,7 @@ func setupUpdateTestDB(t *testing.T) *gorm.DB {
 	err = db.AutoMigrate(
 		&models.User{},
 		&models.Group{},
+		&models.UserGroup{},
 		&models.Update{},
 	)
 	if err != nil {
@@ -346,6 +347,8 @@ func TestCreateUpdateWithSendEmailFlagForSiteAdminIsAllowed(t *testing.T) {
 	bodyBytes, _ := json.Marshal(reqBody)
 	c.Request = httptest.NewRequest("POST", "/groups/1/updates", bytes.NewBuffer(bodyBytes))
 	c.Request.Header.Set("Content-Type", "application/json")
+	// The site-admin claim is confirmed against the users table.
+	db.Model(&models.User{}).Where("id = ?", 1).Update("is_admin", true)
 	c.Set("user_id", uint(1))
 	c.Set("is_admin", true)
 	c.Params = gin.Params{{Key: "id", Value: "1"}}

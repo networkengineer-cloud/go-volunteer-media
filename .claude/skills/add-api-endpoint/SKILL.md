@@ -57,23 +57,24 @@ Create a new file `internal/handlers/foo.go`. Each handler is a closure that rec
 package handlers
 
 import (
+    "net/http"
+
     "github.com/gin-gonic/gin"
     "gorm.io/gorm"
 
+    "github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
     "github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
     "github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 )
 
-// GetFoos returns all Foos for a group. Requires group membership (or site admin).
+// GetFoos returns all Foos for a group. Requires authz.ViewGroup (member or site admin).
 func GetFoos(db *gorm.DB) gin.HandlerFunc {
     return func(c *gin.Context) {
         db := middleware.GetDB(c, db)
         groupID := c.Param("id")
 
-        userID, _ := c.Get("user_id")
-        isAdmin, _ := c.Get("is_admin")
-        if !checkGroupAccess(db, userID, isAdmin, groupID) {
-            respondForbidden(c, "forbidden")
+        if !callerCan(c, db, authz.ViewGroup, groupID) {
+            c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
             return
         }
 
@@ -83,7 +84,7 @@ func GetFoos(db *gorm.DB) gin.HandlerFunc {
             respondInternalError(c, "Failed to fetch foos")
             return
         }
-        respondOK(c, foos)
+        c.JSON(http.StatusOK, foos)
     }
 }
 ```
@@ -94,31 +95,39 @@ Key rules for handlers:
   already applied, so no separate `WithContext` call is needed. Shadow with
   `:=`; never assign to the closure's `db` with `=` — that mutates state
   shared by every request (150+ call sites follow this)
+- Authorize before any group-scoped query with
+  `callerCan(c, db, authz.<Action>, groupID)` — the central policy in
+  `internal/authz` (roadmap AR-2). Pick the Action that names what the
+  endpoint does (`ViewGroup`, `PostContent`, `ManageContent`, …); if none
+  fits, add one to the policy table with a test rather than checking roles
+  inline. Never read `is_admin` or `is_group_admin` in a handler — the
+  `handler-inline-role-check` Semgrep rule flags it. See the
+  `group-auth-pattern` skill
 - Read identity from context, never from the request body:
-  `middleware.GetUserID(c)` returns a typed `(uint, bool)`;
-  `middleware.IsSiteAdmin(c)` returns a `bool`. The `checkGroup*Access`
-  helpers take the raw `c.Get("user_id")` / `c.Get("is_admin")` values
-- Call `checkGroupAccess()` (in `animal_helpers.go`) before any group-scoped query — despite the filename, these helpers are used by all group-scoped handlers, not just animal handlers
+  `middleware.GetUserID(c)` returns a typed `(uint, bool)`
 - Return a generic message to the client and log the real error with
   `middleware.GetLogger(c).Error(msg, err)` — don't send `err.Error()`,
   which can leak SQL and internals
 - Admin-only operations go in a separate handler or file (e.g., `foo_admin.go`)
-- Use the response helpers in `respond.go`: `respondOK(c, data)`, `respondCreated(c, data)`, `respondNoContent(c)`, and `respondBadRequest` / `respondUnauthorized` / `respondForbidden` / `respondNotFound` / `respondInternalError`, which all take `(c, msg)`
+- `respond.go` has `respondNotFound(c, msg)` and `respondInternalError(c, msg)`;
+  use them where they fit. Everything else is a direct `c.JSON(status, ...)` —
+  403s use `c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})`
 - Return early on every error path
 
 See [handler-template.go](./handler-template.go) for a complete CRUD example.
 
 ## Step 4 — Register the route (`cmd/api/main.go`)
 
-Find the appropriate router group and add the route. Protected routes go inside the `authRequired` group; admin routes go inside the `adminGroup`:
+Find the appropriate router group and add the route. Authenticated routes hang
+off `protected`; site-admin routes off `admin := protected.Group("/admin")`;
+group-scoped routes off `group := protected.Group("/groups/:id")`:
 
 ```go
-// Under the authRequired group, inside a group-scoped block:
-groupRoutes.GET("/foos", handlers.GetFoos(db))
-groupRoutes.GET("/foos/:fooId", handlers.GetFooByID(db))
-groupRoutes.POST("/foos", handlers.CreateFoo(db))
-groupRoutes.PUT("/foos/:fooId", handlers.UpdateFoo(db))
-groupRoutes.DELETE("/foos/:fooId", handlers.DeleteFoo(db))
+group.GET("/foos", handlers.GetFoos(db))
+group.GET("/foos/:fooId", handlers.GetFooByID(db))
+group.POST("/foos", handlers.CreateFoo(db))
+group.PUT("/foos/:fooId", handlers.UpdateFoo(db))
+group.DELETE("/foos/:fooId", handlers.DeleteFoo(db))
 ```
 
 Route parameter naming convention: `:id` for group ID, `:animalId`/`:fooId` for nested entity IDs.
@@ -156,7 +165,7 @@ export const fooApi = {
 
 TypeScript interface rules:
 - Field names exactly match the Go model's JSON tags (`snake_case`)
-- `id`, `created_at`, `updated_at` are always present (from `gorm.Model`)
+- `id`, `created_at`, `updated_at` are present because every model declares them explicitly (Step 1)
 - Use `number` for Go `uint`/`int`, `string` for Go `string`, `boolean` for Go `bool`
 
 See [client-template.ts](./client-template.ts) for a complete typed example.

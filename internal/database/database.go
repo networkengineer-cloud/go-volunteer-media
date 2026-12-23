@@ -9,6 +9,7 @@ import (
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/telemetry"
 	"github.com/uptrace/opentelemetry-go-extra/otelgorm"
 	"gorm.io/driver/postgres"
@@ -236,6 +237,8 @@ func RunMigrations(db *gorm.DB) error {
 		&models.APIToken{},
 		&models.ShiftSlot{},
 		&models.ShiftCoverageRequest{},
+		&models.PendingScheduleChange{},
+		&models.RateLimitCounter{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
@@ -1038,6 +1041,13 @@ func createDefaultSiteSettings(db *gorm.DB) error {
 		{
 			Key:   "hero_image_url",
 			Value: "", // Empty by default - admin should upload an image
+		},
+		{
+			// Seeded from SHELTER_TIMEZONE, else America/Chicago - the zone
+			// the weekly reminder and effective dates used before this
+			// setting existed. Admins change it in Site Settings.
+			Key:   shelterclock.SettingKey,
+			Value: shelterclock.DefaultZoneName(),
 		},
 	}
 
