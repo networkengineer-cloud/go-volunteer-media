@@ -38,8 +38,9 @@ user IDs.
    the **server-side SDK key** (it starts with `sdk-`).
 4. **Give the app the key.** In the environment's HCP Terraform workspace, add a
    Terraform variable `launchdarkly_sdk_key` with the key as its value and mark
-   it *Sensitive*. Then deploy as usual. Outside Terraform, set the environment
-   variable `LAUNCHDARKLY_SDK_KEY`.
+   it *Sensitive*. Then run a Terraform plan and apply for that environment;
+   `scripts/deploy-ghcr-az.sh` only changes the image and doesn't add the key.
+   Outside Terraform, set the environment variable `LAUNCHDARKLY_SDK_KEY`.
 5. **Check it.** `curl -i -X POST https://www.myhaws.org/mcp` should answer 401.
    A 404 means the flag is off or the app can't reach LaunchDarkly. If curl
    works but Claude can't connect, look in Cloudflare's security events: claude.ai
