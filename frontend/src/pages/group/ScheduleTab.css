@@ -307,20 +307,12 @@
   font-weight: 600;
 }
 
-/* :hover is listed to beat .schedule-grid__slot:hover's brand border. */
-.schedule-grid__slot--disabled,
-.schedule-grid__slot--disabled:hover {
-  height: auto;
-  min-height: 32px;
-  border: 1px dashed var(--neutral-200);
-  border-radius: 4px;
-  /* No fill, so closed hours recede behind the bookable --surface cells. */
+/* No border or fill, so closed hours read as empty space and only bookable
+   cells look like cells. */
+.schedule-grid__slot--disabled {
+  border: none;
   background: transparent;
   cursor: default;
-}
-
-.schedule-grid__slot--terminal {
-  border-style: dashed;
 }
 
 /* Light theme anchors "weekly" to --brand-600 (a distinct, darker token -
@@ -479,10 +471,4 @@
    order. */
 .schedule-tab > .schedule-grid .schedule-grid__cadence-tag {
   color: var(--brand-contrast);
-}
-
-/* Beats the brighter [data-theme='dark'] .schedule-grid__slot border above,
-   so closed cells stay quieter than bookable ones. */
-[data-theme='dark'] .schedule-grid__slot--disabled {
-  border-color: var(--neutral-100);
 }

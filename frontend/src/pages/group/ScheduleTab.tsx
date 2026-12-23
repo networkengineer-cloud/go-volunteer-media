@@ -363,7 +363,6 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
                     );
                   }
                   const cadence = selectedSlots.get(key);
-                  const isTerminal = hour === maxHourFor(dayOfWeek);
                   const cadenceSuffix = cadence === 'biweekly_a' ? ' (Week A)' : cadence === 'biweekly_b' ? ' (Week B)' : '';
                   const label = `${DAYS[dayOfWeek]} ${formatSlotRangeLabel(dayOfWeek, hour)}${cadenceSuffix}`;
                   const cadenceClass = cadence ? ` schedule-grid__slot--${cadence.replace('_', '-')}` : '';
@@ -372,7 +371,7 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
                       key={key}
                       type="button"
                       role="cell"
-                      className={`schedule-grid__slot${cadenceClass}${isTerminal ? ' schedule-grid__slot--terminal' : ''}`}
+                      className={`schedule-grid__slot${cadenceClass}`}
                       aria-pressed={!!cadence}
                       aria-label={label}
                       onClick={() => toggleSlot(dayOfWeek, hour)}
