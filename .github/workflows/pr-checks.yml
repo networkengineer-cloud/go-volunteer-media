@@ -57,6 +57,25 @@ jobs:
         # (pull_request.base.sha goes stale when the base branch moves.)
         run: golangci-lint run --new-from-rev="$(git rev-parse HEAD^1)" ./...
 
+  go-route-tests:
+    name: Go route tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Test cmd/api
+        # Fails when a client route in App.tsx is missing from
+        # spaRoutePrefixes (cmd/api/spa.go): it would work in the Vite dev
+        # server but 404 on refresh in production. `dev` stubs frontend/dist.
+        run: go test -tags dev ./cmd/api/
+
   frontend-lint:
     name: Frontend lint & types
     if: github.event_name == 'pull_request'

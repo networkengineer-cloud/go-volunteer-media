@@ -42,7 +42,7 @@ func getAndHead(router *gin.Engine, path string, handler gin.HandlerFunc) {
 }
 
 // registerHealthRoutes adds the public health endpoints. They answer HEAD too,
-// which uptime monitors and `wget --spider` (docker-compose.yml) send.
+// which uptime monitors often send.
 func registerHealthRoutes(router *gin.Engine, db *gorm.DB) {
 	getAndHead(router, "/health", handlers.HealthCheck())
 	getAndHead(router, "/healthz", handlers.HealthCheck())

@@ -134,7 +134,7 @@ CI has two workflows:
 
 - `.github/workflows/pr-checks.yml` runs **automatically on every PR**:
   golangci-lint (`.golangci.yml`, new issues only), ESLint on changed files,
-  `tsc -b`, Semgrep
+  `tsc -b`, the `cmd/api` route tests, Semgrep
   (custom rules in `tools/semgrep/` + registry rulesets, new findings only),
   govulncheck, OSV-Scanner, Trivy (Terraform/Dockerfiles), actionlint and
   zizmor. Security results land in code scanning. When a review comment
