@@ -10,10 +10,15 @@
 }
 
 .schedule-tab__picker select {
-  padding: 0.4rem 0.6rem;
+  /* Safari ignores padding and min-height on a native select, so draw our
+     own arrow (a mid gray that reads at 3:1+ on both themes' --surface). */
+  -webkit-appearance: none;
+  appearance: none;
+  max-width: 100%;
+  padding: 0.4rem 2rem 0.4rem 0.6rem;
   border: 1px solid var(--neutral-300);
   border-radius: 6px;
-  background: var(--surface);
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%237c8594' d='M6 8L1 3h10z'/%3E%3C/svg%3E") no-repeat right 0.6rem center;
   color: var(--text-primary);
 }
 
@@ -71,6 +76,19 @@
     padding: 0.5rem 0.5rem;
     font-size: 0.8125rem;
     text-align: center;
+  }
+}
+
+/* Finger-sized controls on touch devices, like the grid cells below. 1rem
+   text also stops iOS zooming the page when the select gets focus. */
+@media (pointer: coarse) {
+  .schedule-tab__view-toggle-btn,
+  .schedule-tab__picker select {
+    min-height: 44px;
+  }
+
+  .schedule-tab__picker select {
+    font-size: 1rem;
   }
 }
 
@@ -299,7 +317,8 @@
   min-height: 32px;
   border: 1px dashed var(--neutral-200);
   border-radius: 4px;
-  background: var(--neutral-50);
+  /* No fill, so closed hours recede behind the bookable --surface cells. */
+  background: transparent;
   cursor: default;
 }
 
@@ -465,7 +484,8 @@
   color: var(--brand-contrast);
 }
 
+/* Beats the brighter [data-theme='dark'] .schedule-grid__slot border above,
+   so closed cells stay quieter than bookable ones. */
 [data-theme='dark'] .schedule-grid__slot--disabled {
-  border-color: var(--neutral-300);
-  background: var(--neutral-100);
+  border-color: var(--neutral-100);
 }

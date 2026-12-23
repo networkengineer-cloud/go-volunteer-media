@@ -6,6 +6,7 @@ import { CanceledError } from 'axios';
 import type { AxiosResponse } from 'axios';
 import type { ScheduleResponse, GroupMember, ScheduleOverviewResponse, CoverageRequestListItem, PendingScheduleChangesResponse } from '../../api/client';
 import { ToastProvider } from '../../contexts/ToastContext';
+import * as shelterZone from '../../hooks/useShelterTimeZone';
 
 // DateRangePicker's own calendar-click mechanics are covered by its own
 // test suite; standing in a plain two-input control here (matching
@@ -124,6 +125,31 @@ describe('ScheduleTab', () => {
     await waitFor(() => expect(slot).toHaveAttribute('aria-pressed', 'false'));
     expect(screen.getByLabelText(/effective from/i)).toHaveValue('');
     await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(2));
+  });
+
+  it('uses the shelter\'s calendar, not the browser\'s, for the earliest effective date', async () => {
+    // Noon UTC is already the next day in Kiritimati (UTC+14).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-10T12:00:00Z'));
+    const zoneSpy = vi.spyOn(shelterZone, 'useShelterTimeZone').mockReturnValue('Pacific/Kiritimati');
+    try {
+      renderScheduleTab(false);
+      const slot = await screen.findByRole('cell', { name: 'Wed 10:00 AM' });
+      const dateInput = screen.getByLabelText(/effective from/i);
+      expect(dateInput).toHaveAttribute('min', '2026-08-11');
+
+      // The shelter's today applies now, so no date is sent.
+      vi.mocked(scheduleApi.updateMine).mockClear();
+      fireEvent.change(dateInput, { target: { value: '2026-08-11' } });
+      fireEvent.click(slot);
+      fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+      await waitFor(() => {
+        expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, [{ day_of_week: 3, hour: 10, cadence: 'weekly' }]);
+      });
+    } finally {
+      zoneSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('an immediate save refreshes the upcoming changes list', async () => {
