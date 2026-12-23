@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +55,7 @@ func envOrDefault(key, def string) string {
 }
 
 func TestCreateCustomIndexes_CreatesEmbeddingColumnsAndIndexes(t *testing.T) {
-	db := openDatabaseTestPostgres(t)
+	db := openOwnTestDatabase(t)
 
 	if err := RunMigrations(db); err != nil {
 		t.Fatalf("RunMigrations failed: %v", err)
@@ -135,29 +134,12 @@ func TestCreateCustomIndexes_CreatesEmbeddingColumnsAndIndexes(t *testing.T) {
 	assert.True(t, updatesEmbeddingIndexExists, "idx_updates_embedding HNSW index must exist")
 }
 
-// Migrations run on every start, while other replicas serve traffic. ALTER
-// TABLE usually takes an exclusive lock, so one that repeats on each start can
-// block every query on that table behind a long transaction. Re-running the
-// migrations on an up-to-date database must therefore not alter any table.
-func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
-	// Statements that already ran on every start when this test was added.
-	// Don't add to this list: check whether the change is needed first.
-	known := map[string][]string{
-		// AutoMigrate drops NOT NULL, fixAndEnforceGroupIDConstraints puts it back.
-		"public.animal_tags": {
-			`ALTER TABLE "animal_tags" ALTER COLUMN "group_id" DROP NOT NULL`,
-			`ALTER TABLE animal_tags ALTER COLUMN group_id SET NOT NULL`,
-		},
-		"public.comment_tags": {
-			`ALTER TABLE "comment_tags" ALTER COLUMN "group_id" DROP NOT NULL`,
-			`ALTER TABLE comment_tags ALTER COLUMN group_id SET NOT NULL`,
-		},
-	}
-
-	// A database of its own: the event trigger below would otherwise record
-	// what other packages' tests do to the shared one.
+// openOwnTestDatabase returns a new, empty database, dropped after the test,
+// for tests that would disturb (or be disturbed by) others on the shared one.
+func openOwnTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
 	admin := openDatabaseTestPostgres(t)
-	name := fmt.Sprintf("repeat_migration_test_%d_%d", os.Getpid(), time.Now().UnixNano())
+	name := fmt.Sprintf("migration_test_%d_%d", os.Getpid(), time.Now().UnixNano())
 	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
 	t.Setenv("DB_NAME", name)
 	db := openDatabaseTestPostgres(t)
@@ -170,7 +152,15 @@ func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
 			_ = sqlDB.Close()
 		}
 	})
+	return db
+}
 
+// Migrations run on every start, while other replicas serve traffic. ALTER
+// TABLE usually takes an exclusive lock, so one that repeats on each start can
+// block every query on that table behind a long transaction. Re-running the
+// migrations on an up-to-date database must therefore not alter any table.
+func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
+	db := openOwnTestDatabase(t)
 	require.NoError(t, RunMigrations(db), "first run")
 
 	// Postgres itself reports each ALTER TABLE, whether it came from GORM, raw
@@ -186,17 +176,46 @@ func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
 		CREATE EVENT TRIGGER record_altered_table ON ddl_command_end
 		WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION record_altered_table()`).Error)
 
-	require.NoError(t, RunMigrations(db), "second run")
+	type alteration struct{ Name, Statement string }
+	alterations := func() (found []alteration) {
+		require.NoError(t, db.Raw("SELECT name, statement FROM altered_tables").Scan(&found).Error)
+		return found
+	}
 
-	var altered []struct{ Name, Statement string }
-	require.NoError(t, db.Raw("SELECT name, statement FROM altered_tables").Scan(&altered).Error)
-	// The known statements double as proof that the trigger records anything.
-	// Once they are fixed, replace this with a deliberate ALTER TABLE.
-	require.NotEmpty(t, altered, "the event trigger recorded nothing")
-	for _, a := range altered {
-		statement := strings.Join(strings.Fields(a.Statement), " ")
-		if !slices.Contains(known[a.Name], statement) {
-			t.Errorf("a repeat start altered %s, which locks it on every start: %s", a.Name, statement)
-		}
+	// Prove that the trigger records an ALTER that changes nothing.
+	require.NoError(t, db.Exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS email text").Error)
+	require.Len(t, alterations(), 1, "the event trigger must record ALTER TABLE")
+	require.NoError(t, db.Exec("DELETE FROM altered_tables").Error)
+
+	require.NoError(t, RunMigrations(db), "second run")
+	for _, a := range alterations() {
+		t.Errorf("a repeat start altered %s, which locks it on every start: %s",
+			a.Name, strings.Join(strings.Fields(a.Statement), " "))
+	}
+}
+
+// A database from before tags belonged to a group can hold tags without one.
+func TestRunMigrations_RepairsTagsWithoutGroup(t *testing.T) {
+	db := openOwnTestDatabase(t)
+	require.NoError(t, RunMigrations(db))
+
+	for _, table := range []string{"animal_tags", "comment_tags"} {
+		require.NoError(t, db.Exec("ALTER TABLE "+table+" ALTER COLUMN group_id DROP NOT NULL").Error)
+	}
+	require.NoError(t, db.Exec("INSERT INTO animal_tags (name, category) VALUES ('legacy', 'behavior')").Error)
+	require.NoError(t, db.Exec("INSERT INTO comment_tags (name) VALUES ('legacy')").Error)
+
+	require.NoError(t, RunMigrations(db))
+
+	for _, table := range []string{"animal_tags", "comment_tags"} {
+		var groupID uint
+		require.NoError(t, db.Raw("SELECT coalesce(group_id, 0) FROM "+table+" WHERE name = 'legacy'").Scan(&groupID).Error)
+		assert.NotZero(t, groupID, "%s: the tag must be given a group", table)
+
+		var nullable string
+		require.NoError(t, db.Raw(`
+			SELECT is_nullable FROM information_schema.columns
+			WHERE table_name = ? AND column_name = 'group_id'`, table).Scan(&nullable).Error)
+		assert.Equal(t, "NO", nullable, "%s.group_id must be NOT NULL", table)
 	}
 }

@@ -11,8 +11,8 @@ Migrations run on every app start, while other replicas serve traffic.
   `RunMigrations` twice on Postgres and look at the SQL of the second run. A
   new `ALTER TABLE` on an existing table is a finding, even with
   `IF NOT EXISTS` or if it ends where it started: it still locks the table.
-  `TestRunMigrations_SecondRunAltersNoTables` checks this. A new entry in its
-  `known` list is a finding too.
+  `TestRunMigrations_SecondRunAltersNoTables` checks this. Adding an exception
+  to that test is a finding too.
 - For each lock the change takes, say what waits on it while a long
   transaction (such as `pg_dump`) is open.
 - "It gets put back afterwards" is not a reason to rule something out. Check

@@ -247,7 +247,8 @@ func RunMigrations(db *gorm.DB) error {
 	logging.Info("Migrations completed successfully")
 
 	// CRITICAL: Fix NULL group_ids and add NOT NULL constraint AFTER AutoMigrate
-	// AutoMigrate allows NULL values, so we fix them here, then add the constraint
+	// AutoMigrate never adds NOT NULL to an existing column, so a database from
+	// before the constraint is fixed here. Does nothing once it is in place.
 	if err := fixAndEnforceGroupIDConstraints(db); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to fix group_id constraints (may be first run)")
 	}
