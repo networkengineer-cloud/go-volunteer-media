@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -590,6 +591,7 @@ func GetGroupMembers(db *gorm.DB) gin.HandlerFunc {
 		// Build response with user info and group admin status
 		type MemberInfo struct {
 			UserID                uint                  `json:"user_id"`
+			PublicID              *uuid.UUID            `json:"public_id"`
 			Username              string                `json:"username"`
 			FirstName             string                `json:"first_name"`
 			LastName              string                `json:"last_name"`
@@ -634,6 +636,7 @@ func GetGroupMembers(db *gorm.DB) gin.HandlerFunc {
 
 			member := MemberInfo{
 				UserID:       ug.UserID,
+				PublicID:     ug.User.PublicID,
 				Username:     ug.User.Username,
 				FirstName:    ug.User.FirstName,
 				LastName:     ug.User.LastName,

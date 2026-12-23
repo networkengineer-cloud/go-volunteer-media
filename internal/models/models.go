@@ -3,8 +3,10 @@ package models
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -17,7 +19,14 @@ const (
 
 // User represents a user in the system
 type User struct {
-	ID                        uint           `gorm:"primaryKey" json:"id"`
+	ID uint `gorm:"primaryKey" json:"id"`
+	// PublicID is the random identifier to use for a user outside the app,
+	// where the sequential ID would leak. Set once on create and never updated.
+	// On Postgres the database package's migrateUserPublicIDs manages the
+	// column with its NOT NULL, default and unique index, not AutoMigrate, so
+	// changing the type here doesn't change the column. A pointer, so a query
+	// that doesn't select it yields nil rather than an all-zero UUID.
+	PublicID                  *uuid.UUID     `gorm:"type:uuid;<-:create" json:"public_id,omitempty"`
 	CreatedAt                 time.Time      `json:"created_at"`
 	UpdatedAt                 time.Time      `json:"updated_at"`
 	DeletedAt                 gorm.DeletedAt `gorm:"index" json:"-"`
@@ -45,6 +54,19 @@ type User struct {
 	RequiresPasswordSetup     bool           `gorm:"default:false" json:"-"`    // Flag to prevent login before password setup
 	EmailNotificationsEnabled bool           `gorm:"default:false" json:"email_notifications_enabled"`
 	ShowLengthOfStay          bool           `gorm:"default:false" json:"show_length_of_stay"`
+}
+
+// BeforeCreate gives every new user a PublicID unless one is already set.
+func (u *User) BeforeCreate(_ *gorm.DB) error {
+	if u.PublicID != nil && *u.PublicID != uuid.Nil {
+		return nil
+	}
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return fmt.Errorf("failed to generate user public id: %w", err)
+	}
+	u.PublicID = &id
+	return nil
 }
 
 // APIToken represents a personal access token that authenticates API

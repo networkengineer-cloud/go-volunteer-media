@@ -261,6 +261,7 @@ func GetCurrentUser(db *gorm.DB) gin.HandlerFunc {
 		// Add is_group_admin flag to response
 		response := map[string]interface{}{
 			"id":                          user.ID,
+			"public_id":                   user.PublicID,
 			"username":                    user.Username,
 			"first_name":                  user.FirstName,
 			"last_name":                   user.LastName,

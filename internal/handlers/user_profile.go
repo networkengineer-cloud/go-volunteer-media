@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -24,6 +25,7 @@ type SkillTagEntry struct {
 // UserProfileResponse represents user profile information with activity data
 type UserProfileResponse struct {
 	ID                    uint                       `json:"id"`
+	PublicID              *uuid.UUID                 `json:"public_id"`
 	Username              string                     `json:"username"`
 	FirstName             string                     `json:"first_name"`
 	LastName              string                     `json:"last_name"`
@@ -187,6 +189,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			// Return profile info respecting privacy settings
 			type RegularUserProfileResponse struct {
 				ID          uint           `json:"id"`
+				PublicID    *uuid.UUID     `json:"public_id"`
 				Username    string         `json:"username"`
 				FirstName   string         `json:"first_name,omitempty"`
 				LastName    string         `json:"last_name,omitempty"`
@@ -197,6 +200,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			}
 			response := RegularUserProfileResponse{
 				ID:        user.ID,
+				PublicID:  user.PublicID,
 				Username:  user.Username,
 				FirstName: user.FirstName,
 				LastName:  user.LastName,
@@ -223,6 +227,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			// So group admins bypass privacy settings for their group members
 			type GroupAdminProfileResponse struct {
 				ID          uint            `json:"id"`
+				PublicID    *uuid.UUID      `json:"public_id"`
 				Username    string          `json:"username"`
 				FirstName   string          `json:"first_name"`
 				LastName    string          `json:"last_name"`
@@ -234,6 +239,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			}
 			c.JSON(http.StatusOK, GroupAdminProfileResponse{
 				ID:          user.ID,
+				PublicID:    user.PublicID,
 				Username:    user.Username,
 				FirstName:   user.FirstName,
 				LastName:    user.LastName,
@@ -247,6 +253,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 		} // Build full profile response for own profile or admin viewing
 		profile := UserProfileResponse{
 			ID:             user.ID,
+			PublicID:       user.PublicID,
 			Username:       user.Username,
 			FirstName:      user.FirstName,
 			LastName:       user.LastName,

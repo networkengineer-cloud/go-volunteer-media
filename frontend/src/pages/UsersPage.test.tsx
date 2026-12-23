@@ -56,7 +56,7 @@ const mockUsers = [
 ];
 
 const mockAdminAuth = {
-  user: { id: 1, username: 'admin_user', email: 'admin@example.com', is_admin: true, groups: [] },
+  user: { id: 1, public_id: '00000000-0000-4000-8000-000000000001', username: 'admin_user', email: 'admin@example.com', is_admin: true, groups: [] },
   isAdmin: true,
   isGroupAdmin: false,
   isAuthenticated: true,
@@ -68,7 +68,7 @@ const mockAdminAuth = {
 };
 
 const mockRegularAuth = {
-  user: { id: 2, username: 'john_doe', email: 'john@example.com', is_admin: false, groups: [] },
+  user: { id: 2, public_id: '00000000-0000-4000-8000-000000000002', username: 'john_doe', email: 'john@example.com', is_admin: false, groups: [] },
   isAdmin: false,
   isGroupAdmin: false,
   isAuthenticated: true,

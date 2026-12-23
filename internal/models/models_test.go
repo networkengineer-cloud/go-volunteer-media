@@ -5,6 +5,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestAnimal_LengthOfStay(t *testing.T) {
@@ -363,5 +367,63 @@ func TestAnimal_QuarantineIncidentDetails_JSONTag(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"quarantine_incident_details":"bit a volunteer on the hand"`) {
 		t.Errorf("expected quarantine_incident_details in JSON, got %s", string(b))
+	}
+}
+
+func TestUser_PublicID(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := db.AutoMigrate(&User{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	preset := uuid.New()
+	nilUUID := uuid.Nil
+	users := []User{
+		{Username: "a", Email: "a@example.com"},
+		{Username: "b", Email: "b@example.com", PublicID: &nilUUID},
+		{Username: "c", Email: "c@example.com", PublicID: &preset},
+	}
+	if err := db.Create(&users).Error; err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	seen := map[uuid.UUID]bool{}
+	for _, u := range users {
+		var stored User
+		if err := db.First(&stored, u.ID).Error; err != nil {
+			t.Fatalf("reload: %v", err)
+		}
+		if stored.PublicID == nil || *stored.PublicID == uuid.Nil {
+			t.Fatalf("user %s has no public id", u.Username)
+		}
+		if *stored.PublicID != *u.PublicID {
+			t.Errorf("user %s: stored %s, in memory %s", u.Username, stored.PublicID, u.PublicID)
+		}
+		seen[*stored.PublicID] = true
+	}
+	if len(seen) != len(users) {
+		t.Errorf("public ids are not unique: %v", seen)
+	}
+	if *users[2].PublicID != preset {
+		t.Errorf("a preset public id was replaced: got %s, want %s", users[2].PublicID, preset)
+	}
+
+	// It never changes afterwards, even when a stale or partial user is saved.
+	changed := users[2]
+	other := uuid.New()
+	changed.PublicID = &other
+	changed.FirstName = "New"
+	if err := db.Save(&changed).Error; err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	var stored User
+	if err := db.First(&stored, changed.ID).Error; err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if stored.FirstName != "New" || *stored.PublicID != preset {
+		t.Errorf("after save: first name %q, public id %s (want %s)", stored.FirstName, stored.PublicID, preset)
 	}
 }

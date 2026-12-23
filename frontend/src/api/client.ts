@@ -94,6 +94,7 @@ export interface PaginatedResponse<T> {
 
 export interface User {
   id: number;
+  public_id: string; // Random UUID; use instead of the numeric id outside the app
   username: string;
   first_name?: string;
   last_name?: string;
@@ -137,6 +138,7 @@ export type CreateUserResponse =
 // GroupMember represents a user's membership in a group with admin status
 export interface GroupMember {
   user_id: number;
+  public_id: string | null; // Random UUID, as on User; null if the user was deleted
   username: string;
   first_name?: string;
   last_name?: string;
@@ -508,6 +510,7 @@ export interface ProfileSkillTag {
 
 export interface UserProfile {
   id: number;
+  public_id: string; // Random UUID; use instead of the numeric id outside the app
   username: string;
   first_name?: string;
   last_name?: string;
@@ -547,6 +550,7 @@ export const authApi = {
     api.put<{
       message: string;
       id: number;
+      public_id: string;
       first_name?: string;
       last_name?: string;
       email: string;

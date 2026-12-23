@@ -1,12 +1,15 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
@@ -212,6 +215,10 @@ func RunMigrations(db *gorm.DB) error {
 		logging.WithField("error", err.Error()).Warn("Failed to drop legacy indexes (may not exist)")
 	}
 
+	if err := excludePublicIDFromAutoMigrate(db); err != nil {
+		return err
+	}
+
 	err := db.AutoMigrate(
 		&models.User{},
 		&models.Group{},
@@ -245,6 +252,12 @@ func RunMigrations(db *gorm.DB) error {
 	}
 
 	logging.Info("Migrations completed successfully")
+
+	// Add users.public_id, give every user one and enforce it. Startup must not
+	// continue with users that lack one.
+	if err := migrateUserPublicIDs(db); err != nil {
+		return err
+	}
 
 	// CRITICAL: Fix NULL group_ids and add NOT NULL constraint AFTER AutoMigrate
 	// AutoMigrate never adds NOT NULL to an existing column, so a database from
@@ -299,6 +312,162 @@ func RunMigrations(db *gorm.DB) error {
 	}
 
 	return nil
+}
+
+// publicIDLockTimeout is how long one attempt at the public_id upgrade waits for
+// its lock on users. Other queries on users queue behind the wait, so it is
+// short, and the pause between attempts lets them through. Together the
+// attempts outlast a transaction of about a minute and a half.
+const (
+	publicIDLockTimeout  = time.Second
+	publicIDLockPause    = 2 * time.Second
+	publicIDLockAttempts = 30
+)
+
+// publicIDBackfillBatch is how many users one UPDATE of the backfill covers.
+// The table is locked meanwhile, so a round trip per user would be slow.
+const publicIDBackfillBatch = 1000
+
+// excludePublicIDFromAutoMigrate leaves users.public_id on Postgres to
+// migrateUserPublicIDs. AutoMigrate would drop the column's NOT NULL and
+// default on every start, because the model tag can't declare them: SQLite,
+// used in tests, has no gen_random_uuid(). On SQLite AutoMigrate still adds
+// the column.
+func excludePublicIDFromAutoMigrate(db *gorm.DB) error {
+	if db.Name() != "postgres" {
+		return nil
+	}
+	// The parsed schema is cached on db, so AutoMigrate sees this change.
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(&models.User{}); err != nil {
+		return fmt.Errorf("failed to parse the user model: %w", err)
+	}
+	field := stmt.Schema.LookUpField("PublicID")
+	if field == nil {
+		return errors.New("the user model has no PublicID field")
+	}
+	field.IgnoreMigration = true
+	return nil
+}
+
+// migrateUserPublicIDs makes sure users.public_id exists, is filled for every
+// user (soft-deleted ones included, so they have one if restored) and is
+// enforced. It runs after AutoMigrate has created the table.
+//
+// On Postgres it only reads the catalog once that is done: ALTER TABLE takes an
+// exclusive lock even when it changes nothing, and behind a long transaction
+// that would block every query on users at each start.
+func migrateUserPublicIDs(db *gorm.DB) error {
+	if db.Name() != "postgres" {
+		if err := db.Transaction(backfillUserPublicIDs); err != nil {
+			return fmt.Errorf("failed to migrate users.public_id: %w", err)
+		}
+		return nil
+	}
+
+	for attempt := 1; ; attempt++ {
+		done, err := userPublicIDsEnforced(db)
+		if err == nil && !done {
+			err = db.Transaction(upgradeUserPublicIDs)
+		}
+		if err == nil {
+			return nil
+		}
+		if !isLockTimeout(err) || attempt == publicIDLockAttempts {
+			return fmt.Errorf("failed to migrate users.public_id: %w", err)
+		}
+		logging.WithField("attempt", attempt).Warn("The users table is in use, retrying the public_id migration")
+		time.Sleep(publicIDLockPause)
+	}
+}
+
+// userPublicIDsEnforced reports whether users.public_id has its NOT NULL,
+// default and unique index. NOT NULL also means that every user has a value.
+func userPublicIDsEnforced(db *gorm.DB) (bool, error) {
+	var enforced bool
+	err := db.Raw(`
+		SELECT EXISTS (
+			SELECT FROM pg_attribute a
+			JOIN pg_index i ON i.indrelid = a.attrelid
+			WHERE a.attrelid = to_regclass('users') AND a.attname = 'public_id'
+				AND a.attnotnull AND a.atthasdef
+				AND i.indexrelid = to_regclass('idx_users_public_id')
+				AND i.indisunique AND i.indisvalid
+		)
+	`).Scan(&enforced).Error
+	if err != nil {
+		return false, fmt.Errorf("check column: %w", err)
+	}
+	return enforced, nil
+}
+
+// upgradeUserPublicIDs must run in a transaction. Its first ALTER locks users
+// until commit, so other app versions see either no column or a finished one,
+// and replicas starting together take turns. Each step can be repeated.
+func upgradeUserPublicIDs(tx *gorm.DB) error {
+	for _, step := range []string{
+		fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", publicIDLockTimeout.Milliseconds()),
+		"ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id uuid",
+		// The previous app version keeps running during a deploy and inserts
+		// users without a public_id; the default covers those.
+		"ALTER TABLE users ALTER COLUMN public_id SET DEFAULT gen_random_uuid()",
+	} {
+		if err := tx.Exec(step).Error; err != nil {
+			return fmt.Errorf("add column: %w", err)
+		}
+	}
+	if err := backfillUserPublicIDs(tx); err != nil {
+		return err
+	}
+	if err := tx.Exec("ALTER TABLE users ALTER COLUMN public_id SET NOT NULL").Error; err != nil {
+		return fmt.Errorf("set not null: %w", err)
+	}
+	return nil
+}
+
+// backfillUserPublicIDs fills missing public_ids and adds the unique index.
+func backfillUserPublicIDs(tx *gorm.DB) error {
+	var userIDs []uint
+	if err := tx.Raw("SELECT id FROM users WHERE public_id IS NULL").Scan(&userIDs).Error; err != nil {
+		return fmt.Errorf("find users to backfill: %w", err)
+	}
+	// Postgres takes untyped parameters in VALUES as text; SQLite has no uuid type.
+	row := "(?, ?)"
+	if tx.Name() == "postgres" {
+		row = "(?::bigint, ?::uuid)"
+	}
+	for batch := range slices.Chunk(userIDs, publicIDBackfillBatch) {
+		values := make([]any, 0, 2*len(batch))
+		for _, userID := range batch {
+			publicID, err := uuid.NewRandom()
+			if err != nil {
+				return fmt.Errorf("generate id: %w", err)
+			}
+			values = append(values, userID, publicID)
+		}
+		// Raw SQL: the model field is create-only, and this must not touch
+		// updated_at. column1 and column2 are what both databases call the
+		// columns of VALUES.
+		rows := strings.Repeat(row+", ", len(batch)-1) + row
+		if err := tx.Exec("UPDATE users SET public_id = v.column2 FROM (VALUES "+rows+") AS v "+
+			"WHERE users.id = v.column1 AND users.public_id IS NULL", values...).Error; err != nil {
+			return fmt.Errorf("backfill users: %w", err)
+		}
+	}
+	if len(userIDs) > 0 {
+		logging.WithField("count", len(userIDs)).Info("Backfilled public_id for existing users")
+	}
+	if err := tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id)").Error; err != nil {
+		return fmt.Errorf("create unique index: %w", err)
+	}
+	return nil
+}
+
+// isLockTimeout reports whether Postgres gave up waiting because of
+// lock_timeout (SQLSTATE 55P03, lock_not_available).
+func isLockTimeout(err error) bool {
+	var pgErr interface{ SQLState() string }
+	return errors.As(err, &pgErr) && pgErr.SQLState() == "55P03"
 }
 
 // fixAndEnforceGroupIDConstraints fixes NULL group_ids in tag tables and adds NOT NULL constraint
