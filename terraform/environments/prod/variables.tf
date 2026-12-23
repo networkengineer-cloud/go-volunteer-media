@@ -208,6 +208,13 @@ variable "voyage_api_key" {
   default     = ""
 }
 
+variable "launchdarkly_sdk_key" {
+  type        = string
+  description = "LaunchDarkly server-side SDK key for this environment, used for per-user feature flags such as mcp-pilot. Optional: leave empty to keep those features off."
+  sensitive   = true
+  default     = ""
+}
+
 variable "semantic_search_enabled" {
   type        = bool
   description = "Whether to enable semantic (embedding-based) search. Defaults to false so setting voyage_api_key alone doesn't silently turn it on — flip explicitly once ready."

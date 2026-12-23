@@ -150,6 +150,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 		}
 
 		var animals []models.Animal
+		importedAt := time.Now()
 		var rowErrors []string
 		lineNum := 1
 
@@ -182,8 +183,9 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 			}
 
 			animal := models.Animal{
-				GroupID: uint(groupID),
-				Name:    name,
+				GroupID:          uint(groupID),
+				Name:             name,
+				LastStatusChange: &importedAt,
 			}
 
 			// Parse optional fields

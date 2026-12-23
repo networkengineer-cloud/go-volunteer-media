@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"gorm.io/gorm"
 )
 
 // animalListItem is the minimal shape of a GetAnimals response entry used across tests.
@@ -1174,10 +1176,13 @@ func TestBulkUpdateAnimals_StatusUpdate(t *testing.T) {
 	animal1 := createTestAnimal(t, db, group.ID, "Rex", "Dog")
 	animal2 := createTestAnimal(t, db, group.ID, "Fluffy", "Cat")
 	animal3 := createTestAnimal(t, db, group.ID, "Max", "Dog")
+	alreadyFostered := createTestAnimal(t, db, group.ID, "Bella", "Dog")
+	longAgo := time.Now().AddDate(0, -1, 0).UTC().Truncate(time.Second)
+	db.Model(alreadyFostered).Updates(map[string]interface{}{"status": "foster", "last_status_change": longAgo})
 
 	newStatus := "foster"
 	bulkReq := BulkUpdateAnimalsRequest{
-		AnimalIDs: []uint{animal1.ID, animal2.ID, animal3.ID},
+		AnimalIDs: []uint{animal1.ID, animal2.ID, animal3.ID, alreadyFostered.ID},
 		Status:    &newStatus,
 	}
 
@@ -1199,8 +1204,8 @@ func TestBulkUpdateAnimals_StatusUpdate(t *testing.T) {
 		t.Fatalf("Failed to unmarshal response: %v", err)
 	}
 
-	if response["count"].(float64) != 3 {
-		t.Errorf("Expected count 3, got %v", response["count"])
+	if response["count"].(float64) != 4 {
+		t.Errorf("Expected count 4, got %v", response["count"])
 	}
 
 	// Verify animals were updated
@@ -1211,6 +1216,128 @@ func TestBulkUpdateAnimals_StatusUpdate(t *testing.T) {
 		if animal.Status != "foster" {
 			t.Errorf("Expected animal %s to have status 'foster', got '%s'", animal.Name, animal.Status)
 		}
+		if animal.LastStatusChange == nil || time.Since(*animal.LastStatusChange) > time.Minute {
+			t.Errorf("Expected animal %s to have a new status change date, got %v", animal.Name, animal.LastStatusChange)
+		}
+	}
+
+	var unchanged models.Animal
+	db.First(&unchanged, alreadyFostered.ID)
+	if unchanged.LastStatusChange == nil || !unchanged.LastStatusChange.Equal(longAgo) {
+		t.Errorf("An animal whose status stays the same must keep its status change date, got %v", unchanged.LastStatusChange)
+	}
+}
+
+func bulkSetStatus(t *testing.T, db *gorm.DB, userID uint, status string, ids ...uint) {
+	t.Helper()
+	body, _ := json.Marshal(BulkUpdateAnimalsRequest{AnimalIDs: ids, Status: &status})
+	c, w := setupAnimalTestContext(userID, true)
+	c.Request = httptest.NewRequest("POST", "/api/admin/animals/bulk-update", bytes.NewBuffer(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	BulkUpdateAnimals(db)(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("bulk update to %s: %d %s", status, w.Code, w.Body.String())
+	}
+}
+
+// Bulk edits must keep the bite records that single-animal updates keep.
+func TestBulkUpdateAnimals_QuarantineRecords(t *testing.T) {
+	db := setupAnimalTestDB(t)
+	user, group := createAnimalTestUser(t, db, "testuser", "test@example.com", true)
+	incidents := func(a *models.Animal) []models.AnimalBQIncident {
+		var rows []models.AnimalBQIncident
+		if err := db.Where("animal_id = ?", a.ID).Order("id").Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	reload := func(a *models.Animal) models.Animal {
+		var row models.Animal
+		if err := db.First(&row, a.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	today := scheduleToday(db)
+	isToday := func(at *time.Time) bool { return at != nil && at.Equal(today) }
+
+	oldStart := time.Now().AddDate(0, -6, 0).UTC().Truncate(time.Second)
+	oldEnd := oldStart.AddDate(0, 0, 10)
+	// An animal an earlier bulk edit took out of quarantine: its incident is
+	// still open and its old dates and details are still there.
+	rex := createTestAnimal(t, db, group.ID, "Rex", "Dog")
+	db.Model(rex).Updates(map[string]interface{}{"quarantine_start_date": oldStart, "quarantine_end_date": oldEnd,
+		"quarantine_incident_details": "old bite", "quarantine_approval_status": "granted"})
+	db.Create(&models.AnimalBQIncident{AnimalID: rex.ID, StartDate: oldStart})
+	// One already in quarantine, which has run past its end date.
+	max := createTestAnimal(t, db, group.ID, "Max", "Dog")
+	db.Model(max).Updates(map[string]interface{}{"status": "bite_quarantine", "quarantine_start_date": oldStart, "quarantine_end_date": oldEnd})
+	db.Create(&models.AnimalBQIncident{AnimalID: max.ID, StartDate: oldStart})
+
+	bulkSetStatus(t, db, user.ID, "bite_quarantine", rex.ID, max.ID)
+	a := reload(rex)
+	if !isToday(a.QuarantineStartDate) || a.QuarantineEndDate == nil || !a.QuarantineEndDate.After(time.Now()) ||
+		a.QuarantineIncidentDetails != "" || a.QuarantineApprovalStatus != "" {
+		t.Errorf("entering quarantine must start it afresh: %+v", a)
+	}
+	if rows := incidents(rex); len(rows) != 2 || !isToday(&rows[1].StartDate) || rows[1].EndDate != nil {
+		t.Errorf("entering quarantine must record an incident: %+v", rows)
+	}
+	if rows := incidents(max); len(rows) != 1 || !reload(max).QuarantineStartDate.Equal(oldStart) {
+		t.Errorf("an animal already in quarantine must keep its dates and incident: %+v", rows)
+	}
+
+	bulkSetStatus(t, db, user.ID, "available", rex.ID, max.ID)
+	if a := reload(rex); a.QuarantineStartDate != nil || a.QuarantineEndDate != nil {
+		t.Errorf("leaving quarantine must clear its dates: %+v", a)
+	}
+	if rows := incidents(rex); rows[0].EndDate != nil || !isToday(rows[1].EndDate) {
+		t.Errorf("only the current incident ends today; the old one's end is unknown: %+v", rows)
+	}
+	if rows := incidents(max); rows[0].EndDate == nil || !rows[0].EndDate.Equal(oldEnd) {
+		t.Errorf("a late exit ends on the planned date: %+v", rows)
+	}
+}
+
+// Leaving or editing a quarantine must not touch an older incident that a bulk
+// edit once left open.
+func TestUpdateAnimal_LeavesOlderOpenIncidentsAlone(t *testing.T) {
+	db := setupAnimalTestDB(t)
+	user, group := createAnimalTestUser(t, db, "testuser", "test@example.com", true)
+	animal := createTestAnimal(t, db, group.ID, "Rex", "Dog")
+	oldStart := time.Now().AddDate(0, -6, 0).UTC().Truncate(time.Second)
+	db.Model(animal).Updates(map[string]interface{}{"quarantine_incident_details": "old bite"})
+	db.Create(&models.AnimalBQIncident{AnimalID: animal.ID, StartDate: oldStart, IncidentDetails: "old bite"})
+	bothHandlers := map[string]gin.HandlerFunc{
+		"group": UpdateAnimal(db, nil, nil),
+		"admin": UpdateAnimalAdmin(db, nil, nil),
+	}
+	for name, handler := range bothHandlers {
+		t.Run(name, func(t *testing.T) {
+			for _, body := range []string{
+				`{"name":"Rex","status":"bite_quarantine"}`,
+				`{"name":"Rex","status":"bite_quarantine","quarantine_incident_details":"new bite"}`,
+				`{"name":"Rex","status":"available"}`,
+			} {
+				c, w := setupAnimalTestContext(user.ID, true)
+				c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(group.ID)}, {Key: "animalId", Value: fmt.Sprint(animal.ID)}}
+				c.Request = httptest.NewRequest("PUT", "/", strings.NewReader(body))
+				c.Request.Header.Set("Content-Type", "application/json")
+				handler(c)
+				if w.Code != http.StatusOK {
+					t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
+				}
+			}
+			var rows []models.AnimalBQIncident
+			db.Where("animal_id = ?", animal.ID).Order("id").Find(&rows)
+			old, current := rows[0], rows[len(rows)-1]
+			if len(rows) < 2 || old.EndDate != nil || old.IncidentDetails != "old bite" {
+				t.Errorf("the older incident changed: %+v", rows)
+			}
+			if current.EndDate == nil || current.IncidentDetails != "new bite" {
+				t.Errorf("the current incident wasn't updated and closed: %+v", current)
+			}
+		})
 	}
 }
 
@@ -2607,11 +2734,11 @@ func TestUpdateAnimal_LeaveQuarantine_ClearsEndDate(t *testing.T) {
 	}
 }
 
-// TestUpdateAnimal_LeaveQuarantine_EarlyExit_CapsEndDateAtNow verifies that when an
+// TestUpdateAnimal_LeaveQuarantine_EarlyExit_CapsEndDateAtToday verifies that when an
 // animal leaves bite_quarantine before its stored end date has arrived (no explicit
-// end date provided), the closed incident is stamped with now, not the future stored
+// end date provided), the closed incident is stamped with today, not the future stored
 // date.
-func TestUpdateAnimal_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing.T) {
+func TestUpdateAnimal_LeaveQuarantine_EarlyExit_CapsEndDateAtToday(t *testing.T) {
 	db := setupAnimalTestDB(t)
 	user, group := createAnimalTestUser(t, db, "testuser", "test@example.com", false)
 	animal := createTestAnimal(t, db, group.ID, "Rex", "Dog")
@@ -2632,7 +2759,7 @@ func TestUpdateAnimal_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing.T) {
 		t.Fatalf("seed incident row: %v", err)
 	}
 
-	beforeRequest := time.Now()
+	today := scheduleToday(db)
 	updateReq := AnimalRequest{
 		Name:    "Rex",
 		Species: "Dog",
@@ -2650,7 +2777,6 @@ func TestUpdateAnimal_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing.T) {
 
 	handler := UpdateAnimal(db, nil, &embedding.StubEmbedder{})
 	handler(c)
-	afterRequest := time.Now()
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("Expected status %d, got %d. Body: %s", http.StatusOK, w.Code, w.Body.String())
@@ -2663,8 +2789,8 @@ func TestUpdateAnimal_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing.T) {
 	if incident.EndDate == nil {
 		t.Fatal("Expected EndDate to be stamped, got nil")
 	}
-	if incident.EndDate.Before(beforeRequest) || incident.EndDate.After(afterRequest) {
-		t.Errorf("Expected EndDate to be capped at now (between %v and %v), got %v (stored future end date was %v)", beforeRequest, afterRequest, *incident.EndDate, futureEndDate)
+	if !incident.EndDate.Equal(today) {
+		t.Errorf("Expected EndDate to be capped at today (%v), got %v (stored future end date was %v)", today, *incident.EndDate, futureEndDate)
 	}
 }
 

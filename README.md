@@ -15,6 +15,7 @@
 - **Updates Feed**: Share experiences and photos with group members
 - **Shift Scheduling**: Recurring weekly shifts, coverage requests, and schedule changes that can take effect on a future date
 - **Email Notifications**: Announcement emails to users (configurable per user)
+- **Claude Access (pilot)**: A read-only MCP server lets Claude look up animals, changes and shifts for users picked in LaunchDarkly. See [docs/MCP.md](docs/MCP.md)
 - **Admin Controls**: Admin users can create groups and manage user memberships
 - **Secure Deployment**: Docker-based deployment with non-root user
 
@@ -75,7 +76,7 @@
 
 5. **Run the backend**
    ```bash
-   go run cmd/api/main.go
+   go run ./cmd/api
    ```
    The API will be available at http://localhost:8080
 
@@ -195,6 +196,22 @@ This will start:
      volunteer-media:prod
    ```
 
+The hosted dev and prod environments run on Azure and are deployed with
+Terraform; see [terraform/README.md](terraform/README.md).
+
+### Turning on Claude access (optional)
+
+It stays off, with every route a 404, until you do this for an environment:
+
+1. Create the LaunchDarkly flag `mcp-pilot` and target your `public_id`.
+2. Add the environment's LaunchDarkly server-side SDK key to its HCP Terraform
+   workspace as the sensitive variable `launchdarkly_sdk_key`.
+3. Deploy, then add `<your portal address>/mcp` to Claude with the client ID
+   `myhaws-claude`.
+
+[docs/MCP.md](docs/MCP.md) has each step in detail, including how to find your
+`public_id` and how to switch it off again.
+
 ## Monitoring (Grafana Cloud)
 
 When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the API sends traces, metrics and
@@ -307,7 +324,9 @@ For detailed documentation, see [STORAGE.md](STORAGE.md).
 ├── internal/
 │   ├── auth/             # Authentication logic
 │   ├── database/         # Database connection and migrations
+│   ├── featureflag/      # Per-user feature flags (LaunchDarkly)
 │   ├── handlers/         # HTTP request handlers
+│   ├── mcpserver/        # MCP server and OAuth sign-in for Claude
 │   ├── middleware/       # HTTP middleware
 │   └── models/           # Data models
 ├── frontend/

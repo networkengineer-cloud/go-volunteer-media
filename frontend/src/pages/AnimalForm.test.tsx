@@ -8,6 +8,7 @@ import { animalsApi, animalTagsApi, commentTagsApi, animalCommentsApi } from '..
 import type { AxiosResponse } from 'axios';
 import { ToastProvider } from '../contexts/ToastContext';
 import { calculateQuarantineEndDateISO } from '../utils/dateUtils';
+import { DEFAULT_SHELTER_TIMEZONE, todayInZone } from '../utils/shelterTime';
 
 // Mock the API client
 vi.mock('../api/client', () => ({
@@ -431,7 +432,7 @@ describe('AnimalForm', () => {
     const endDateInput = document.getElementById('quarantine_end_date') as HTMLInputElement;
     const incidentTextarea = document.getElementById('quarantine_incident_details') as HTMLTextAreaElement;
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayInZone(DEFAULT_SHELTER_TIMEZONE);
     expect(startDateInput.value).toBe(today);
     expect(endDateInput.value).toBe(calculateQuarantineEndDateISO(today));
     expect(incidentTextarea.value).toBe('');
@@ -467,7 +468,7 @@ describe('AnimalForm', () => {
 
     await waitFor(() => expect(animalsApi.update).toHaveBeenCalled());
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayInZone(DEFAULT_SHELTER_TIMEZONE);
     const payload = (animalsApi.update as Mock).mock.calls[0][2];
     expect(payload.quarantine_start_date).toBe(today);
     expect(payload.quarantine_end_date).toBe(calculateQuarantineEndDateISO(today));
@@ -505,7 +506,7 @@ describe('AnimalForm', () => {
     const submitButton = screen.getByRole('button', { name: /update animal/i });
     await user.click(submitButton);
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayInZone(DEFAULT_SHELTER_TIMEZONE);
     const biteDateInput = await screen.findByLabelText(/bite date/i) as HTMLInputElement;
     expect(biteDateInput.value).toBe(today);
 
@@ -609,14 +610,37 @@ describe('AnimalForm', () => {
     const submitButton = screen.getByRole('button', { name: /update animal/i });
     await user.click(submitButton);
 
-    // Computed via local Date getters, not toISOString() (UTC) — matching
-    // production's bqExitDefaultEndDate. Using toISOString() here would make
-    // this test pass even if the local-date fix in production regressed back
-    // to UTC, since the two only diverge for non-UTC callers.
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const today = todayInZone(DEFAULT_SHELTER_TIMEZONE);
     const exitEndDateInput = await screen.findByLabelText(/quarantine end date/i) as HTMLInputElement;
     expect(exitEndDateInput.value).toBe(today);
+  });
+
+  // 8 pm in Chicago on Tuesday 7 July is already 8 July in UTC.
+  it.each([
+    { from: 'available', to: 'bite_quarantine', start: '2026-07-07', end: '2026-07-17' },
+    { from: 'bite_quarantine', to: 'available', start: undefined, end: '2026-07-07' },
+  ])("defaults to the shelter's date in the evening when going from $from to $to", async ({ from, to, start, end }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-07T20:00:00-05:00'));
+    const user = userEvent.setup();
+    vi.mocked(animalsApi.getById).mockResolvedValue({
+      data: {
+        ...existingQuarantinedAnimal,
+        status: from,
+        quarantine_start_date: from === 'bite_quarantine' ? '2026-07-01T00:00:00Z' : undefined,
+        quarantine_end_date: from === 'bite_quarantine' ? '2026-07-13T00:00:00Z' : undefined,
+      },
+    } as AxiosResponse);
+
+    renderAnimalForm();
+    await waitFor(() => expect((document.getElementById('name') as HTMLInputElement).value).toBe('Rex'));
+    fireEvent.change(document.getElementById('status') as HTMLSelectElement, { target: { value: to } });
+    await user.click(screen.getByRole('button', { name: /update animal/i }));
+
+    expect(((await screen.findByLabelText(/quarantine end date/i)) as HTMLInputElement).value).toBe(end);
+    if (start) {
+      expect((screen.getByLabelText(/bite date/i) as HTMLInputElement).value).toBe(start);
+    }
   });
 
   it('confirming the BQ exit modal submits the status change with the confirmed end date', async () => {

@@ -49,8 +49,7 @@ func GetAnimalMedia(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		var images []models.AnimalImage
-		if err := db.Preload("User").
-			Select("id, created_at, updated_at, animal_id, user_id, image_url, caption, is_profile_picture, width, height, file_size").
+		if err := AnimalImagesQuery(db).
 			Where("animal_id = ?", animalID).
 			Order("is_profile_picture DESC, created_at DESC").
 			Find(&images).Error; err != nil {

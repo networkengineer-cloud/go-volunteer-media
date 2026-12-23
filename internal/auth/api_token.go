@@ -23,18 +23,24 @@ type GeneratedAPIToken struct {
 // GenerateAPIToken creates a new high-entropy API token (32 random bytes,
 // hex-encoded, prefixed with APITokenPrefix).
 func GenerateAPIToken() (*GeneratedAPIToken, error) {
+	return GenerateOpaqueToken(APITokenPrefix)
+}
+
+// GenerateOpaqueToken is GenerateAPIToken for another kind of token, told
+// apart by its prefix.
+func GenerateOpaqueToken(prefix string) (*GeneratedAPIToken, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, fmt.Errorf("failed to generate random token: %w", err)
 	}
 
 	secret := hex.EncodeToString(raw)
-	token := APITokenPrefix + secret
+	token := prefix + secret
 
 	return &GeneratedAPIToken{
 		Token:         token,
 		Hash:          HashAPIToken(token),
-		DisplayPrefix: APITokenPrefix + secret[:8],
+		DisplayPrefix: prefix + secret[:8],
 	}, nil
 }
 

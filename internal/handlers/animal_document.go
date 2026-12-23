@@ -20,6 +20,17 @@ import (
 	"gorm.io/gorm"
 )
 
+// saveProtocolDocument writes only the protocol document columns. The animal was
+// read before a slow storage call, so writing the whole row could undo an edit
+// made in the meantime, such as a status change.
+func saveProtocolDocument(db *gorm.DB, animal *models.Animal) *gorm.DB {
+	return db.Model(animal).Select(
+		"ProtocolDocumentURL", "ProtocolDocumentName", "ProtocolDocumentData", "ProtocolDocumentType",
+		"ProtocolDocumentSize", "ProtocolDocumentUserID", "ProtocolDocumentProvider",
+		"ProtocolDocumentBlobIdentifier", "ProtocolDocumentBlobExtension", "UpdatedAt",
+	).Updates(animal)
+}
+
 // UploadAnimalProtocolDocument handles uploading a protocol document (PDF or DOCX) for an animal
 func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -150,7 +161,7 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		animal.ProtocolDocumentBlobExtension = blobExt
 		animal.UpdatedAt = time.Now()
 
-		if err := db.Save(&animal).Error; err != nil {
+		if err := saveProtocolDocument(db, &animal).Error; err != nil {
 			logger.Error("Failed to save animal with protocol document", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save protocol document"})
 			return
@@ -292,7 +303,7 @@ func DeleteAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		animal.ProtocolDocumentBlobExtension = ""
 		animal.UpdatedAt = time.Now()
 
-		if err := db.Save(&animal).Error; err != nil {
+		if err := saveProtocolDocument(db, &animal).Error; err != nil {
 			logger.Error("Failed to remove protocol document from animal", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to remove protocol document"})
 			return

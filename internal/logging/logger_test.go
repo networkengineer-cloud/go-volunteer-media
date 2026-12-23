@@ -418,3 +418,21 @@ func TestAuditEventConstants(t *testing.T) {
 		}
 	}
 }
+
+// Audit events pass the user's numeric ID; it must reach the log.
+func TestAuditLogger_JSONIncludesNumericUserID(t *testing.T) {
+	buf := &bytes.Buffer{}
+	oldLogger := defaultLogger
+	defaultLogger = New(INFO, buf, true)
+	defer func() { defaultLogger = oldLogger }()
+
+	LogAuthSuccess(context.Background(), 42, "someone", "192.0.2.1")
+
+	var entry LogEntry
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if entry.UserID != "42" {
+		t.Errorf("user_id: got %q, want 42", entry.UserID)
+	}
+}

@@ -382,6 +382,15 @@ resource "azurerm_container_app" "main" {
         }
       }
 
+      # Per-user feature flags (LaunchDarkly). Without the key they are all off.
+      dynamic "env" {
+        for_each = var.launchdarkly_sdk_key != "" ? [1] : []
+        content {
+          name        = "LAUNCHDARKLY_SDK_KEY"
+          secret_name = "launchdarkly-sdk-key"
+        }
+      }
+
       env {
         name  = "SEMANTIC_SEARCH_ENABLED"
         value = var.semantic_search_enabled ? "true" : "false"
@@ -473,6 +482,14 @@ resource "azurerm_container_app" "main" {
     for_each = var.voyage_api_key != "" ? [var.voyage_api_key] : []
     content {
       name  = "voyage-api-key"
+      value = secret.value
+    }
+  }
+
+  dynamic "secret" {
+    for_each = var.launchdarkly_sdk_key != "" ? [var.launchdarkly_sdk_key] : []
+    content {
+      name  = "launchdarkly-sdk-key"
       value = secret.value
     }
   }

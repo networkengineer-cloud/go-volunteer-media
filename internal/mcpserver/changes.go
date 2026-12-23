@@ -1,0 +1,215 @@
+package mcpserver
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"gorm.io/gorm"
+)
+
+type listChangesInput struct {
+	Since  string `json:"since" jsonschema:"YYYY-MM-DD (from the start of that day at the shelter), YYYY-MM-DDTHH:MM (shelter time), or a full RFC 3339 time"`
+	Until  string `json:"until,omitempty" jsonschema:"same formats; a date includes that whole day; leave out for now"`
+	Group  string `json:"group,omitempty" jsonschema:"group name or ID; leave out for all your groups"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"at most 100 (default 50)"`
+	Offset int    `json:"offset,omitempty" jsonschema:"skip this many, to read on after a truncated result; pass the same since and the returned until"`
+}
+
+type change struct {
+	At       string                  `json:"at"`
+	Type     string                  `json:"type" jsonschema:"note, photo, video, group_update, rename, status_change or bite_incident"`
+	Group    string                  `json:"group"`
+	AnimalID uint                    `json:"animal_id,omitempty"`
+	Animal   string                  `json:"animal,omitempty"`
+	By       string                  `json:"by,omitempty"`
+	Text     string                  `json:"text,omitempty"`
+	Tags     []string                `json:"tags,omitempty"`
+	Session  *models.SessionMetadata `json:"session,omitempty"`
+	URL      string                  `json:"url,omitempty"`
+}
+
+type listChangesOutput struct {
+	TimeZone  string   `json:"time_zone"`
+	Since     string   `json:"since"`
+	Until     string   `json:"until"`
+	Changes   []change `json:"changes"`
+	Truncated bool     `json:"truncated" jsonschema:"true when there are older changes in the range that are not returned"`
+}
+
+func (c *call) listChanges(in listChangesInput) (listChangesOutput, error) {
+	out := listChangesOutput{TimeZone: c.loc.String(), Changes: []change{}}
+	limit, offset, err := page(in.Limit, in.Offset)
+	if err != nil {
+		return out, err
+	}
+	groups, err := c.groupsFor(in.Group)
+	if err != nil {
+		return out, err
+	}
+	since, _, err := c.parseMoment("since", in.Since)
+	if err != nil {
+		return out, err
+	}
+	until := c.now
+	if strings.TrimSpace(in.Until) != "" {
+		start, wholeDay, err := c.parseMoment("until", in.Until)
+		if err != nil {
+			return out, err
+		}
+		until = start
+		if wholeDay {
+			y, m, d := start.Date()
+			until = time.Date(y, m, d+1, 0, 0, 0, 0, c.loc)
+		}
+	}
+	if !since.Before(until) {
+		return out, userError("since must be before until, and not in the future.")
+	}
+	// To the nanosecond, so that passing it back as until reads the same list.
+	out.Since, out.Until = c.moment(since), until.In(c.loc).Format(time.RFC3339Nano)
+	out.Changes, out.Truncated, err = c.changes(groups, since, until, limit, offset)
+	return out, err
+}
+
+// parseMoment reads a time given in the shelter's zone. wholeDay reports that
+// only a date was given, in which case the result is that day's first instant.
+func (c *call) parseMoment(field, raw string) (t time.Time, wholeDay bool, err error) {
+	raw = strings.TrimSpace(raw)
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t, false, nil
+	}
+	for _, layout := range []string{"2006-01-02T15:04", "2006-01-02 15:04", "2006-01-02T15:04:05"} {
+		if t, err := time.ParseInLocation(layout, raw, c.loc); err == nil {
+			return t, false, nil
+		}
+	}
+	if t, err := time.ParseInLocation(dateLayout, raw, c.loc); err == nil {
+		return t, true, nil
+	}
+	return time.Time{}, false, userErrorf("%s must be a date such as 2026-03-08 or a time such as 2026-03-08T17:00.", field)
+}
+
+// changes returns what happened in groups from since up to, but not including,
+// until, newest first.
+func (c *call) changes(groups []models.Group, since, until time.Time, limit, offset int) (_ []change, truncated bool, err error) {
+	// One more than needed of each type is enough to fill this page and tell
+	// whether there is another, whatever the mix of types.
+	fetch := offset + limit + 1
+	inRange := func(column string) func(*gorm.DB) *gorm.DB {
+		return func(tx *gorm.DB) *gorm.DB {
+			return tx.Where(column+" >= ? AND "+column+" < ?", since.UTC(), until.UTC()).
+				Order(column + " DESC, id DESC").Limit(fetch)
+		}
+	}
+	// Subqueries on models leave out deleted animals.
+	ids := groupIDs(groups)
+	ofAnimals := func(tx *gorm.DB) *gorm.DB {
+		return tx.Where("animal_id IN (?)", c.db.Model(&models.Animal{}).Select("id").Where("group_id IN ?", ids))
+	}
+
+	var (
+		notes     []models.AnimalComment
+		images    []models.AnimalImage
+		videos    []models.AnimalVideo
+		updates   []models.Update
+		renames   []models.AnimalNameHistory
+		statuses  []models.Animal
+		incidents []models.AnimalBQIncident
+	)
+	for _, err := range []error{
+		c.db.Scopes(ofAnimals, inRange("created_at")).Preload("User").Preload("Tags").Find(&notes).Error,
+		handlers.AnimalImagesQuery(c.db).Scopes(ofAnimals, inRange("created_at")).Find(&images).Error,
+		c.db.Scopes(ofAnimals, inRange("created_at")).Preload("User").Find(&videos).Error,
+		c.db.Where("group_id IN ?", ids).Scopes(inRange("created_at")).Preload("User").Find(&updates).Error,
+		c.db.Scopes(ofAnimals, inRange("created_at")).Find(&renames).Error,
+		c.db.Where("group_id IN ?", ids).Scopes(inRange("last_status_change")).Omit("protocol_document_data").Find(&statuses).Error,
+		c.db.Scopes(ofAnimals, inRange("created_at")).Find(&incidents).Error,
+	} {
+		if err != nil {
+			return nil, false, err
+		}
+	}
+
+	type event struct {
+		at       time.Time
+		animalID uint
+		groupID  uint
+		change
+	}
+	var events []event
+	add := func(at time.Time, animalID, groupID uint, ch change) {
+		events = append(events, event{at, animalID, groupID, ch})
+	}
+	for _, r := range notes {
+		n := c.note(r, shortText)
+		add(r.CreatedAt, r.AnimalID, 0, change{Type: "note", By: n.By, Text: n.Text, Tags: n.Tags, Session: n.Session, URL: n.Photo})
+	}
+	for _, i := range images {
+		if i.AnimalID != nil {
+			add(i.CreatedAt, *i.AnimalID, 0, change{Type: "photo", By: person(i.User), Text: clip(i.Caption, shortText), URL: c.link(i.ImageURL)})
+		}
+	}
+	for _, v := range videos {
+		add(v.CreatedAt, v.AnimalID, 0, change{Type: "video", By: person(v.User), Text: clip(v.Caption, shortText), URL: c.link(v.VideoURL)})
+	}
+	for _, u := range updates {
+		add(u.CreatedAt, 0, u.GroupID, change{Type: "group_update", By: person(u.User), Text: clip(u.Title+": "+u.Content, shortText), URL: c.link(u.ImageURL)})
+	}
+	for _, h := range renames {
+		add(h.CreatedAt, h.AnimalID, 0, change{Type: "rename", Text: fmt.Sprintf("Renamed from %s to %s", h.OldName, h.NewName)})
+	}
+	for _, a := range statuses {
+		text := "Status is now " + a.Status
+		if a.LastStatusChange.Sub(a.CreatedAt).Abs() < time.Minute {
+			text = "Added to the portal as " + a.Status
+		}
+		add(*a.LastStatusChange, a.ID, a.GroupID, change{Type: "status_change", Text: text})
+	}
+	for _, b := range incidents {
+		text := "Bite quarantine started " + c.date(&b.StartDate)
+		if b.IncidentDetails != "" {
+			text += ": " + b.IncidentDetails
+		}
+		add(b.CreatedAt, b.AnimalID, 0, change{Type: "bite_incident", Text: clip(text, shortText)})
+	}
+
+	// Stable, so ties keep each query's order and pages don't overlap.
+	slices.SortStableFunc(events, func(a, b event) int {
+		return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.Type, b.Type))
+	})
+	truncated = len(events) > offset+limit
+	events = events[min(offset, len(events)):min(offset+limit, len(events))]
+
+	var animalIDs []uint
+	for _, e := range events {
+		if e.animalID != 0 {
+			animalIDs = append(animalIDs, e.animalID)
+		}
+	}
+	var animals []models.Animal
+	if len(animalIDs) > 0 {
+		if err := c.db.Select("id, name, group_id").Where("id IN ?", animalIDs).Find(&animals).Error; err != nil {
+			return nil, false, err
+		}
+	}
+	byID := make(map[uint]models.Animal, len(animals))
+	for _, a := range animals {
+		byID[a.ID] = a
+	}
+	out := []change{}
+	for _, e := range events {
+		ch := e.change
+		ch.At = c.moment(e.at)
+		ch.Group = c.groupName(e.groupID)
+		if a, ok := byID[e.animalID]; ok {
+			ch.AnimalID, ch.Animal, ch.Group = a.ID, a.Name, c.groupName(a.GroupID)
+		}
+		out = append(out, ch)
+	}
+	return out, truncated, nil
+}

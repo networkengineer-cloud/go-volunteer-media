@@ -751,7 +751,8 @@ const AnimalDetailPage: React.FC = () => {
                         <div key={episode.id} className="bq-history-item">
                           <p className="bq-history-dates">
                             {formatCalendarDate(episode.start_date, 'long')}
-                            {episode.end_date && ` – ${formatCalendarDate(episode.end_date, 'long')}`}
+                            {' – '}
+                            {episode.end_date ? formatCalendarDate(episode.end_date, 'long') : 'end date unknown'}
                           </p>
                           {episode.incident_details && (
                             <p className="bq-history-details">{episode.incident_details}</p>

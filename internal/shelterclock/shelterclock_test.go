@@ -50,6 +50,16 @@ func TestDateOf(t *testing.T) {
 	}
 }
 
+func TestStoredDate(t *testing.T) {
+	chicago, _ := ParseZone("America/Chicago")
+	picked := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	for _, stored := range []time.Time{picked, time.Date(2026, 9, 30, 3, 30, 0, 0, time.UTC)} {
+		if got := StoredDate(stored, chicago); !got.Equal(picked) {
+			t.Errorf("StoredDate(%s) = %s, want %s", stored, got, picked)
+		}
+	}
+}
+
 func TestWeekStart(t *testing.T) {
 	for in, want := range map[string]string{
 		"2026-09-27": "2026-09-27", // Sunday

@@ -25,10 +25,12 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/database"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/featureflag"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/groupme"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/lifecycle"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/mcpserver"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/ratelimit"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
@@ -223,6 +225,11 @@ func main() {
 	// with multiple replicas - the delete is idempotent.
 	authRateLimiter := ratelimit.New(db)
 	stopRateLimitSweep := authRateLimiter.StartSweep(10*time.Minute, time.Hour)
+
+	// LaunchDarkly, for features rolled out to particular users. Connects in
+	// the background; without LAUNCHDARKLY_SDK_KEY every such feature is off.
+	flags := featureflag.NewFromEnv()
+	defer flags.Close()
 
 	// Load embedded frontend assets at startup
 	distFS, err := fs.Sub(frontend.DistFS, "dist")
@@ -580,6 +587,14 @@ func main() {
 		// Authorization is checked within the handlers
 		protected.GET("/bulk-animals", handlers.GetAllAnimals(db))
 		protected.POST("/bulk-animals/bulk-update", handlers.BulkUpdateAnimals(db))
+	}
+
+	// MCP server, so Claude can read the portal as a signed-in user. A pilot:
+	// 404 unless the LaunchDarkly flag mcp-pilot is on (see docs/MCP.md).
+	if mcpServer, err := mcpserver.New(db, flags, authRateLimiter, mcpserver.BaseURL()); err != nil {
+		logger.Error("MCP server not started; check FRONTEND_URL", err)
+	} else {
+		mcpServer.RegisterRoutes(router, middleware.AuthRequired(db), spaShell(indexBytes))
 	}
 
 	registerFrontendRoutes(router, distFS, indexBytes, assetsSubFS)

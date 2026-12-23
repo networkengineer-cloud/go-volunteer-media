@@ -111,6 +111,16 @@ func Location(db *gorm.DB) *time.Location {
 	return loc
 }
 
+// StoredDate returns the calendar date a stored column stands for, as UTC
+// midnight. Dates people picked are already stored that way, but ones filled in
+// with "now" are instants, which can already be the next day in UTC.
+func StoredDate(t time.Time, loc *time.Location) time.Time {
+	if u := t.UTC(); u.Equal(u.Truncate(24 * time.Hour)) {
+		return u
+	}
+	return DateOf(t, loc)
+}
+
 // DateOf returns the calendar date that instant t falls on in loc, as UTC
 // midnight of that date.
 func DateOf(t time.Time, loc *time.Location) time.Time {

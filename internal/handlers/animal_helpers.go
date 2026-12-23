@@ -12,6 +12,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // NullableTime is a custom type that handles empty strings from JSON
@@ -126,12 +127,12 @@ func resolveQuarantineEndDate(start *time.Time, reqEnd NullableTime) (*time.Time
 
 // resolveNewQuarantineDates determines the start and end dates to store when an
 // animal enters bite_quarantine — via CreateAnimal, or a status transition into it
-// in UpdateAnimal/UpdateAnimalAdmin. Start defaults to now when not provided in the
-// request; end is resolved by resolveQuarantineEndDate (explicit override,
+// in UpdateAnimal/UpdateAnimalAdmin. Start defaults to today, the shelter's current
+// date (see shelterclock), when not provided in the request; end is resolved by resolveQuarantineEndDate (explicit override,
 // validated against start, or the computed default). Used by all three write
 // paths so the "entering quarantine" resolution rule stays identical everywhere.
-func resolveNewQuarantineDates(now time.Time, req AnimalRequest) (start time.Time, end *time.Time, err error) {
-	start = now
+func resolveNewQuarantineDates(today time.Time, req AnimalRequest) (start time.Time, end *time.Time, err error) {
+	start = today
 	if req.QuarantineStartDate.Valid && req.QuarantineStartDate.Time != nil {
 		start = *req.QuarantineStartDate.Time
 	}
@@ -165,6 +166,56 @@ func resolveQuarantineDateEdits(currentStart *time.Time, req AnimalRequest) (new
 	return newStart, newEnd, nil
 }
 
+// statusChangeUpdates returns the columns to set when an animal's status changes
+// to newStatus, including the dates and quarantine fields that go with it.
+// Entering quarantine starts it today, the shelter's date at now, with the default
+// end date and no details left over from an earlier one. Used by UpdateAnimalAdmin and BulkUpdateAnimals.
+func statusChangeUpdates(newStatus string, now, today time.Time) map[string]interface{} {
+	updates := map[string]interface{}{"status": newStatus, "last_status_change": now}
+	switch newStatus {
+	case "available", "foster", "bite_quarantine", "under_vet_care", "under_behavior_mod":
+		// Vet care and behavior mod have no date field of their own;
+		// last_status_change is enough.
+		updates["foster_start_date"] = nil
+		updates["quarantine_start_date"] = nil
+		updates["quarantine_end_date"] = nil
+		updates["archived_date"] = nil
+	case "archived":
+		updates["archived_date"] = now
+	default:
+		return updates
+	}
+	// Approval and details only mean something during a quarantine.
+	updates["quarantine_approval_status"] = ""
+	updates["quarantine_approval_date"] = nil
+	updates["quarantine_incident_details"] = ""
+
+	switch newStatus {
+	case "foster":
+		updates["foster_start_date"] = now
+	case "bite_quarantine":
+		updates["quarantine_start_date"] = today
+		updates["quarantine_end_date"] = models.ComputeQuarantineEndDate(&today)
+	}
+	return updates
+}
+
+// lockAnimals makes the next query lock the animals it reads until tx ends, so
+// that edits at the same time can't undo each other or leave bite incidents that
+// disagree with the animal's status. Notes and media can still be added.
+func lockAnimals(tx *gorm.DB) *gorm.DB {
+	return tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
+}
+
+// currentBQIncident selects the incident of an animal's current quarantine: its
+// newest one, if still open. Bulk edits used to leave incidents open for good,
+// so an older open one belongs to a quarantine that ended on an unknown date and
+// must not be given this one's dates.
+func currentBQIncident(db *gorm.DB, animalID uint) *gorm.DB {
+	newest := db.Model(&models.AnimalBQIncident{}).Select("MAX(id)").Where("animal_id = ?", animalID)
+	return db.Model(&models.AnimalBQIncident{}).Where("id = (?) AND end_date IS NULL", newest)
+}
+
 // resolveBQExitEndDate determines the end date to stamp on the AnimalBQIncident row
 // being closed when an animal exits bite_quarantine. An explicit end date from the
 // request — typically confirmed by staff via the exit-confirmation modal — is used
@@ -176,30 +227,30 @@ func resolveQuarantineDateEdits(currentStart *time.Time, req AnimalRequest) (new
 // out quarantine for those animals — permanently stuck, since there's no other path
 // out — would be worse than accepting the confirmed date without a start-date check.
 // If there's no explicit end date, the animal's stored/computed QuarantineEndDate is
-// used, capped at now: an early exit (before that date arrives) stamps the incident
-// with the real closing moment instead of a future date, while a late closure (after
+// used, capped at today, the shelter's current date (see shelterclock): an early exit
+// (before that date arrives) stamps the incident with today instead of a future date, while a late closure (after
 // that date has already passed) stamps it with the originally-intended date rather
-// than the moment someone got around to closing it out. If there was no stored end
-// date either, now is used. Used by UpdateAnimal and UpdateAnimalAdmin so the
-// "closing" rule for a BQ incident stays identical across both write paths.
-func resolveBQExitEndDate(explicitEnd NullableTime, storedEnd *time.Time, storedStart *time.Time, now time.Time) (*time.Time, error) {
+// than the day someone got around to closing it out. If there was no stored end
+// date either, today is used. Used by UpdateAnimal, UpdateAnimalAdmin and
+// BulkUpdateAnimals (which has no explicit end date) so the "closing" rule for a
+// BQ incident stays identical across all write paths.
+func resolveBQExitEndDate(explicitEnd NullableTime, storedEnd *time.Time, storedStart *time.Time, today time.Time) (*time.Time, error) {
 	if explicitEnd.Valid && explicitEnd.Time != nil {
 		if storedStart != nil && quarantineEndBeforeStart(*explicitEnd.Time, *storedStart) {
 			return nil, fmt.Errorf("quarantine end date cannot be before start date")
 		}
 		return explicitEnd.Time, nil
 	}
-	if storedEnd != nil && !storedEnd.After(now) {
+	if storedEnd != nil && !storedEnd.After(today) {
 		return storedEnd, nil
 	}
-	return &now, nil
+	return &today, nil
 }
 
 // quarantineEndBeforeStart compares end and start by calendar day, not by exact
-// instant. Start defaults to time.Now() (a real timestamp, in the server's local
-// location) when omitted, while a date-only end date parses to UTC midnight —
-// comparing exact instants would wrongly reject a same-day end date submitted
-// alongside a defaulted start. Each value's calendar day is read in its own
+// instant. Older rows can hold the moment a quarantine was entered as their start,
+// while a date-only end date parses to UTC midnight — comparing exact instants
+// would wrongly reject an end date on the same day. Each value's calendar day is read in its own
 // location rather than forced to UTC, so a local time.Now() near a UTC day
 // boundary isn't shifted onto the wrong day.
 func quarantineEndBeforeStart(end, start time.Time) bool {

@@ -24,7 +24,7 @@ cd go-volunteer-media
 docker compose up -d postgres_dev
 
 # 3. In one terminal, start the backend
-go run cmd/api/main.go
+go run ./cmd/api
 
 # 4. In another terminal, start the frontend
 cd frontend
@@ -135,7 +135,7 @@ If email is not configured, the application will start normally but password res
 go mod download
 
 # Run the application
-go run cmd/api/main.go
+go run ./cmd/api
 ```
 
 The backend will:

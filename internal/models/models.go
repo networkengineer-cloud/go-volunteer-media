@@ -529,6 +529,7 @@ type AnimalNameHistory struct {
 
 // AnimalBQIncident records one bite-quarantine episode for an animal.
 // EndDate is nil while the episode is active; it is stamped when the animal leaves BQ.
+// Old rows can be open or have a wrong end date: read them through handlers.BQHistory.
 type AnimalBQIncident struct {
 	ID              uint       `gorm:"primaryKey" json:"id"`
 	CreatedAt       time.Time  `json:"created_at"`
