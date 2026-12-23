@@ -441,8 +441,7 @@ func checkAttention(t *testing.T, f *toolFixture) {
 	}
 }
 
-// Bulk edits used to leave incidents open, so an open one is only ongoing when
-// it is the animal's newest and the animal is in quarantine.
+// Old incidents that were left open or closed with a later quarantine's end date.
 func checkOpenIncidents(t *testing.T, f *toolFixture) {
 	add := func(name, status string, starts ...string) {
 		a := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, name, "Dog")
@@ -455,6 +454,15 @@ func checkOpenIncidents(t *testing.T, f *toolFixture) {
 	add("Left lately", "available", "2026-07-01")
 	add("Vet", "under_vet_care", "2026-01-05")
 	add("Again", "bite_quarantine", "2026-01-05", "2026-05-01")
+	// A release used to give every open incident its own end date.
+	sharedEnd := func(name, end string, starts ...string) {
+		add(name, "available", starts...)
+		must(t, f.db.Exec("UPDATE animal_bq_incidents SET end_date = ? WHERE animal_id = (SELECT id FROM animals WHERE name = ? AND group_id = ?)", day(t, end), name, f.dogs.ID).Error)
+	}
+	sharedEnd("Twice", "2026-07-10", "2026-01-05", "2026-07-01")
+	// Its first end date looks recent but is wrong, and the second bite is old.
+	sharedEnd("Stale", "2026-07-10", "2026-01-05", "2026-05-01")
+	must(t, f.db.Exec("UPDATE animal_bq_incidents SET end_date = ? WHERE start_date = ? AND end_date = ?", day(t, "2026-05-11"), day(t, "2026-05-01"), day(t, "2026-07-10")).Error)
 
 	c := f.at("2026-07-15T12:00:00-05:00")
 	summary, err := c.preShiftSummary(preShiftInput{})
@@ -462,7 +470,7 @@ func checkOpenIncidents(t *testing.T, f *toolFixture) {
 	states := func(bites []biteIncident) string {
 		var out []string
 		for _, b := range bites {
-			out = append(out, b.StartDate+" "+b.State)
+			out = append(out, strings.TrimSpace(b.StartDate+" "+b.State+" "+b.EndDate))
 		}
 		return strings.Join(out, ", ")
 	}
@@ -470,13 +478,16 @@ func checkOpenIncidents(t *testing.T, f *toolFixture) {
 	for _, a := range summary.Attention {
 		got[a.Name] = states(a.BiteIncidents)
 	}
-	want := map[string]string{"Left lately": "2026-07-01 end_unknown", "Vet": "", "Again": "2026-05-01 ongoing"}
+	want := map[string]string{"Left lately": "2026-07-01 end_unknown", "Vet": "", "Again": "2026-05-01 ongoing",
+		"Twice": "2026-07-01 ended 2026-07-10"}
 	if !maps.Equal(got, want) {
 		t.Errorf("attention: got %q, want %q", got, want)
 	}
 	for name, want := range map[string]string{
 		"Left long ago": "2026-01-05 end_unknown",
 		"Again":         "2026-01-05 end_unknown, 2026-05-01 ongoing",
+		"Twice":         "2026-01-05 end_unknown, 2026-07-01 ended 2026-07-10",
+		"Stale":         "2026-01-05 end_unknown, 2026-05-01 ended 2026-05-11",
 	} {
 		out, err := c.getAnimal(getAnimalInput{Name: name})
 		must(t, err)

@@ -345,6 +345,8 @@ func (c *call) preShiftSummary(in preShiftInput) (preShiftOutput, error) {
 	return out, nil
 }
 
+var attentionStatuses = []string{"bite_quarantine", "under_vet_care", "under_behavior_mod"}
+
 // attention lists the animals in quarantine, vet care or behavior
 // modification, and those with a recent bite.
 func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
@@ -354,7 +356,7 @@ func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
 	err := c.db.Preload("BQIncidents").Omit("protocol_document_data").
 		Where("group_id IN ?", groupIDs(groups)).
 		Where("status IN ? OR (status <> ? AND id IN (?))",
-			[]string{"bite_quarantine", "under_vet_care", "under_behavior_mod"}, "archived", bitten).
+			attentionStatuses, "archived", bitten).
 		Order("status, name, id").Limit(maxAttention + 1).Find(&animals).Error
 	if err != nil {
 		return nil, false, err
@@ -363,12 +365,16 @@ func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
 	out := []attention{}
 	for _, a := range animals[:min(len(animals), maxAttention)] {
 		item := attention{animalRef: c.ref(a), StatusSince: c.date(a.LastStatusChange), Quarantine: c.quarantine(a)}
-		for i, b := range c.incidents(a) {
-			row := a.BQIncidents[i]
-			ended := row.EndDate != nil && !row.EndDate.Before(recent)
-			if b.State == "ongoing" || ended || !row.StartDate.Before(recent) {
-				item.BiteIncidents = append(item.BiteIncidents, b)
+		bites, ongoing := handlers.BQHistory(a, c.loc)
+		for _, b := range bites {
+			ended := b.EndDate != nil && !b.EndDate.Before(recent)
+			if b.ID == ongoing || ended || !b.StartDate.Before(recent) {
+				item.BiteIncidents = append(item.BiteIncidents, c.biteIncident(b, ongoing))
 			}
+		}
+		// The query also finds end dates that BQHistory leaves out as wrong.
+		if len(item.BiteIncidents) == 0 && !slices.Contains(attentionStatuses, a.Status) {
+			continue
 		}
 		out = append(out, item)
 	}

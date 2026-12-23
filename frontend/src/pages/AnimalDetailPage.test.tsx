@@ -180,6 +180,21 @@ describe('AnimalDetailPage', () => {
     expect(await screen.findByText(/End: June 13, 2024/)).toBeInTheDocument();
   });
 
+  it('says so when nobody knows when a past quarantine ended', async () => {
+    const bite = { animal_id: 1, created_at: '2026-01-05T00:00:00Z' };
+    mockAnimal({
+      bq_incidents: [
+        { ...bite, id: 1, incident_details: 'old bite', start_date: '2026-01-05T00:00:00Z', end_date: null },
+        { ...bite, id: 2, incident_details: 'new bite', start_date: '2026-07-01T00:00:00Z', end_date: '2026-07-10T00:00:00Z' },
+      ],
+    });
+
+    renderDetailPage();
+
+    expect(await screen.findByText('January 5, 2026 – end date unknown')).toBeInTheDocument();
+    expect(screen.getByText('July 1, 2026 – July 10, 2026')).toBeInTheDocument();
+  });
+
   describe('comment deep-linking from search (?comment=<id>)', () => {
     beforeEach(() => {
       // jsdom doesn't implement scrollIntoView.

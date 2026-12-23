@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // UpdateAnimalAdmin updates an existing animal by ID (admin only, no group check needed)
@@ -41,8 +41,17 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 			return
 		}
 
+		// The animal and its bite incidents change together.
+		tx := dbCtx.Begin()
+		if err := tx.Error; err != nil {
+			logger.Error("Failed to update animal", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+			return
+		}
+		defer tx.Rollback() // does nothing once committed
+
 		var animal models.Animal
-		if err := dbCtx.Preload("Tags").First(&animal, animalID).Error; err != nil {
+		if err := lockAnimals(tx).Preload("Tags").First(&animal, animalID).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found"})
 			return
 		}
@@ -154,15 +163,59 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 			return
 		}
 
-		if err := dbCtx.Model(&animal).Updates(updates).Error; err != nil {
+		if err := tx.Model(&animal).Updates(updates).Error; err != nil {
 			logger.Error("Failed to update animal", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
 			return
 		}
 
 		// Reload animal to get updated data
-		if err := dbCtx.Preload("Tags").First(&animal, animalID).Error; err != nil {
+		if err := tx.Preload("Tags").First(&animal, animalID).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload animal"})
+			return
+		}
+
+		if enteredQuarantine {
+			incidentDetails := ""
+			if req.QuarantineIncidentDetails != nil {
+				incidentDetails = *req.QuarantineIncidentDetails
+			}
+			if err := tx.Create(&models.AnimalBQIncident{
+				AnimalID:        animal.ID,
+				IncidentDetails: incidentDetails,
+				StartDate:       bqStartDate,
+			}).Error; err != nil {
+				logger.Error("Failed to record BQ incident", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+				return
+			}
+		}
+		if leftQuarantine {
+			if err := currentBQIncident(tx, animal.ID).Update("end_date", incidentEndDateAtExit).Error; err != nil {
+				logger.Error("Failed to close BQ incident", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+				return
+			}
+		}
+		if !enteredQuarantine && !leftQuarantine && animal.Status == "bite_quarantine" {
+			incidentUpdates := map[string]interface{}{}
+			if req.QuarantineIncidentDetails != nil {
+				incidentUpdates["incident_details"] = *req.QuarantineIncidentDetails
+			}
+			if bqStartDateEdit != nil {
+				incidentUpdates["start_date"] = *bqStartDateEdit
+			}
+			if len(incidentUpdates) > 0 {
+				if err := currentBQIncident(tx, animal.ID).Updates(incidentUpdates).Error; err != nil {
+					logger.Error("Failed to update BQ incident", err)
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+					return
+				}
+			}
+		}
+		if err := tx.Commit().Error; err != nil {
+			logger.Error("Failed to update animal", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
 			return
 		}
 
@@ -177,37 +230,7 @@ func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedd
 		}
 
 		if enteredQuarantine {
-			incidentDetails := ""
-			if req.QuarantineIncidentDetails != nil {
-				incidentDetails = *req.QuarantineIncidentDetails
-			}
-			if err := dbCtx.Create(&models.AnimalBQIncident{
-				AnimalID:        animal.ID,
-				IncidentDetails: incidentDetails,
-				StartDate:       bqStartDate,
-			}).Error; err != nil {
-				logger.Error("Failed to record BQ incident", err)
-			}
 			sendQuarantineNotificationEmail(db, emailService, &animal)
-		}
-		if leftQuarantine {
-			if err := currentBQIncident(dbCtx, animal.ID).Update("end_date", incidentEndDateAtExit).Error; err != nil {
-				logger.Error("Failed to close BQ incident", err)
-			}
-		}
-		if !enteredQuarantine && !leftQuarantine && animal.Status == "bite_quarantine" {
-			incidentUpdates := map[string]interface{}{}
-			if req.QuarantineIncidentDetails != nil {
-				incidentUpdates["incident_details"] = *req.QuarantineIncidentDetails
-			}
-			if bqStartDateEdit != nil {
-				incidentUpdates["start_date"] = *bqStartDateEdit
-			}
-			if len(incidentUpdates) > 0 {
-				if err := currentBQIncident(dbCtx, animal.ID).Updates(incidentUpdates).Error; err != nil {
-					logger.Error("Failed to update BQ incident", err)
-				}
-			}
 		}
 
 		logger.WithFields(map[string]interface{}{
@@ -313,6 +336,14 @@ func BulkUpdateAnimals(db *gorm.DB) gin.HandlerFunc {
 // gets the same dates and bite incident records as from a single-animal update;
 // one that already has the status keeps its dates.
 func bulkUpdateAnimals(tx *gorm.DB, req BulkUpdateAnimalsRequest, now time.Time) error {
+	// Locked in ID order before any update, so that two bulk edits of the same
+	// animals wait for each other instead of deadlocking.
+	var animals []models.Animal
+	if err := lockAnimals(tx).
+		Select("id", "status", "quarantine_start_date", "quarantine_end_date").
+		Where("id IN ?", req.AnimalIDs).Order("id").Find(&animals).Error; err != nil {
+		return err
+	}
 	if req.GroupID != nil {
 		if err := tx.Model(&models.Animal{}).Where("id IN ?", req.AnimalIDs).Update("group_id", *req.GroupID).Error; err != nil {
 			return err
@@ -322,14 +353,7 @@ func bulkUpdateAnimals(tx *gorm.DB, req BulkUpdateAnimalsRequest, now time.Time)
 		return nil
 	}
 
-	// Locked, so that two edits at once can't both open or close an incident.
-	var changing []models.Animal
-	if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
-		Select("id", "status", "quarantine_start_date", "quarantine_end_date").
-		Where("id IN ? AND status <> ?", req.AnimalIDs, *req.Status).
-		Order("id").Find(&changing).Error; err != nil {
-		return err
-	}
+	changing := slices.DeleteFunc(animals, func(a models.Animal) bool { return a.Status == *req.Status })
 	if len(changing) == 0 {
 		return nil
 	}

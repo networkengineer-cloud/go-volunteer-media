@@ -110,8 +110,11 @@ So a flag you turn off during an outage can look on for that long.
 - Only an animal's latest status change is known. Edits to other profile fields,
   or to existing notes, aren't recorded.
 - Bulk edits used to leave bite incidents open and record none for animals moved
-  into quarantine. Claude is told the end date of those old incidents is
-  unknown. An animal already in quarantine through a bulk edit can still show
+  into quarantine, and the next release then closed every open incident with its
+  own end date. Claude and the animal's page say the end date is unknown when an
+  incident was left open, or "ended" after a later one began. If that later
+  quarantine was never recorded, the wrong end date can't be told apart and is
+  still shown. An animal already in quarantine through a bulk edit can still show
   missing or old dates until someone corrects them on its edit page.
 - Photos and videos are links, not files.
 

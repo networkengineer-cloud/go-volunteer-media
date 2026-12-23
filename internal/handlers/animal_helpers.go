@@ -12,6 +12,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // NullableTime is a custom type that handles empty strings from JSON
@@ -197,6 +198,13 @@ func statusChangeUpdates(newStatus string, now time.Time) map[string]interface{}
 		updates["quarantine_end_date"] = models.ComputeQuarantineEndDate(&now)
 	}
 	return updates
+}
+
+// lockAnimals makes the next query lock the animals it reads until tx ends, so
+// that edits at the same time can't undo each other or leave bite incidents that
+// disagree with the animal's status. Notes and media can still be added.
+func lockAnimals(tx *gorm.DB) *gorm.DB {
+	return tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
 }
 
 // currentBQIncident selects the incident of an animal's current quarantine: its

@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"cmp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -44,6 +48,37 @@ func GroupAnimalsQuery(db *gorm.DB, groupID any, status, name string) *gorm.DB {
 // AnimalProfileQuery preloads what an animal's profile shows.
 func AnimalProfileQuery(db *gorm.DB) *gorm.DB {
 	return db.Preload("Tags").Preload("NameHistory").Preload("Scripts")
+}
+
+// BQHistory returns an animal's bite incidents, which must all be loaded, in the
+// order they were recorded, and the ID of the ongoing one (0 if none). The rest
+// are over; one without an end date ended on an unknown date.
+//
+// Bulk edits used to leave incidents open, so an open one is only ongoing when
+// it is the newest and the animal is in quarantine. The next release then gave
+// every open incident its own end date, so an end date after a later incident
+// started is wrong and is left out.
+func BQHistory(a models.Animal, loc *time.Location) (history []models.AnimalBQIncident, ongoing uint) {
+	history = slices.Clone(a.BQIncidents)
+	slices.SortFunc(history, func(x, y models.AnimalBQIncident) int { return cmp.Compare(x.ID, y.ID) })
+	for i := range history {
+		b := &history[i]
+		if b.EndDate == nil {
+			if i == len(history)-1 && a.Status == "bite_quarantine" {
+				ongoing = b.ID
+			}
+			continue
+		}
+		start, end := shelterclock.StoredDate(b.StartDate, loc), shelterclock.StoredDate(*b.EndDate, loc)
+		for _, later := range history[i+1:] {
+			// One recorded later but dated earlier says nothing about this one.
+			if next := shelterclock.StoredDate(later.StartDate, loc); !next.Before(start) && end.After(next) {
+				b.EndDate = nil
+				break
+			}
+		}
+	}
+	return history, ongoing
 }
 
 // AnimalImagesQuery selects images with their uploader but without the image

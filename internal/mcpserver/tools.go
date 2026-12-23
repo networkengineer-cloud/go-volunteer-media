@@ -201,17 +201,12 @@ func (c *call) moment(t time.Time) string { return t.In(c.loc).Format(time.RFC33
 
 const dateLayout = "2006-01-02"
 
-// date renders a column that holds a calendar date. Dates people picked are
-// stored as UTC midnight, but ones filled in with "now" are instants, which can
-// already be the next day in UTC.
+// date renders a column that holds a calendar date.
 func (c *call) date(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	if u := t.UTC(); u.Equal(u.Truncate(24 * time.Hour)) {
-		return u.Format(dateLayout)
-	}
-	return t.In(c.loc).Format(dateLayout)
+	return shelterclock.StoredDate(*t, c.loc).Format(dateLayout)
 }
 
 // clip shortens text to max characters, saying so.
@@ -413,7 +408,10 @@ func (c *call) details(a models.Animal, limit int) (*animalDetails, error) {
 	for _, h := range a.NameHistory {
 		d.PastNames = append(d.PastNames, rename{At: c.moment(h.CreatedAt), From: h.OldName, To: h.NewName})
 	}
-	d.BiteIncidents = c.incidents(a)
+	bites, ongoing := handlers.BQHistory(a, c.loc)
+	for _, b := range bites {
+		d.BiteIncidents = append(d.BiteIncidents, c.biteIncident(b, ongoing))
+	}
 	for _, sc := range a.Scripts {
 		d.Scripts = append(d.Scripts, sc.Title)
 	}
@@ -504,26 +502,15 @@ func (c *call) quarantine(a models.Animal) *quarantine {
 	}
 }
 
-// incidents lists the animal's bite incidents, which must all be loaded. One
-// without an end date is not always ongoing: bulk edits used to leave them open.
-// Only the newest can be, and only while the animal is in quarantine.
-func (c *call) incidents(a models.Animal) []biteIncident {
-	var newest uint
-	for _, b := range a.BQIncidents {
-		newest = max(newest, b.ID)
+func (c *call) biteIncident(b models.AnimalBQIncident, ongoing uint) biteIncident {
+	state := "ended"
+	switch {
+	case b.ID == ongoing:
+		state = "ongoing"
+	case b.EndDate == nil:
+		state = "end_unknown"
 	}
-	var out []biteIncident
-	for _, b := range a.BQIncidents {
-		state := "end_unknown"
-		switch {
-		case b.EndDate != nil:
-			state = "ended"
-		case a.Status == "bite_quarantine" && b.ID == newest:
-			state = "ongoing"
-		}
-		out = append(out, biteIncident{StartDate: c.date(&b.StartDate), EndDate: c.date(b.EndDate), State: state, Details: clip(b.IncidentDetails, shortText)})
-	}
-	return out
+	return biteIncident{StartDate: c.date(&b.StartDate), EndDate: c.date(b.EndDate), State: state, Details: clip(b.IncidentDetails, shortText)}
 }
 
 func age(a models.Animal) string {
