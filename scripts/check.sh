@@ -159,7 +159,8 @@ frontend_checks() {
     broken eslint "eslint didn't produce a report"
   fi
 
-  npx vitest run --reporter=default --reporter=json --outputFile.json="$WORK/vitest.json" > "$WORK/vitest.log" 2>&1; code=$?
+  # Vitest's 5 seconds is too short for the slowest tests while Go compiles on the same 2 cores.
+  npx vitest run --testTimeout=20000 --reporter=default --reporter=json --outputFile.json="$WORK/vitest.json" > "$WORK/vitest.log" 2>&1; code=$?
   if [[ -s "$WORK/vitest.json" ]]; then
     jq -r --arg root "$ROOT/" '.testResults[] | (.name | ltrimstr($root)) as $f
       | if .status == "failed" and ([.assertionResults[] | select(.status == "failed")] | length) == 0 then "\($f) (failed to load)"
