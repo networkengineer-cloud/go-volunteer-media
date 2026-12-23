@@ -403,7 +403,7 @@
       "type": "timeseries",
       "title": "5xx by route",
       "id": 9,
-      "description": "An empty http_route is a request that matched no route (SPA fallback or 404).",
+      "description": "http_route \"unmatched\" is a request that matched no route (SPA deep link or 404).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

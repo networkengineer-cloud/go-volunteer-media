@@ -34,7 +34,7 @@ actually hit (about 156 routes are registered) and one `server_address`.
 ### Automatic: HTTP server (otelgin v0.69.0, `cmd/api/main.go`)
 
 Labels on all three: `http_request_method`, `http_route` (the Gin route
-template, so it stays bounded; empty for the SPA fallback and 404s),
+template, so it stays bounded; `unmatched` for SPA deep links and 404s),
 `http_response_status_code`, `url_scheme`, `server_address` (from the Host
 header), `server_port`, `network_protocol_name`, `network_protocol_version`.
 
