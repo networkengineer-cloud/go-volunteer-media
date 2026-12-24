@@ -111,9 +111,8 @@ func TestAdminResetUserPassword_GroupAdminCannotEscalateViaSharedGroup(t *testin
 	// administers group C, which admin does not administer.
 	AddUserToGroupWithAdmin(t, db, target.ID, groupA.ID, false)
 	AddUserToGroupWithAdmin(t, db, target.ID, groupC.ID, true)
-	// Sanity check: a target who is merely a plain member of a second group
-	// (no admin rights anywhere) is still manageable - the rule only blocks
-	// targets who are themselves group admins elsewhere.
+	// Sanity check: a plain member of only the shared group is still
+	// manageable.
 	AddUserToGroupWithAdmin(t, db, member.ID, groupA.ID, false)
 
 	reset := func(userID uint) *httptest.ResponseRecorder {
@@ -143,6 +142,74 @@ func TestAdminResetUserPassword_GroupAdminCannotEscalateViaSharedGroup(t *testin
 
 	if w := reset(member.ID); w.Code != http.StatusOK {
 		t.Fatalf("resetting a plain member of a shared group: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestGroupAdminCannotControlMemberOfForeignGroup: an account opens every
+// group its owner is in, so an admin of only one of those groups must not be
+// able to set its password, change how it signs in, or delete it. Actions that
+// don't hand over the account stay available to them.
+func TestGroupAdminCannotControlMemberOfForeignGroup(t *testing.T) {
+	db := SetupTestDB(t)
+	admin := CreateTestUser(t, db, "groupadmin", "ga@example.com", "password123", false)
+	adminOfBoth := CreateTestUser(t, db, "adminofboth", "aob@example.com", "password123", false)
+	target := CreateTestUser(t, db, "volunteer", "v@example.com", "password123", false)
+	dogs := CreateTestGroup(t, db, "Dogs", "")
+	cats := CreateTestGroup(t, db, "Cats", "")
+	AddUserToGroupWithAdmin(t, db, admin.ID, dogs.ID, true)
+	AddUserToGroupWithAdmin(t, db, adminOfBoth.ID, dogs.ID, true)
+	AddUserToGroupWithAdmin(t, db, adminOfBoth.ID, cats.ID, true)
+	AddUserToGroupWithAdmin(t, db, target.ID, dogs.ID, false)
+	AddUserToGroupWithAdmin(t, db, target.ID, cats.ID, false)
+
+	reload := func() models.User {
+		var u models.User
+		if err := db.Unscoped().First(&u, target.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	before := reload()
+
+	reset, update, remove, unlock := AdminResetUserPassword(db), GroupAdminUpdateUser(db), GroupAdminDeleteUser(db), UnlockUserAccount(db)
+	for _, tc := range []struct {
+		name    string
+		caller  uint
+		handler gin.HandlerFunc
+		body    string
+		want    int
+	}{
+		{"reset password", admin.ID, reset, `{"new_password":"newpassword123"}`, http.StatusForbidden},
+		{"change email", admin.ID, update, `{"email":"new@example.com"}`, http.StatusForbidden},
+		{"change username", admin.ID, update, `{"email":"v@example.com","username":"renamed"}`, http.StatusForbidden},
+		{"delete", admin.ID, remove, ``, http.StatusForbidden},
+		{"change name only", admin.ID, update, `{"email":"v@example.com","username":"Volunteer","first_name":"Val"}`, http.StatusOK},
+		{"unlock", admin.ID, unlock, ``, http.StatusOK},
+		{"admin of both groups changes email", adminOfBoth.ID, update, `{"email":"new@example.com"}`, http.StatusOK},
+		{"admin of both groups resets password", adminOfBoth.ID, reset, `{"new_password":"newpassword123"}`, http.StatusOK},
+		{"admin of both groups deletes", adminOfBoth.ID, remove, ``, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("user_id", tc.caller)
+			c.Set("is_admin", false)
+			c.Params = gin.Params{{Key: "userId", Value: itoa(target.ID)}}
+			c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(tc.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			tc.handler(c)
+
+			if w.Code != tc.want {
+				t.Fatalf("expected %d, got %d: %s", tc.want, w.Code, w.Body.String())
+			}
+			if tc.want == http.StatusForbidden {
+				after := reload()
+				if after.Password != before.Password || after.Email != before.Email || after.Username != before.Username || after.DeletedAt.Valid {
+					t.Fatal("account changed despite the 403")
+				}
+			}
+		})
 	}
 }
 

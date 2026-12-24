@@ -203,9 +203,9 @@ func GroupAdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Site admins can delete anyone; group admins only non-admin members
-		// of a group they administer
-		if !callerCanManageUser(c, db, &target, manageUserDenials{
+		// Site admins can delete anyone; group admins only non-admin users
+		// all of whose groups they administer
+		if !callerCanControlUser(c, db, &target, manageUserDenials{
 			targetIsSiteAdmin: "Cannot delete a site admin",
 			targetHasNoGroups: "Access denied",
 			noSharedGroup:     "Access denied",
@@ -666,7 +666,7 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 			}
 		}
 
-		if !isSelf && !callerCanManageUser(c, db, &user, manageUserDenials{
+		if !isSelf && !callerCanControlUser(c, db, &user, manageUserDenials{
 			targetIsSiteAdmin: "Group admins cannot reset passwords for site admins",
 			targetHasNoGroups: "You must be a site admin or group admin to reset passwords",
 			noSharedGroup:     "You must be a site admin or group admin to reset passwords",
@@ -815,6 +815,12 @@ func isTargetSiteAdmin(user *models.User) bool {
 	return user.IsAdmin
 }
 
+// changesSignIn reports whether req would change user's email or username.
+func changesSignIn(user *models.User, req UpdateUserRequest) bool {
+	return req.Email != user.Email ||
+		(req.Username != "" && strings.ToLower(strings.TrimSpace(req.Username)) != strings.ToLower(user.Username))
+}
+
 // GroupAdminUpdateUser allows a group admin to update a user's information for users in their groups
 func GroupAdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -859,7 +865,14 @@ func GroupAdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 		// permissive because the user already exists in those groups — the group admin
 		// is only modifying profile fields, not group assignments.
 		// Users without groups can only be managed by site admins.
-		if !callerCanManageUser(c, db, &user, manageUserDenials{
+		//
+		// A new email or username changes how the account signs in (password
+		// resets go to the email), so that needs admin of ALL the target's groups.
+		check := callerCanManageUser
+		if changesSignIn(&user, req) {
+			check = callerCanControlUser
+		}
+		if !check(c, db, &user, manageUserDenials{
 			targetIsSiteAdmin: "Group admins cannot modify site admins",
 			targetHasNoGroups: "Cannot update users with no group assignments. Please contact a site administrator.",
 			noSharedGroup:     "You must be a site admin or group admin to update user information",

@@ -314,13 +314,19 @@ const (
 	// that account's admin rights in a different group the original caller
 	// never administered - a lateral privilege escalation.
 	DenyTargetAdminsOtherGroup
+	// DenyTargetInOtherGroup: the target belongs, even as a plain member, to
+	// at least one (non-soft-deleted) group the caller does not administer.
+	// Returned only by CheckControlUser.
+	DenyTargetInOtherGroup
 )
 
 // ErrNoSubject is returned when there is no authenticated caller.
 var ErrNoSubject = errors.New("authz: no authenticated caller")
 
 // CheckManageUser decides whether s may manage target's account (update
-// profile, reset password, resend invitation, unlock). Site admins may
+// names and phone number, resend invitation, unlock). Actions that would let
+// the caller sign in as the target, or that delete the account, need the
+// stricter CheckControlUser. Site admins may
 // manage anyone. Otherwise the caller needs ManageMembers in at least one of
 // the target's groups, the target must not be a site admin, and the target
 // must not be a group admin of any (non-soft-deleted) group the caller does
@@ -370,6 +376,61 @@ func CheckManageUser(ctx context.Context, db *gorm.DB, s Subject, target *models
 		}
 	}
 	return UserAllowed, nil
+}
+
+// CheckControlUser decides whether s may take control of target's account:
+// set its password, change its email or username, or delete it. An account
+// opens every group its owner belongs to, so on top of CheckManageUser the
+// caller must have ManageMembers in all of the target's groups, not just one.
+// The caller's own account is exempt from that extra rule. target.Groups must
+// be loaded.
+func CheckControlUser(ctx context.Context, db *gorm.DB, s Subject, target *models.User) (UserDenial, error) {
+	denial, err := CheckManageUser(ctx, db, s, target)
+	if err != nil || denial != UserAllowed || target.ID == s.UserID {
+		return denial, err
+	}
+	scope, err := GroupsWhere(ctx, db, s, ManageMembers)
+	if err != nil {
+		return DenyNoSharedAdminGroup, err
+	}
+	for _, g := range target.Groups {
+		if !scope.Contains(g.ID) {
+			return DenyTargetInOtherGroup, nil
+		}
+	}
+	return UserAllowed, nil
+}
+
+// CallerManagesGroupOf reports whether the caller has ManageMembers in at
+// least one group userID already belongs to (always true for site admins).
+// Handlers use it before adding an existing user to a group: membership gives
+// that group's admins rights over the user, so an admin cannot create it for
+// someone they have no standing with. Like CallerCan, it fails closed.
+func CallerManagesGroupOf(c *gin.Context, db *gorm.DB, userID uint) bool {
+	s, ok := SubjectFromContext(c)
+	if !ok {
+		return false
+	}
+	ctx := requestContext(c)
+	scope, err := GroupsWhere(ctx, db, s, ManageMembers)
+	if err == nil && scope.All {
+		return true
+	}
+	var shared int64
+	if err == nil && !scope.Empty() {
+		err = db.WithContext(ctx).
+			Model(&models.UserGroup{}).
+			Where("user_id = ? AND group_id IN ?", userID, scope.GroupIDs).
+			Count(&shared).Error
+	}
+	if err != nil {
+		logging.WithFields(map[string]interface{}{
+			"user_id":        s.UserID,
+			"target_user_id": userID,
+		}).Error("shared group lookup failed", err)
+		return false
+	}
+	return shared > 0
 }
 
 // groupAdminGroupIDs returns the IDs of the (non-soft-deleted) groups in

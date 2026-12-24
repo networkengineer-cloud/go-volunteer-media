@@ -113,8 +113,8 @@ bulk "move to group X" must check X is in scope).
 
 ### Managing another user's account
 
-Updating, resetting the password of, resending the invitation for,
-unlocking, or deleting another user goes through `authz.CheckManageUser`
+Updating the names or phone number of, resending the invitation for, or
+unlocking another user goes through `authz.CheckManageUser`
 (via `callerCanManageUser` in handlers). Site admins may manage anyone; a
 group admin may manage a non-site-admin who belongs to a group where the
 caller has `ManageMembers` - **and** who is not a group admin of any other
@@ -124,12 +124,22 @@ That second clause blocks a lateral privilege escalation: without it, a
 dogs admin could reset the password of a volunteer who happens to also
 share the dogs group but is a group admin of cats, log in as them, and
 walk away with cats admin rights - despite never having administered cats.
-The caller still doesn't need to administer *every* group the target
-merely belongs to as a plain member (a dogs admin can still reset a
+For the actions above the caller doesn't need to administer *every* group the
+target merely belongs to as a plain member (a dogs admin can still unlock a
 volunteer who is in both dogs and cats) - only every group the target is
 themselves a group admin of. This denial is `authz.DenyTargetAdminsOtherGroup`;
 `callerCanManageUser` gives it one fixed 403 message rather than a
 per-endpoint one, since the escalation it blocks is the same everywhere.
+
+Setting a password, changing an email or username, or deleting an account
+goes through the stricter `authz.CheckControlUser` (`callerCanControlUser`):
+the caller must administer **every** group the target belongs to, because
+the account opens all of them. Otherwise the denial is
+`authz.DenyTargetInOtherGroup`.
+
+Adding an existing user to a group needs `ManageMembers` in that group
+**and** `authz.CallerManagesGroupOf`: the user must already be in a group
+the caller administers. Anyone else has to be added by a site admin.
 
 ## Route-level tiers (middleware)
 
@@ -171,9 +181,11 @@ per-endpoint one, since the escalation it blocks is the same everywhere.
 ## Key files
 
 - `internal/authz/authz.go` — roles, actions, policy, `CallerCan`,
-  `CallerRole`, `GroupsWhere`, `CheckManageUser`
+  `CallerRole`, `GroupsWhere`, `CheckManageUser`, `CheckControlUser`,
+  `CallerManagesGroupOf`
 - `internal/authz/authz_test.go` — the policy matrix and resolution tests
-- `internal/handlers/authz.go` — `callerCan`, `callerCanManageUser`
+- `internal/handlers/authz.go` — `callerCan`, `callerCanManageUser`,
+  `callerCanControlUser`
 - `internal/middleware/middleware.go` — `AuthRequired()`, `AdminRequired()`,
   `GetUserID()`
 - `internal/models/models.go` — `UserGroup` (`IsGroupAdmin`), `User` (`IsAdmin`)

@@ -1246,17 +1246,49 @@ func TestAddMemberToGroup(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name: "group admin can add user to their group",
+			name: "group admin can add a user from another group they administer",
 			setupFunc: func(db *gorm.DB) (*models.User, *models.User, *models.Group) {
 				groupAdmin := createGroupTestUser(t, db, "groupadmin", "groupadmin@test.com", false)
 				user := createGroupTestUser(t, db, "user", "user@test.com", false)
 				group := createTestGroup(t, db, "Test Group", "Description")
-				// Make groupAdmin a group admin
+				other := createTestGroup(t, db, "Other Group", "Description")
 				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: group.ID, IsGroupAdmin: true})
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: other.ID, IsGroupAdmin: true})
+				db.Create(&models.UserGroup{UserID: user.ID, GroupID: other.ID})
 				return groupAdmin, user, group
 			},
 			isAdmin:        false,
 			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "group admin cannot add a user from a group they do not administer",
+			setupFunc: func(db *gorm.DB) (*models.User, *models.User, *models.Group) {
+				groupAdmin := createGroupTestUser(t, db, "groupadmin", "groupadmin@test.com", false)
+				user := createGroupTestUser(t, db, "user", "user@test.com", false)
+				group := createTestGroup(t, db, "Test Group", "Description")
+				other := createTestGroup(t, db, "Other Group", "Description")
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: group.ID, IsGroupAdmin: true})
+				// Sharing a group as a fellow member is not enough
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: other.ID})
+				db.Create(&models.UserGroup{UserID: user.ID, GroupID: other.ID})
+				return groupAdmin, user, group
+			},
+			isAdmin:        false,
+			expectedStatus: http.StatusForbidden,
+			expectedError:  "already in a group you administer",
+		},
+		{
+			name: "group admin cannot add a user who is in no group",
+			setupFunc: func(db *gorm.DB) (*models.User, *models.User, *models.Group) {
+				groupAdmin := createGroupTestUser(t, db, "groupadmin", "groupadmin@test.com", false)
+				user := createGroupTestUser(t, db, "user", "user@test.com", false)
+				group := createTestGroup(t, db, "Test Group", "Description")
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: group.ID, IsGroupAdmin: true})
+				return groupAdmin, user, group
+			},
+			isAdmin:        false,
+			expectedStatus: http.StatusForbidden,
+			expectedError:  "already in a group you administer",
 		},
 		{
 			name: "regular user cannot add members",
@@ -1305,6 +1337,14 @@ func TestAddMemberToGroup(t *testing.T) {
 
 			if w.Code != tt.expectedStatus {
 				t.Errorf("Expected status %d, got %d", tt.expectedStatus, w.Code)
+			}
+
+			if tt.expectedStatus == http.StatusOK || tt.expectedStatus == http.StatusForbidden {
+				var members int64
+				db.Model(&models.UserGroup{}).Where("user_id = ? AND group_id = ?", targetUser.ID, group.ID).Count(&members)
+				if added := members == 1; added != (tt.expectedStatus == http.StatusOK) {
+					t.Errorf("Status %d but target is a member: %v", w.Code, added)
+				}
 			}
 
 			if tt.expectedError != "" && !strings.Contains(w.Body.String(), tt.expectedError) {
