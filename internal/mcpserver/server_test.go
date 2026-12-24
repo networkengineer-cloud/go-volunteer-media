@@ -499,9 +499,18 @@ func TestClientSignsInAndUsesEveryTool(t *testing.T) {
 	handlers.AddUserToGroupWithAdmin(t, a.db, a.pilot.ID, group.ID, false)
 	animal := handlers.CreateTestAnimal(t, a.db, group.ID, "Biscuit", "Dog")
 	must(t, a.db.Create(&models.AnimalComment{AnimalID: animal.ID, UserID: a.other.ID, Content: "chewed the leash"}).Error)
+	must(t, a.db.Create(&models.AnimalImage{AnimalID: &animal.ID, UserID: a.other.ID, ImageURL: "/api/images/one"}).Error)
+	must(t, a.db.Create(&models.Update{GroupID: group.ID, UserID: a.other.ID, Title: "News", Content: "Open day"}).Error)
 	for day := range 7 {
-		must(t, a.db.Create(&models.ShiftSlot{UserID: a.pilot.ID, GroupID: group.ID, DayOfWeek: day, Hour: 10, Cadence: "weekly"}).Error)
+		for _, u := range []*models.User{a.pilot, a.other} {
+			must(t, a.db.Create(&models.ShiftSlot{UserID: u.ID, GroupID: group.ID, DayOfWeek: day, Hour: 10, Cadence: "weekly"}).Error)
+		}
 	}
+	must(t, a.db.Create(&models.ShiftCoverageRequest{GroupID: group.ID, RequestedByUserID: a.other.ID, Hour: 10, Priority: "normal",
+		Date: time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 3), Status: models.CoverageRequestOpen}).Error)
+	// Contact details are never returned, hidden or not.
+	const phone = "555-0142-7788"
+	must(t, a.db.Model(&models.User{}).Where("id IN ?", []uint{a.pilot.ID, a.other.ID}).Update("phone_number", phone).Error)
 
 	var logs bytes.Buffer
 	previous := logging.GetDefaultLogger()
@@ -540,8 +549,11 @@ func TestClientSignsInAndUsesEveryTool(t *testing.T) {
 		if result.IsError || !strings.Contains(text, call.want) {
 			t.Errorf("%s: error %v, got %s", tool.Name, result.IsError, text)
 		}
-		if strings.Contains(text, "@example.org") {
-			t.Errorf("%s returned an email address", tool.Name)
+		if raw, err := json.Marshal(result); err != nil || strings.Contains(string(raw), "@example.org") || strings.Contains(string(raw), phone) {
+			t.Errorf("%s returned contact details (%v)", tool.Name, err)
+		}
+		if !strings.Contains(text, a.other.Username) {
+			t.Errorf("%s doesn't name the other volunteer, so it can't show their contact details are left out: %s", tool.Name, text)
 		}
 	}
 	// Calls that fail are logged as well.

@@ -17,7 +17,13 @@ const (
 	DefaultSiteDescription = "MyHAWS Volunteer Portal - Internal volunteer management system"
 )
 
-// User represents a user in the system
+// User represents a user in the system.
+//
+// As JSON it is only an Author, whatever the tags below say: most responses
+// that contain a User only name who wrote or uploaded something, and the rest
+// must not reach other volunteers by accident. A response that is meant to
+// carry more (an account, a members list) copies the fields it needs into a
+// type of its own, applying HideEmail and HidePhoneNumber where they matter.
 type User struct {
 	ID uint `gorm:"primaryKey" json:"id"`
 	// PublicID is the random identifier to use for a user outside the app,
@@ -54,6 +60,30 @@ type User struct {
 	RequiresPasswordSetup     bool           `gorm:"default:false" json:"-"`    // Flag to prevent login before password setup
 	EmailNotificationsEnabled bool           `gorm:"default:false" json:"email_notifications_enabled"`
 	ShowLengthOfStay          bool           `gorm:"default:false" json:"show_length_of_stay"`
+}
+
+// Author is a user as shown on something they wrote, uploaded, requested or
+// claimed: enough to name them and link to their profile. Any member of the
+// group can see it, so it holds no contact details, roles or settings.
+type Author struct {
+	ID        uint       `json:"id"`
+	PublicID  *uuid.UUID `json:"public_id,omitempty"`
+	Username  string     `json:"username"`
+	FirstName string     `json:"first_name"`
+	LastName  string     `json:"last_name"`
+}
+
+// AsAuthor returns the user as an Author, or nil if there is no user.
+func (u *User) AsAuthor() *Author {
+	if u == nil {
+		return nil
+	}
+	return &Author{ID: u.ID, PublicID: u.PublicID, Username: u.Username, FirstName: u.FirstName, LastName: u.LastName}
+}
+
+// MarshalJSON writes the user as an Author. See User.
+func (u User) MarshalJSON() ([]byte, error) {
+	return json.Marshal(u.AsAuthor())
 }
 
 // BeforeCreate gives every new user a PublicID unless one is already set.

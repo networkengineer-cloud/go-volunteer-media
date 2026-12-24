@@ -171,6 +171,10 @@ git stash && go test ./internal/handlers/... ; cd frontend && npx vitest run ; c
   not by middleware. Read the handler before changing route protection. New
   permissions are a new `authz.Action` in the policy table (with a row in
   `TestPolicyMatrix`), not an inline check. See the `group-auth-pattern` skill.
+- `models.User` marshals to JSON as `models.Author` (IDs and names only), so
+  naming who wrote something can't expose contact details. A response meant to
+  carry more copies the fields into its own type, as `accountResponse` and the
+  members list do, and applies `HideEmail` / `HidePhoneNumber`.
 - Routes are registered in `cmd/api/main.go`; typed client methods go in
   `frontend/src/api/client.ts`.
 - Anything that decides which calendar day or week "now" is (today,

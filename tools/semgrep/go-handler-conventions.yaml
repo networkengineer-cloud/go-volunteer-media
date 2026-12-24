@@ -113,3 +113,30 @@ rules:
           - metavariable-regex:
               metavariable: $QUERY
               regex: (?i).*is_group_admin.*
+
+  - id: response-contains-raw-user
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Response built from a raw models.User. To say who wrote, uploaded or
+      claimed something, use *models.Author (user.AsAuthor()), which has no
+      contact details. A response that is meant to include them copies the
+      fields it needs into its own type, applying HideEmail and
+      HidePhoneNumber where they matter. Never define a type from models.User:
+      that drops the MarshalJSON that keeps contact details out of responses.
+    paths:
+      include: ["/internal/handlers/", "/internal/mcpserver/"]
+      exclude: ["*_test.go"]
+    pattern-either:
+      # A struct field with a json name, or an embedded models.User
+      - pattern-regex: (?m)^[ \t]*\w+[ \t]+(\[\]|map\[\w+\])?\*?models\.User[ \t]+`[^`\n]*json:"(?!-")
+      - patterns:
+          - pattern-regex: (?m)^[ \t]+\*?models\.User[ \t]*(`[^`\n]*`)?[ \t]*(//.*)?$
+          - pattern-inside: "type $T struct { ... }"
+      - pattern: type $T models.User
+      - pattern: "$C.JSON($STATUS, ($USER : models.User))"
+      - pattern: "$C.JSON($STATUS, ($USER : *models.User))"
+      - pattern: "$C.JSON($STATUS, ($USERS : []models.User))"
+      - pattern: 'gin.H{..., "$KEY": ($USER : models.User), ...}'
+      - pattern: 'gin.H{..., "$KEY": ($USER : *models.User), ...}'
+      - pattern: 'gin.H{..., "$KEY": ($USERS : []models.User), ...}'

@@ -967,3 +967,25 @@ func TestSearch_Postgres_RecordsVectorQuerySpan(t *testing.T) {
 		t.Error("expected a gorm.Query span parented to search.vector_query — the vector query's own span is not nested under it")
 	}
 }
+
+// Search results don't say who wrote a comment or update beyond user_id. If
+// they ever do, it must be without contact details.
+func TestSearch_Postgres_ReturnsNoContactDetails(t *testing.T) {
+	db := openSearchTestPostgres(t)
+	f := newSearchTestFixture(t, db)
+	assert.NoError(t, f.tx.Model(&f.user).Updates(map[string]any{"email": hiddenEmail, "phone_number": hiddenPhone, "hide_email": true, "hide_phone_number": true}).Error)
+	animal := models.Animal{GroupID: f.groupA.ID, Name: "Rex", Species: "Dog", Status: "available"}
+	assert.NoError(t, f.tx.Create(&animal).Error)
+	assert.NoError(t, f.tx.Create(&models.AnimalComment{AnimalID: animal.ID, UserID: f.user.ID, Content: "Loves agility training"}).Error)
+	assert.NoError(t, f.tx.Create(&models.Update{GroupID: f.groupA.ID, UserID: f.user.ID, Title: "News", Content: "Agility training is back"}).Error)
+
+	c, w := f.searchRequest(t, f.groupA.ID, "agility")
+	Search(f.tx, &embedding.StubEmbedder{})(c)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "Loves agility training")
+	assert.Contains(t, body, "Agility training is back")
+	assertNoContactDetails(t, body)
+	assertAuthorsAreLabels(t, authorObjects(t, body))
+}
