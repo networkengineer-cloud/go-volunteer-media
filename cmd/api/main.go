@@ -249,6 +249,9 @@ func main() {
 	// Disable Gin's default logger since we're using our own
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	if err := middleware.ConfigureTrustedProxies(router); err != nil {
+		logger.Fatal("Invalid TRUSTED_PROXIES", err)
+	}
 
 	registerCoreMiddleware(router, serviceName)
 

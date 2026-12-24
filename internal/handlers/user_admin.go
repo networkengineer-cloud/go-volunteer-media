@@ -701,19 +701,25 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Update password and clear any lockouts or reset tokens
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"password":              hashedPassword,
-			"reset_token":           "",
-			"reset_token_expiry":    nil,
-			"failed_login_attempts": 0,
-			"locked_until":          nil,
-		}).Error; err != nil {
+		// Update password, clear any lockouts or reset tokens and end existing sessions
+		if err := changePassword(db, &user, hashedPassword, nil); err != nil {
+			middleware.GetLogger(c).Error("Failed to change password", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reset password"})
 			return
 		}
 
-		c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
+		response := gin.H{"message": "Password reset successfully"}
+		if isSelf {
+			// The change signed them out everywhere, this session included.
+			// Give this one a new token so they can carry on.
+			token, err := auth.GenerateToken(user.ID, user.IsAdmin, user.TokenVersion)
+			if err != nil {
+				middleware.GetLogger(c).Error("Failed to issue a token after a password change", err)
+			} else {
+				response["token"] = token
+			}
+		}
+		c.JSON(http.StatusOK, response)
 	}
 }
 
@@ -1067,11 +1073,15 @@ func UnlockUserAccount(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Clear the lockout fields
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"locked_until":          nil,
-			"failed_login_attempts": 0,
-		}).Error; err != nil {
+		// End the lockout, and clear what the user list shows of it
+		err = clearLoginAttempts(db, user.Username)
+		if err == nil {
+			err = db.Model(&user).Updates(map[string]interface{}{
+				"locked_until":          nil,
+				"failed_login_attempts": 0,
+			}).Error
+		}
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to unlock account"})
 			return
 		}

@@ -6,8 +6,8 @@
 // together with the client IP - so a whole shelter behind one public IP is
 // not throttled as if it were a single client. A looser per-IP rule still
 // caps password spraying across many usernames from one address, and the
-// per-account lockout in the login handler covers distributed guessing
-// against one account.
+// login handler's own lockout covers slow or distributed guessing against one
+// account. An IPv6 client counts as its /64 (middleware.ClientSource).
 //
 // Each rule has a name that scopes its counters ("login:user_ip",
 // "login:ip", ...). A new client type - the check-in kiosk, for example -
@@ -177,7 +177,7 @@ const bodyPeekCap = 64 * 1024 // 64 KiB
 //
 // A database error fails open (the request proceeds, the error is logged):
 // the endpoints this guards need the database anyway, and the login
-// handler's per-account lockout still applies.
+// handler's lockout still applies.
 func Middleware(l *Limiter, checks ...Check) gin.HandlerFunc {
 	needsBody := false
 	for _, ch := range checks {
@@ -189,6 +189,7 @@ func Middleware(l *Limiter, checks ...Check) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 		ip := c.ClientIP()
+		source := middleware.ClientSource(c)
 
 		var prefix []byte
 		if needsBody && c.Request.Body != nil {
@@ -213,13 +214,13 @@ func Middleware(l *Limiter, checks ...Check) gin.HandlerFunc {
 		var longestWait time.Duration
 		limited := false
 		for _, ch := range checks {
-			subject := ip
+			subject := source
 			if ch.Field != "" {
 				value := extractField(prefix, ch.Field)
 				if value == "" {
 					continue
 				}
-				subject = value + "|" + ip
+				subject = value + "|" + source
 			}
 			allowed, wait, err := l.Hit(ctx, ch.Rule, subject)
 			if err != nil {

@@ -46,7 +46,7 @@ func setupUserAdminTestDB(t *testing.T) *gorm.DB {
 	}
 
 	// Run migrations
-	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{})
+	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.APIToken{}, &models.MCPGrant{}, &models.LoginAttempt{})
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
 	}
@@ -1530,6 +1530,11 @@ func TestUnlockUserAccount(t *testing.T) {
 					"locked_until":          &futureTime,
 					"failed_login_attempts": 5,
 				})
+				for range MaxFailedLoginAttempts {
+					if _, err := countLoginAttempt(db, target.Username, "192.0.2.1"); err != nil {
+						t.Fatal(err)
+					}
+				}
 				return actor.ID, target.ID
 			},
 			userIDParam:    func(targetID uint) string { return fmt.Sprintf("%d", targetID) },
@@ -1542,6 +1547,9 @@ func TestUnlockUserAccount(t *testing.T) {
 				}
 				if u.FailedLoginAttempts != 0 {
 					t.Error("Expected FailedLoginAttempts to be 0 after unlock")
+				}
+				if state, err := countLoginAttempt(db, u.Username, "192.0.2.1"); err != nil || state.Refused {
+					t.Errorf("sign-in after unlock: state %+v, err %v; want it allowed", state, err)
 				}
 			},
 		},

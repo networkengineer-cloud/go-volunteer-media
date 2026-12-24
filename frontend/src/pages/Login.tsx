@@ -124,7 +124,7 @@ const Login: React.FC = () => {
       if (errorResponse?.locked_until) {
         errorMessage = `${errorResponse.error}. You can try again in ${errorResponse.retry_in_mins} minutes or reset your password.`;
       } else if (errorResponse?.attempts_remaining !== undefined) {
-        errorMessage = `${errorResponse.error}. ${errorResponse.attempts_remaining} attempts remaining before account lockout.`;
+        errorMessage = `${errorResponse.error}. ${errorResponse.attempts_remaining} attempts remaining before a lockout. If you were invited recently, set your password first with the link in your invitation email.`;
       } else {
         errorMessage = errorResponse?.error || 'An error occurred';
       }

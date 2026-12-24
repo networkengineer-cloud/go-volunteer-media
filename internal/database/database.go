@@ -246,6 +246,7 @@ func RunMigrations(db *gorm.DB) error {
 		&models.ShiftCoverageRequest{},
 		&models.PendingScheduleChange{},
 		&models.RateLimitCounter{},
+		&models.LoginAttempt{},
 		&models.MCPGrant{},
 		&models.MCPToken{},
 	)

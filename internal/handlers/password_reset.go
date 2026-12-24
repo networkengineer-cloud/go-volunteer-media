@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"time"
 
@@ -38,79 +40,83 @@ func generateSecureToken() (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
+// passwordResetTimeout bounds the work one reset request does in the background.
+const passwordResetTimeout = 30 * time.Second
+
 // RequestPasswordReset sends a password reset email
 func RequestPasswordReset(db *gorm.DB, emailService *email.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx := c.Request.Context()
-		db := middleware.GetDB(c, db)
 		var req RequestPasswordResetRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": formatValidationError(err)})
 			return
 		}
 
-		// Check if email service is configured
-		if !emailService.IsConfigured() {
-			logger := middleware.GetLogger(c)
-			logger.Warn("Password reset requested but email service is not configured")
-			// Return success anyway to prevent email enumeration
-			c.JSON(http.StatusOK, gin.H{"message": "If the email exists, a password reset link will be sent"})
-			return
-		}
-
-		// Find user by email
-		var user models.User
-		if err := db.Where("email = ?", req.Email).First(&user).Error; err != nil {
-			// Don't reveal if email exists - return success anyway
-			c.JSON(http.StatusOK, gin.H{"message": "If the email exists, a password reset link will be sent"})
-			return
-		}
-
-		// Generate secure reset token
-		token, err := generateSecureToken()
-		if err != nil {
-			logger := middleware.GetLogger(c)
-			logger.Error("Failed to generate reset token", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate reset token"})
-			return
-		}
-
-		// Hash the token before storing
-		hashedToken, err := auth.HashPassword(token)
-		if err != nil {
-			logger := middleware.GetLogger(c)
-			logger.Error("Failed to hash reset token", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process reset token"})
-			return
-		}
-
-		// Set token expiry to 1 hour from now
-		expiry := time.Now().Add(PasswordResetTokenExpiry)
-
-		// Update user with reset token, lookup prefix, and expiry
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"reset_token":        hashedToken,
-			"reset_token_lookup": token[:TokenLookupPrefixLength],
-			"reset_token_expiry": expiry,
-		}).Error; err != nil {
-			logger := middleware.GetLogger(c)
-			logger.Error("Failed to update user with reset token", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process reset request"})
-			return
-		}
-
-		// Send password reset email (use unhashed token in email)
-		if err := emailService.SendPasswordResetEmail(ctx, user.Email, user.Username, token); err != nil {
-			logger := middleware.GetLogger(c)
-			logger.Error("Failed to send password reset email", err)
-			// Still return success to prevent email enumeration
+		// Everything that depends on whether the address is registered happens
+		// after the answer: hashing a token and sending an email take long
+		// enough that waiting for them would tell a stranger it is. The
+		// context keeps its trace but not the request's cancellation, and rawDB
+		// isn't bound to the request either.
+		if emailService.IsConfigured() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), passwordResetTimeout)
+			ip := c.ClientIP()
+			go func() {
+				defer cancel()
+				sendPasswordReset(ctx, db.WithContext(ctx), emailService, req.Email, ip)
+			}()
 		} else {
-			// Log successful password reset request (audit log already exists via LogPasswordResetRequest)
-			logging.LogPasswordResetRequest(ctx, req.Email, c.ClientIP())
+			middleware.GetLogger(c).Warn("Password reset requested but email service is not configured")
 		}
 
 		c.JSON(http.StatusOK, gin.H{"message": "If the email exists, a password reset link will be sent"})
 	}
+}
+
+// sendPasswordReset emails address a reset link if it belongs to a user who
+// wasn't sent one just now.
+func sendPasswordReset(ctx context.Context, db *gorm.DB, emailService *email.Service, address, ip string) {
+	logger := logging.WithContext(ctx)
+
+	var user models.User
+	if err := db.Where("email = ?", address).First(&user).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			logger.Error("Failed to look up the user for a password reset", err)
+		}
+		return
+	}
+
+	// The rate limits are per source address. This one is per account, so that
+	// nobody can fill a volunteer's inbox from many addresses.
+	if user.ResetTokenExpiry != nil && time.Until(*user.ResetTokenExpiry) > PasswordResetTokenExpiry-PasswordResetCooldown {
+		logger.WithField("user_id", user.ID).Info("Password reset requested again within the cooldown; not sending another email")
+		return
+	}
+
+	token, err := generateSecureToken()
+	if err != nil {
+		logger.Error("Failed to generate reset token", err)
+		return
+	}
+	hashedToken, err := auth.HashPassword(token)
+	if err != nil {
+		logger.Error("Failed to hash reset token", err)
+		return
+	}
+	if err := db.Model(&user).Updates(map[string]interface{}{
+		"reset_token":        hashedToken,
+		"reset_token_lookup": token[:TokenLookupPrefixLength],
+		"reset_token_expiry": time.Now().Add(PasswordResetTokenExpiry),
+	}).Error; err != nil {
+		logger.Error("Failed to update user with reset token", err)
+		return
+	}
+
+	// The email has the token itself, not its hash
+	if err := emailService.SendPasswordResetEmail(ctx, user.Email, user.Username, token); err != nil {
+		logger.Error("Failed to send password reset email", err)
+		return
+	}
+	logging.LogPasswordResetRequest(ctx, address, ip)
 }
 
 // ResetPassword resets the user's password using the reset token
@@ -161,14 +167,7 @@ func ResetPassword(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Update password and clear reset token and lookup
-		if err := db.Model(&targetUser).Updates(map[string]interface{}{
-			"password":              hashedPassword,
-			"reset_token":           "",
-			"reset_token_lookup":    "",
-			"reset_token_expiry":    nil,
-			"failed_login_attempts": 0,
-			"locked_until":          nil,
-		}).Error; err != nil {
+		if err := changePassword(db, &targetUser, hashedPassword, nil); err != nil {
 			logger := middleware.GetLogger(c)
 			logger.Error("Failed to update user password during reset", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reset password"})
@@ -234,15 +233,12 @@ func SetupPassword(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Update password, clear setup token and lookup, and mark account as fully set up
-		if err := db.Model(&targetUser).Updates(map[string]interface{}{
-			"password":                hashedPassword,
+		if err := changePassword(db, &targetUser, hashedPassword, map[string]interface{}{
 			"setup_token":             "",
 			"setup_token_lookup":      "",
 			"setup_token_expiry":      nil,
 			"requires_password_setup": false, // Allow login now
-			"failed_login_attempts":   0,
-			"locked_until":            nil,
-		}).Error; err != nil {
+		}); err != nil {
 			logger := middleware.GetLogger(c)
 			logger.Error("Failed to update user password during setup", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to set up password"})

@@ -77,12 +77,19 @@ request → core middleware → SecurityHeaders → RequestID → Logging
                    └── everything else      → per-handler checks
 ```
 
-`AuthRequired` sets context keys `user_id` (uint) and `is_admin` (bool, from
-the JWT claim). Read the caller with `middleware.GetUserID(c)`; don't read
-`is_admin` in a handler (Semgrep's `handler-inline-role-check` flags it). Ask
-`callerCan` or the other `authz` checks instead: they confirm a site-admin
-claim against the users table, so a demoted admin loses access at once. The
-claim on its own (`subject.IsSiteAdmin`) can be up to 24h stale.
+`AuthRequired` loads the caller's account on every request and sets the context
+keys `user_id` (uint) and `is_admin` (bool) from it, so deleting or demoting
+someone takes effect at once. It refuses a JWT whose `TokenVersion` isn't the
+user's: raise `User.TokenVersion` to sign someone out everywhere, and change
+passwords only through `changePassword` (`handlers/sessions.go`), which does
+that and revokes API tokens and MCP grants. Read the caller with
+`middleware.GetUserID(c)`; don't read `is_admin` in a handler (Semgrep's
+`handler-inline-role-check` flags it). Ask `callerCan` or the other `authz`
+checks instead.
+
+`c.ClientIP()` is only trustworthy because of
+`middleware.ConfigureTrustedProxies`. To count attempts per caller, key on
+`middleware.ClientSource(c)`.
 
 Route-level tiers (public, authenticated, `/admin/**` site admin) are
 middleware. Everything group-scoped is decided by the central policy in

@@ -1,11 +1,39 @@
 package middleware
 
 import (
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 )
+
+// secretQueryParams are query parameters that let whoever reads them act as
+// someone else: password reset and setup links carry a token, and an OAuth
+// sign-in carries a code and state.
+var secretQueryParams = map[string]bool{
+	"token": true, "access_token": true, "refresh_token": true, "code": true, "state": true,
+	"password": true, "secret": true, "client_secret": true, "key": true, "api_key": true,
+}
+
+// redactQuery returns a raw query string that is safe to log.
+func redactQuery(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	params := strings.Split(raw, "&")
+	for i, param := range params {
+		name, _, _ := strings.Cut(param, "=")
+		decoded, err := url.QueryUnescape(name)
+		if err != nil {
+			params[i] = "REDACTED"
+		} else if secretQueryParams[strings.ToLower(decoded)] {
+			params[i] = name + "=REDACTED"
+		}
+	}
+	return strings.Join(params, "&")
+}
 
 // LoggingMiddleware logs HTTP requests with structured logging. Per-route
 // request count/duration metrics are NOT recorded here — otelgin.Middleware
@@ -18,7 +46,7 @@ func LoggingMiddleware() gin.HandlerFunc {
 		// Start timer
 		start := time.Now()
 		path := c.Request.URL.Path
-		query := c.Request.URL.RawQuery
+		query := redactQuery(c.Request.URL.RawQuery)
 
 		// Get request ID from context
 		requestID, _ := c.Get("request_id")

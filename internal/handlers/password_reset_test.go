@@ -55,13 +55,17 @@ func TestRequestPasswordReset(t *testing.T) {
 			expectedStatus: http.StatusOK,
 			checkResponse: func(t *testing.T, resp map[string]interface{}, db *gorm.DB) {
 				// Check that reset token was set in database
+				// The work happens after the response
 				var user models.User
-				db.Where("email = ?", "test@example.com").First(&user)
+				for deadline := time.Now().Add(5 * time.Second); user.ResetToken == "" && time.Now().Before(deadline); {
+					time.Sleep(10 * time.Millisecond)
+					db.Where("email = ?", "test@example.com").First(&user)
+				}
 				if user.ResetToken == "" {
 					t.Error("Expected reset token to be set")
 				}
 				if user.ResetTokenExpiry == nil {
-					t.Error("Expected reset token expiry to be set")
+					t.Fatal("Expected reset token expiry to be set")
 				}
 				if user.ResetTokenExpiry.Before(time.Now()) {
 					t.Error("Expected reset token expiry to be in the future")
