@@ -221,10 +221,11 @@ func main() {
 	// is deleted inside the same transaction that applies it.
 	stopPendingScheduleSweep := handlers.StartPendingScheduleSweep(db, time.Hour)
 
-	// Shared auth rate limiter; its sweep deletes expired counters. Safe
+	// Shared auth rate limiter; its sweep deletes expired counters, those of
+	// the coverage reopen limits included, which count per day. Safe
 	// with multiple replicas - the delete is idempotent.
 	authRateLimiter := ratelimit.New(db)
-	stopRateLimitSweep := authRateLimiter.StartSweep(10*time.Minute, time.Hour)
+	stopRateLimitSweep := authRateLimiter.StartSweep(10*time.Minute, 24*time.Hour)
 
 	// LaunchDarkly, for features rolled out to particular users. Connects in
 	// the background; without LAUNCHDARKLY_SDK_KEY every such feature is off.

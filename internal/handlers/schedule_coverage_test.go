@@ -2937,3 +2937,66 @@ func TestReassignShiftsBatch_NotifyFlag(t *testing.T) {
 		}
 	})
 }
+
+func TestCoverageRequests_AreBounded(t *testing.T) {
+	db := SetupTestDB(t)
+	requester, _, group := setupCoverageTestGroup(t, db)
+	last := testToday().AddDate(0, 0, maxEffectiveDateDays)
+	for last.Weekday() != time.Tuesday {
+		last = last.AddDate(0, 0, -1)
+	}
+	tooFar := last.AddDate(0, 0, 7).Format("2006-01-02")
+
+	if w := performCreateCoverageRequest(db, requester.ID, false, group.ID, fmt.Sprintf(`{"date":%q,"hour":10}`, tooFar)); w.Code != http.StatusBadRequest {
+		t.Errorf("date beyond the horizon: got %d, want 400: %s", w.Code, w.Body)
+	}
+	w := performCreateCoverageRequestsBatch(db, requester.ID, group.ID, fmt.Sprintf(`{"requests":[{"date":%q,"hour":10},{"date":"9999-12-28","hour":10}]}`, last.Format("2006-01-02")))
+	var batch coverageRequestBatchResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &batch); err != nil || len(batch.Created) != 1 || len(batch.Skipped) != 1 {
+		t.Fatalf("batch: got %s (%v), want the last allowed date created and the other skipped", w.Body, err)
+	}
+
+	rows := make([]models.ShiftCoverageRequest, maxOpenCoverageRequests-1)
+	for i := range rows {
+		rows[i] = models.ShiftCoverageRequest{GroupID: group.ID, RequestedByUserID: requester.ID, Hour: 9,
+			Date: testToday().AddDate(0, 0, i), Status: models.CoverageRequestOpen}
+	}
+	if err := db.CreateInBatches(rows, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	next := fmt.Sprintf(`{"date":%q,"hour":10}`, nextWeekday(time.Tuesday))
+	if w := performCreateCoverageRequest(db, requester.ID, false, group.ID, next); w.Code != http.StatusConflict {
+		t.Errorf("one more than the maximum: got %d, want 409: %s", w.Code, w.Body)
+	}
+	db.Model(&models.ShiftCoverageRequest{}).Where("hour = 9").Limit(1).Update("status", models.CoverageRequestCancelled)
+	if w := performCreateCoverageRequest(db, requester.ID, false, group.ID, next); w.Code != http.StatusCreated {
+		t.Errorf("after cancelling: got %d, want 201: %s", w.Code, w.Body)
+	}
+}
+
+func TestReopenCoverageRequest_IsLimited(t *testing.T) {
+	db := SetupTestDB(t)
+	requester, claimant, group := setupCoverageTestGroup(t, db)
+	date, _ := time.Parse("2006-01-02", nextWeekday(time.Tuesday))
+	row := createOpenCoverageRequest(t, db, group.ID, requester.ID, 2, 10, date)
+	giveBack := func(id uint) int {
+		if w := performClaimCoverageRequest(db, claimant.ID, group.ID, id); w.Code != http.StatusOK {
+			t.Fatalf("claim: got %d: %s", w.Code, w.Body)
+		}
+		return performReopenCoverageRequest(db, claimant.ID, false, group.ID, id).Code
+	}
+	for i, want := range []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests} {
+		if got := giveBack(row.ID); got != want {
+			t.Fatalf("giving the same shift back, time %d: got %d, want %d", i+1, got, want)
+		}
+	}
+	admin := CreateTestUser(t, db, "groupadmin", "groupadmin@example.com", "password123", false)
+	AddUserToGroupWithAdmin(t, db, admin.ID, group.ID, true)
+	if w := performReopenCoverageRequest(db, admin.ID, false, group.ID, row.ID); w.Code != http.StatusOK {
+		t.Errorf("a group admin: got %d, want 200: %s", w.Code, w.Body)
+	}
+	other := createOpenCoverageRequest(t, db, group.ID, requester.ID, 2, 11, date)
+	if got := giveBack(other.ID); got != http.StatusOK {
+		t.Errorf("another shift: got %d, want 200", got)
+	}
+}
