@@ -77,8 +77,10 @@ func CreateUpdate(db *gorm.DB, emailService *email.Service, groupMeService *grou
 			return
 		}
 
-		if req.SendEmail && !callerCan(c, db, authz.Announce, groupID) {
+		// Members may post, but only group admins may send it to everyone
+		if (req.SendEmail || req.SendGroupMe) && !callerCan(c, db, authz.Announce, groupID) {
 			req.SendEmail = false
+			req.SendGroupMe = false
 		}
 
 		// Normalize SendGroupMe: silently disable if the group has no bot ID configured.

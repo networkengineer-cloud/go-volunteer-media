@@ -31,6 +31,12 @@ func setupUserProfileTestDB(t *testing.T) *gorm.DB {
 
 	db.Model(&user).Association("Groups").Append(&group)
 
+	// User 2 is in the same group, user 3 is a site admin
+	member := models.User{Username: "member", Email: "member@example.com", Password: "hashedpassword"}
+	db.Create(&member)
+	db.Model(&member).Association("Groups").Append(&group)
+	db.Create(&models.User{Username: "siteadmin", Email: "siteadmin@example.com", Password: "hashedpassword", IsAdmin: true})
+
 	return db
 }
 
@@ -57,7 +63,7 @@ func TestGetUserProfile(t *testing.T) {
 		{
 			name: "admin can view any profile",
 			setupContext: func(c *gin.Context) {
-				c.Set("user_id", uint(2))
+				c.Set("user_id", uint(3))
 				c.Set("is_admin", true)
 				c.Params = gin.Params{{Key: "id", Value: "1"}}
 			},
@@ -65,7 +71,7 @@ func TestGetUserProfile(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name: "user can view another user's profile (privacy settings respected)",
+			name: "user can view a fellow group member's profile (privacy settings respected)",
 			setupContext: func(c *gin.Context) {
 				c.Set("user_id", uint(2))
 				c.Set("is_admin", false)

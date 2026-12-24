@@ -5,10 +5,14 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"os"
+	"strings"
 	"time"
+	"unicode"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -72,6 +76,33 @@ func (p *SMTPProvider) getTLSConfig() *tls.Config {
 	}
 }
 
+// singleLine replaces control characters with spaces. A line break in a header
+// value would let whoever wrote it add headers, or a body, of their own.
+func singleLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+// buildMessage returns the email as it goes over the wire. The subject may
+// come from a user (an announcement's title, an animal's name).
+func (p *SMTPProvider) buildMessage(to, subject, htmlBody string) []byte {
+	from := singleLine(p.FromEmail)
+	if p.FromName != "" {
+		from = (&mail.Address{Name: singleLine(p.FromName), Address: from}).String()
+	}
+	return []byte(fmt.Sprintf("From: %s\r\n"+
+		"To: %s\r\n"+
+		"Subject: %s\r\n"+
+		"MIME-Version: 1.0\r\n"+
+		"Content-Type: text/html; charset=UTF-8\r\n"+
+		"\r\n"+
+		"%s\r\n", from, singleLine(to), mime.QEncoding.Encode("utf-8", singleLine(subject)), htmlBody))
+}
+
 // SendEmail sends an email using SMTP
 func (p *SMTPProvider) SendEmail(ctx context.Context, to, subject, htmlBody string) error {
 	if !p.IsConfigured() {
@@ -90,19 +121,7 @@ func (p *SMTPProvider) SendEmail(ctx context.Context, to, subject, htmlBody stri
 	))
 	defer span.End()
 
-	from := p.FromEmail
-	if p.FromName != "" {
-		from = fmt.Sprintf("%s <%s>", p.FromName, p.FromEmail)
-	}
-
-	// Build email message
-	msg := []byte(fmt.Sprintf("From: %s\r\n"+
-		"To: %s\r\n"+
-		"Subject: %s\r\n"+
-		"MIME-Version: 1.0\r\n"+
-		"Content-Type: text/html; charset=UTF-8\r\n"+
-		"\r\n"+
-		"%s\r\n", from, to, subject, htmlBody))
+	msg := p.buildMessage(to, subject, htmlBody)
 
 	// Set up authentication
 	auth := smtp.PlainAuth("", p.Username, p.Password, p.Host)

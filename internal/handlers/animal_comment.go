@@ -370,7 +370,8 @@ func CreateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		// Attach tags if provided
 		if len(req.TagIDs) > 0 {
 			var tags []models.CommentTag
-			if err := db.Where("id IN ?", req.TagIDs).Find(&tags).Error; err == nil {
+			// Only this group's tags: the response includes them in full
+			if err := db.Where("id IN ? AND group_id = ?", req.TagIDs, groupID).Find(&tags).Error; err == nil {
 				if err := db.Model(&comment).Association("Tags").Append(&tags); err != nil {
 					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to attach tags"})
 					return
@@ -502,7 +503,8 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		// Update tags if provided
 		if len(req.TagIDs) > 0 {
 			var tags []models.CommentTag
-			if err := db.Where("id IN ?", req.TagIDs).Find(&tags).Error; err == nil {
+			// Only this group's tags: the response includes them in full
+			if err := db.Where("id IN ? AND group_id = ?", req.TagIDs, groupID).Find(&tags).Error; err == nil {
 				if err := db.Model(&comment).Association("Tags").Replace(&tags); err != nil {
 					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update tags"})
 					return

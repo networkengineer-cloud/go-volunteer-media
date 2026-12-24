@@ -294,6 +294,7 @@ type Announcement struct {
 	UpdatedAt   time.Time      `json:"updated_at"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
 	UserID      uint           `gorm:"not null;index" json:"user_id"`
+	GroupID     *uint          `gorm:"index" json:"group_id,omitempty"` // Only that group may see it; nil means the whole site
 	Title       string         `gorm:"not null" json:"title"`
 	Content     string         `gorm:"not null" json:"content"`
 	SendEmail   bool           `gorm:"default:false" json:"send_email"`
