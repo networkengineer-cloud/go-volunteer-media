@@ -88,7 +88,11 @@ func toAdminUserResponse(u models.User) adminUserResponse {
 func PromoteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -110,7 +114,11 @@ func PromoteUser(db *gorm.DB) gin.HandlerFunc {
 func DemoteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -149,7 +157,11 @@ func GetDeletedUsers(db *gorm.DB) gin.HandlerFunc {
 func RestoreUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.Unscoped().First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -169,7 +181,11 @@ func RestoreUser(db *gorm.DB) gin.HandlerFunc {
 func AdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -189,7 +205,11 @@ func GroupAdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		requesterID := c.GetUint("user_id")
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 
 		var target models.User
 		if err := db.Preload("Groups").First(&target, userId).Error; err != nil {

@@ -225,7 +225,7 @@ func AssignUserSkillTags(db *gorm.DB) gin.HandlerFunc {
 
 		// Load the target user
 		var targetUser models.User
-		if err := db.First(&targetUser, targetUserID).Error; err != nil {
+		if err := db.First(&targetUser, ug.UserID).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
 			return
 		}

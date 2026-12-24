@@ -140,3 +140,37 @@ rules:
       - pattern: 'gin.H{..., "$KEY": ($USER : models.User), ...}'
       - pattern: 'gin.H{..., "$KEY": ($USER : *models.User), ...}'
       - pattern: 'gin.H{..., "$KEY": ($USERS : []models.User), ...}'
+
+  - id: path-param-as-gorm-condition
+    languages: [go]
+    severity: ERROR
+    message: >-
+      A raw path or query parameter is passed to GORM as an inline condition.
+      GORM runs a non-numeric string there as SQL, so this is SQL injection.
+      Parse it with strconv.ParseUint first and answer 400 if that fails.
+    paths:
+      include: ["/internal/handlers/"]
+      exclude: ["*_test.go"]
+    mode: taint
+    pattern-sources:
+      - pattern: $C.Param(...)
+      - pattern: $C.Query(...)
+      - pattern: $C.DefaultQuery(...)
+    # callerCan denies anything but a numeric group ID
+    pattern-sanitizers:
+      - patterns:
+          - pattern: callerCan($C, $DB, $ACTION, $ID)
+          - focus-metavariable: $ID
+        by-side-effect: true
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.Atoi(...)
+      - pattern: authz.ParseGroupID(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.First($DEST, $COND, ...)
+              - pattern: $DB.Take($DEST, $COND, ...)
+              - pattern: $DB.Last($DEST, $COND, ...)
+              - pattern: $DB.Find($DEST, $COND, ...)
+              - pattern: $DB.Delete($DEST, $COND, ...)
+          - focus-metavariable: $COND

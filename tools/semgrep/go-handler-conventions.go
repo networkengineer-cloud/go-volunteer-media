@@ -173,3 +173,35 @@ func ReturnsUsers(db *gorm.DB) gin.HandlerFunc {
 		c.JSON(http.StatusOK, gin.H{"user": toAccountResponse(user), "username": user.Username})
 	}
 }
+
+func PathParamAsCondition(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		db := middleware.GetDB(c, db)
+		var user models.User
+		userID := c.Param("userId")
+		// ruleid: path-param-as-gorm-condition
+		db.First(&user, userID)
+		// ruleid: path-param-as-gorm-condition
+		db.Preload("Groups").First(&user, c.Query("user"))
+		// ruleid: path-param-as-gorm-condition
+		if err := db.Delete(&models.Group{}, c.Param("id")).Error; err != nil {
+			return
+		}
+		// ok: path-param-as-gorm-condition
+		db.Where("id = ?", userID).First(&user)
+		id, err := strconv.ParseUint(userID, 10, 32)
+		if err != nil {
+			return
+		}
+		// ok: path-param-as-gorm-condition
+		db.First(&user, id)
+
+		groupID := c.Param("id")
+		if !callerCan(c, db, authz.ManageAnimals, groupID) {
+			return
+		}
+		var group models.Group
+		// ok: path-param-as-gorm-condition
+		db.First(&group, groupID)
+	}
+}

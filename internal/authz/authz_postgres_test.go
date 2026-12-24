@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -103,5 +104,19 @@ func TestGroupsWhereAndCheckManageUser_Postgres(t *testing.T) {
 	denial, err = CheckManageUser(ctx, f.db, subj(f.groupAdmin), &escalationTarget)
 	if err != nil || denial != DenyTargetAdminsOtherGroup {
 		t.Errorf("CheckManageUser(escalation) = %d, %v; want DenyTargetAdminsOtherGroup", denial, err)
+	}
+
+	// Taking control of an account needs every one of its groups, not one.
+	var twoGroups models.User
+	if err := f.db.Preload("Groups").First(&twoGroups, f.memberOfTwoGroups.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	denial, err = CheckControlUser(ctx, f.db, subj(f.groupAdmin), &twoGroups)
+	if err != nil || denial != DenyTargetInOtherGroup {
+		t.Errorf("CheckControlUser(two groups) = %d, %v; want DenyTargetInOtherGroup", denial, err)
+	}
+	denial, err = CheckControlUser(ctx, f.db, subj(f.adminOfBoth), &twoGroups)
+	if err != nil || denial != UserAllowed {
+		t.Errorf("CheckControlUser(admin of both) = %d, %v; want allowed", denial, err)
 	}
 }
