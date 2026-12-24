@@ -191,9 +191,10 @@ func AssignUserSkillTags(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Verify the target user is a member of the group (exclude soft-deleted memberships)
+		// Verify the target user is a member of the group. Leaving a group deletes
+		// the user_groups row, so there is no deleted_at to filter on.
 		var ug models.UserGroup
-		if err := db.Where("user_id = ? AND group_id = ? AND deleted_at IS NULL", targetUserID, groupID).First(&ug).Error; err != nil {
+		if err := db.Where("user_id = ? AND group_id = ?", targetUserID, groupID).First(&ug).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User is not a member of this group"})
 			return
 		}
