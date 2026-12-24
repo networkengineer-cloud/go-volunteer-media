@@ -64,7 +64,7 @@ func (f *crossGroupFixture) call(caller *models.User, handler gin.HandlerFunc, t
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
-	for i := 0; i < len(params); i += 2 {
+	for i := 0; i+1 < len(params); i += 2 {
 		c.Params = append(c.Params, gin.Param{Key: params[i].(string), Value: fmt.Sprint(params[i+1])})
 	}
 	c.Set("user_id", caller.ID)

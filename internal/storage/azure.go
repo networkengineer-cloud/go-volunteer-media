@@ -12,6 +12,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -163,6 +164,57 @@ func (a *AzureBlobProvider) ensureContainer(ctx context.Context) error {
 	return nil
 }
 
+// newMediaBlob names a new image or video: images/animals/{uuid}{ext}
+func (a *AzureBlobProvider) newMediaBlob(mimeType string) (identifier, extension string, client *blockblob.Client) {
+	identifier = uuid.New().String()
+	extension = ".jpg"
+	switch mimeType {
+	case "image/png":
+		extension = ".png"
+	case "image/gif":
+		extension = ".gif"
+	case "image/webp":
+		extension = ".webp"
+	case "video/mp4":
+		extension = ".mp4"
+	case "video/quicktime":
+		extension = ".mov"
+	}
+	return identifier, extension, a.blobClient(path.Join("images", "animals", identifier+extension))
+}
+
+func (a *AzureBlobProvider) blobClient(blobPath string) *blockblob.Client {
+	return a.client.ServiceClient().NewContainerClient(a.containerName).NewBlockBlobClient(blobPath)
+}
+
+func blobMetadata(metadata map[string]string) map[string]*string {
+	m := make(map[string]*string, len(metadata))
+	for k, v := range metadata {
+		m[k] = &v
+	}
+	return m
+}
+
+// UploadVideo uploads a video to Azure Blob Storage in blocks, as it is read
+func (a *AzureBlobProvider) UploadVideo(ctx context.Context, body io.Reader, mimeType string, metadata map[string]string) (identifier, extension string, err error) {
+	ctx, span := tracer.Start(ctx, "storage.azure.upload_video", trace.WithAttributes(
+		attribute.String("blob.mime_type", mimeType),
+	))
+	defer span.End()
+
+	identifier, extension, client := a.newMediaBlob(mimeType)
+	_, err = client.UploadStream(ctx, body, &blockblob.UploadStreamOptions{
+		BlockSize:   4 << 20,
+		Concurrency: 2,
+		HTTPHeaders: &blob.HTTPHeaders{BlobContentType: &mimeType},
+		Metadata:    blobMetadata(metadata),
+	})
+	if err != nil {
+		return "", "", telemetry.Fail(span, fmt.Errorf("failed to upload video to Azure: %w", err), "upload failed")
+	}
+	return identifier, extension, nil
+}
+
 // UploadImage uploads an image to Azure Blob Storage
 func (a *AzureBlobProvider) UploadImage(ctx context.Context, data []byte, mimeType string, metadata map[string]string) (url, identifier, extension string, err error) {
 	ctx, span := tracer.Start(ctx, "storage.azure.upload_image", trace.WithAttributes(
@@ -171,43 +223,14 @@ func (a *AzureBlobProvider) UploadImage(ctx context.Context, data []byte, mimeTy
 	))
 	defer span.End()
 
-	// Generate unique identifier
-	imageUUID := uuid.New().String()
-
-	// Determine file extension from MIME type
-	ext := ".jpg"
-	switch mimeType {
-	case "image/png":
-		ext = ".png"
-	case "image/gif":
-		ext = ".gif"
-	case "image/webp":
-		ext = ".webp"
-	case "video/mp4":
-		ext = ".mp4"
-	case "video/quicktime":
-		ext = ".mov"
-	}
-
-	// Construct blob path: images/animals/{uuid}{ext}
-	blobPath := path.Join("images", "animals", imageUUID+ext)
-
-	// Upload to Azure Blob Storage
-	blockBlobClient := a.client.ServiceClient().NewContainerClient(a.containerName).NewBlockBlobClient(blobPath)
-
-	// Convert metadata from map[string]string to map[string]*string
-	azureMetadata := make(map[string]*string)
-	for k, v := range metadata {
-		value := v
-		azureMetadata[k] = &value
-	}
+	imageUUID, ext, blockBlobClient := a.newMediaBlob(mimeType)
 
 	// Prepare options with content type and metadata
 	uploadOptions := &azblob.UploadBufferOptions{
 		HTTPHeaders: &blob.HTTPHeaders{
 			BlobContentType: &mimeType,
 		},
-		Metadata: azureMetadata,
+		Metadata: blobMetadata(metadata),
 	}
 
 	// Upload the data
@@ -282,8 +305,7 @@ func (a *AzureBlobProvider) UploadDocument(ctx context.Context, data []byte, mim
 }
 
 // getBlob downloads the blob at pathPrefix/identifier and returns its bytes
-// and content type, under a span named spanName. Shared by GetImage and
-// GetDocument, which differ only in span name and path prefix.
+// and content type, under a span named spanName.
 func (a *AzureBlobProvider) getBlob(ctx context.Context, spanName, pathPrefix, identifier string) (data []byte, mimeType string, err error) {
 	ctx, span := tracer.Start(ctx, spanName)
 	defer span.End()
@@ -333,10 +355,83 @@ func (a *AzureBlobProvider) deleteBlob(ctx context.Context, spanName, pathPrefix
 	return nil
 }
 
-// GetImage retrieves an image from Azure Blob Storage
+// OpenImage opens an image or video in Azure Blob Storage
 // The identifier should include the file extension (e.g., "uuid.jpg")
-func (a *AzureBlobProvider) GetImage(ctx context.Context, identifier string) (data []byte, mimeType string, err error) {
-	return a.getBlob(ctx, "storage.azure.get_image", path.Join("images", "animals"), identifier)
+func (a *AzureBlobProvider) OpenImage(ctx context.Context, identifier string) (*Blob, error) {
+	spanCtx, span := tracer.Start(ctx, "storage.azure.open_image")
+	defer span.End()
+
+	client := a.blobClient(path.Join("images", "animals", identifier))
+	response, err := client.DownloadStream(spanCtx, nil)
+	if err != nil {
+		return nil, failBlob(ctx, span, err, "download failed")
+	}
+	b := &Blob{}
+	if response.ContentType != nil {
+		b.ContentType = *response.ContentType
+	}
+	reader := &azureBlobReader{ctx: ctx, client: client, body: response.Body}
+	if response.ContentLength != nil {
+		reader.size = *response.ContentLength
+	}
+	b.ReadSeekCloser = reader
+	return b, nil
+}
+
+// azureBlobReader reads a blob from wherever it was last told to seek to. It
+// asks Azure for the rest of the blob from there, once something is read.
+type azureBlobReader struct {
+	ctx          context.Context
+	client       *blockblob.Client
+	size, offset int64
+	body         io.ReadCloser // nil if the next read must open it
+	bodyOffset   int64
+}
+
+func (r *azureBlobReader) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		offset += r.offset
+	case io.SeekEnd:
+		offset += r.size
+	}
+	if offset < 0 {
+		return 0, errors.New("seek before the start of a blob")
+	}
+	r.offset = offset
+	return offset, nil
+}
+
+func (r *azureBlobReader) Read(p []byte) (int, error) {
+	if r.offset >= r.size {
+		return 0, io.EOF
+	}
+	if r.body != nil && r.bodyOffset != r.offset {
+		_ = r.Close()
+	}
+	if r.body == nil {
+		response, err := r.client.DownloadStream(r.ctx, &blob.DownloadStreamOptions{Range: blob.HTTPRange{Offset: r.offset}})
+		if err != nil {
+			return 0, failBlob(r.ctx, trace.SpanFromContext(r.ctx), err, "download failed")
+		}
+		r.body, r.bodyOffset = response.Body, r.offset
+	}
+	n, err := r.body.Read(p)
+	r.offset += int64(n)
+	r.bodyOffset = r.offset
+	if err != nil && !errors.Is(err, io.EOF) && !isCanceled(r.ctx, err) {
+		telemetry.RecordError(trace.SpanFromContext(r.ctx), err, "read failed")
+	}
+	return n, err
+}
+
+func (r *azureBlobReader) Close() error {
+	if r.body == nil {
+		return nil
+	}
+	err := r.body.Close()
+	r.body = nil
+	return err
 }
 
 // GetDocument retrieves a document from Azure Blob Storage

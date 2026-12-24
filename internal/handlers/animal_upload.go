@@ -1,15 +1,11 @@
 package handlers
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"image"
-	_ "image/gif" // Register GIF format
-	"image/jpeg"
-	_ "image/png" // Register PNG format
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,7 +14,6 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/upload"
-	"github.com/nfnt/resize"
 	"gorm.io/gorm"
 )
 
@@ -67,52 +62,12 @@ func UploadAnimalImage(db *gorm.DB) gin.HandlerFunc {
 		}
 		defer func() { _ = src.Close() }()
 
-		// Decode the image
-		img, format, err := image.Decode(src)
+		processed, err := processImage(c.Request.Context(), src)
 		if err != nil {
-			logger.Error("Failed to decode image", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image file"})
+			respondImageError(c, err)
 			return
 		}
-		logger.WithFields(map[string]interface{}{
-			"format": format,
-			"width":  img.Bounds().Dx(),
-			"height": img.Bounds().Dy(),
-		}).Debug("Received image for upload")
-
-		// Resize image if it's larger than 1200px on the longest side
-		maxDimension := uint(1200)
-		var resizedImg image.Image
-
-		bounds := img.Bounds()
-		width := uint(bounds.Dx())
-		height := uint(bounds.Dy())
-
-		if width > maxDimension || height > maxDimension {
-			if width > height {
-				resizedImg = resize.Resize(maxDimension, 0, img, resize.Lanczos3)
-			} else {
-				resizedImg = resize.Resize(0, maxDimension, img, resize.Lanczos3)
-			}
-			logger.WithFields(map[string]interface{}{
-				"new_width":  resizedImg.Bounds().Dx(),
-				"new_height": resizedImg.Bounds().Dy(),
-			}).Debug("Image resized")
-		} else {
-			resizedImg = img
-			logger.Debug("Image dimensions acceptable, no resizing needed")
-		}
-
-		// Encode image to JPEG bytes
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, resizedImg, &jpeg.Options{Quality: 85}); err != nil {
-			logger.Error("Failed to encode image", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process image"})
-			return
-		}
-
-		imageData := buf.Bytes()
-		finalBounds := resizedImg.Bounds()
+		imageData := processed.data
 
 		// Generate unique image identifier
 		imageUUID := uuid.New().String()
@@ -126,8 +81,8 @@ func UploadAnimalImage(db *gorm.DB) gin.HandlerFunc {
 			ImageURL:  imageURL,
 			ImageData: imageData,
 			MimeType:  "image/jpeg",
-			Width:     finalBounds.Dx(),
-			Height:    finalBounds.Dy(),
+			Width:     processed.width,
+			Height:    processed.height,
 			FileSize:  int64(len(imageData)),
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
@@ -149,8 +104,8 @@ func UploadAnimalImage(db *gorm.DB) gin.HandlerFunc {
 		c.JSON(http.StatusOK, gin.H{
 			"url":      imageURL,
 			"image_id": animalImage.ID,
-			"width":    finalBounds.Dx(),
-			"height":   finalBounds.Dy(),
+			"width":    processed.width,
+			"height":   processed.height,
 		})
 	}
 }
@@ -190,15 +145,12 @@ func ServeImage(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 					c.JSON(http.StatusNotFound, gin.H{"error": "Thumbnail blob not available"})
 					return
 				}
-				data, mimeType, err := storageProvider.GetImage(ctx, thumbVideo.ThumbnailBlobID)
+				blob, err := storageProvider.OpenImage(ctx, thumbVideo.ThumbnailBlobID)
 				if err != nil {
 					respondBlobFetchError(c, err, "Thumbnail not found in storage", "Failed to retrieve thumbnail")
 					return
 				}
-				c.Header("Cache-Control", "public, max-age=31536000")
-				c.Header("Content-Type", mimeType)
-				c.Header("Content-Length", strconv.Itoa(len(data)))
-				c.Data(http.StatusOK, mimeType, data)
+				serveBlob(c, blob, "image/jpeg")
 				return
 			}
 			c.JSON(http.StatusNotFound, gin.H{"error": "Image not found"})
@@ -208,17 +160,12 @@ func ServeImage(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 		// Check which storage provider was used for this image
 		if animalImage.StorageProvider == "azure" && animalImage.BlobIdentifier != "" {
 			// Retrieve from Azure Blob Storage
-			data, mimeType, err := storageProvider.GetImage(ctx, animalImage.BlobIdentifier)
+			blob, err := storageProvider.OpenImage(ctx, animalImage.BlobIdentifier)
 			if err != nil {
 				respondBlobFetchError(c, err, "Image not found in storage", "Failed to retrieve image")
 				return
 			}
-
-			// Set caching headers (images don't change)
-			c.Header("Cache-Control", "public, max-age=31536000") // 1 year
-			c.Header("Content-Type", mimeType)
-			c.Header("Content-Length", strconv.Itoa(len(data)))
-			c.Data(http.StatusOK, mimeType, data)
+			serveBlob(c, blob, animalImage.MimeType)
 		} else {
 			// Legacy: retrieve from PostgreSQL database
 			if len(animalImage.ImageData) == 0 {
@@ -258,20 +205,34 @@ func ServeVideo(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 }
 
 func serveVideoBlob(c *gin.Context, storageProvider storage.Provider, blobIdentifier, mimeType string) {
-	// GetImage is reused here: video blobs are stored under images/animals/ in Azure
-	// because UploadImage is the only upload path. The content-type on the blob is
-	// correct (video/mp4 etc.), so retrieval works despite the path prefix.
-	data, contentType, err := storageProvider.GetImage(c.Request.Context(), blobIdentifier)
+	// Video blobs are stored under images/animals/ in Azure, like images. The
+	// content type on the blob is correct (video/mp4 etc.).
+	blob, err := storageProvider.OpenImage(c.Request.Context(), blobIdentifier)
 	if err != nil {
 		respondBlobFetchError(c, err, "Video not found in storage", "Failed to retrieve video")
 		return
 	}
+	serveBlob(c, blob, mimeType)
+}
+
+// serveBlob streams a blob to the client and closes it. These routes are
+// public and a video can be 200 MB, so it is never held in memory whole. A
+// player may ask for part of one, to seek or to carry on after a dropped
+// connection.
+func serveBlob(c *gin.Context, blob *storage.Blob, fallbackType string) {
+	defer func() { _ = blob.Close() }()
+	contentType := blob.ContentType
 	if contentType == "" {
-		contentType = mimeType
+		contentType = fallbackType
 	}
-	c.Header("Cache-Control", "public, max-age=31536000")
-	c.Header("Content-Length", strconv.Itoa(len(data)))
-	c.Data(http.StatusOK, contentType, data)
+	if strings.Contains(c.GetHeader("Range"), ",") {
+		// Each part of a multi-part range would be a request to storage of
+		// its own. No player sends one; answer with the whole file.
+		c.Request.Header.Del("Range")
+	}
+	c.Header("Cache-Control", "public, max-age=31536000") // 1 year: blobs don't change
+	c.Header("Content-Type", contentType)
+	http.ServeContent(c.Writer, c.Request, "", time.Time{}, blob)
 }
 
 // UploadAnimalImageSimple handles simple image upload without animal context
@@ -320,55 +281,20 @@ func UploadAnimalImageSimple(db *gorm.DB, storageProvider storage.Provider) gin.
 		}
 		defer func() { _ = src.Close() }()
 
-		// Decode the image
-		img, format, err := image.Decode(src)
+		processed, err := processImage(c.Request.Context(), src)
 		if err != nil {
-			logger.Error("Failed to decode image", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image file"})
+			respondImageError(c, err)
 			return
 		}
-		logger.WithFields(map[string]interface{}{
-			"format": format,
-			"width":  img.Bounds().Dx(),
-			"height": img.Bounds().Dy(),
-		}).Debug("Received image for upload")
-
-		// Resize image if it's larger than 1200px on the longest side
-		maxDimension := uint(1200)
-		var resizedImg image.Image
-
-		bounds := img.Bounds()
-		width := uint(bounds.Dx())
-		height := uint(bounds.Dy())
-
-		if width > maxDimension || height > maxDimension {
-			if width > height {
-				resizedImg = resize.Resize(maxDimension, 0, img, resize.Lanczos3)
-			} else {
-				resizedImg = resize.Resize(0, maxDimension, img, resize.Lanczos3)
-			}
-		} else {
-			resizedImg = img
-		}
-
-		// Encode image to JPEG bytes
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, resizedImg, &jpeg.Options{Quality: 85}); err != nil {
-			logger.Error("Failed to encode image", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process image"})
-			return
-		}
-
-		imageData := buf.Bytes()
-		finalBounds := resizedImg.Bounds()
+		imageData := processed.data
 
 		// Generate unique image identifier
 		imageUUID := uuid.New().String()
 
 		// Upload to storage provider
 		metadata := map[string]string{
-			"width":  strconv.Itoa(finalBounds.Dx()),
-			"height": strconv.Itoa(finalBounds.Dy()),
+			"width":  strconv.Itoa(processed.width),
+			"height": strconv.Itoa(processed.height),
 		}
 
 		storageURL, blobUUID, blobExt, err := storageProvider.UploadImage(ctx, imageData, "image/jpeg", metadata)
@@ -403,8 +329,8 @@ func UploadAnimalImageSimple(db *gorm.DB, storageProvider storage.Provider) gin.
 			ImageURL:        imageURL,
 			ImageData:       imageDataForDB,
 			MimeType:        "image/jpeg",
-			Width:           finalBounds.Dx(),
-			Height:          finalBounds.Dy(),
+			Width:           processed.width,
+			Height:          processed.height,
 			FileSize:        int64(len(imageData)),
 			StorageProvider: storageProviderName,
 			BlobIdentifier:  blobIdentifier,

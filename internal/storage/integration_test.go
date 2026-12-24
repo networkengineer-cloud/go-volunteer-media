@@ -1,10 +1,15 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 )
 
 // TestAzureBlobProviderIntegration tests the Azure Blob Storage provider with Azurite
@@ -70,17 +75,18 @@ func TestAzureBlobProviderIntegration(t *testing.T) {
 		t.Logf("Uploaded image: URL=%s, UUID=%s, Extension=%s, Combined ID=%s", url, uuid, ext, identifier)
 
 		// Retrieve image
-		retrievedData, mimeType, err := provider.GetImage(ctx, identifier)
+		blob, err := provider.OpenImage(ctx, identifier)
 		if err != nil {
 			t.Fatalf("Failed to retrieve image: %v", err)
 		}
-		if mimeType != "image/jpeg" {
-			t.Errorf("Expected MIME type image/jpeg, got %s", mimeType)
+		defer func() { _ = blob.Close() }()
+		if blob.ContentType != "image/jpeg" {
+			t.Errorf("Expected MIME type image/jpeg, got %s", blob.ContentType)
 		}
-		if len(retrievedData) == 0 {
-			t.Error("Expected non-empty image data")
+		retrievedData, err := io.ReadAll(blob)
+		if err != nil || !bytes.Equal(retrievedData, imageData) {
+			t.Errorf("Retrieved %x (%v), want %x", retrievedData, err, imageData)
 		}
-		t.Logf("Retrieved image: %d bytes, MIME type: %s", len(retrievedData), mimeType)
 
 		// Delete image
 		err = provider.DeleteImage(ctx, identifier)
@@ -89,9 +95,48 @@ func TestAzureBlobProviderIntegration(t *testing.T) {
 		}
 
 		// Verify deletion
-		_, _, err = provider.GetImage(ctx, identifier)
+		_, err = provider.OpenImage(ctx, identifier)
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("Expected ErrNotFound after deletion, got: %v", err)
+		}
+	})
+
+	t.Run("stream a video in and parts of it out", func(t *testing.T) {
+		video := make([]byte, 9<<20+123) // more than two upload blocks
+		for i := range video {
+			video[i] = byte((i ^ i>>8 ^ i>>16) & 0xFF)
+		}
+		id, ext, err := provider.UploadVideo(ctx, bytes.NewReader(video), "video/mp4", map[string]string{"caption": "test"})
+		if err != nil {
+			t.Fatalf("Failed to upload video: %v", err)
+		}
+		defer func() { _ = provider.DeleteImage(ctx, id+ext) }()
+
+		for header, want := range map[string][]byte{
+			"":                      video,
+			"bytes=0-1":             video[:2],
+			"bytes=5000000-":        video[5000000:],
+			"bytes=5000000-5000099": video[5000000:5000100],
+			"bytes=-10":             video[len(video)-10:],
+		} {
+			blob, err := provider.OpenImage(ctx, id+ext)
+			if err != nil {
+				t.Fatalf("Failed to open video: %v", err)
+			}
+			if blob.ContentType != "video/mp4" {
+				t.Errorf("content type %q, want video/mp4", blob.ContentType)
+			}
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.Header.Set("Range", header)
+			w.Header().Set("Content-Type", blob.ContentType)
+			http.ServeContent(w, r, "", time.Time{}, blob)
+			if !bytes.Equal(w.Body.Bytes(), want) {
+				t.Errorf("Range %q: got %d bytes (status %d), want %d", header, w.Body.Len(), w.Code, len(want))
+			}
+			if err := blob.Close(); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 
