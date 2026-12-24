@@ -45,6 +45,8 @@ const passwordResetTimeout = 30 * time.Second
 
 // RequestPasswordReset sends a password reset email
 func RequestPasswordReset(db *gorm.DB, emailService *email.Service) gin.HandlerFunc {
+	// The query runs after the answer, so it can't use the request's database.
+	// nosemgrep: handler-missing-request-scoped-db
 	return func(c *gin.Context) {
 		var req RequestPasswordResetRequest
 		if err := c.ShouldBindJSON(&req); err != nil {

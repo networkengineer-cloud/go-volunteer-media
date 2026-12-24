@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
@@ -12,8 +13,9 @@ import (
 )
 
 // SeedData populates the database with demo data for testing and demonstrations
-// If force is true, it will seed data even if users already exist
-func SeedData(db *gorm.DB, force bool) error {
+// If force is true, it will seed data even if users already exist.
+// It returns the demo accounts' passwords, or nil if it created no accounts.
+func SeedData(db *gorm.DB, force bool) (*DemoPasswords, error) {
 	logging.Info("Starting database seeding...")
 
 	// Check if data already exists
@@ -21,10 +23,15 @@ func SeedData(db *gorm.DB, force bool) error {
 	db.Model(&models.User{}).Count(&userCount)
 	if userCount > 0 && !force {
 		if err := ensureSandboxMembership(db); err != nil {
-			return fmt.Errorf("failed to ensure sandbox memberships: %w", err)
+			return nil, fmt.Errorf("failed to ensure sandbox memberships: %w", err)
 		}
 		logging.Info("Database already contains users - ensured sandbox membership; skipping seed data (use --force to override)")
-		return nil
+		return nil, nil
+	}
+
+	passwords, err := newDemoPasswords(os.Getenv("DB_HOST"))
+	if err != nil {
+		return nil, err
 	}
 
 	// If force is true, delete existing data
@@ -33,114 +40,111 @@ func SeedData(db *gorm.DB, force bool) error {
 
 		// Delete in reverse order of foreign key dependencies
 		if err := db.Exec("DELETE FROM animal_comment_tags").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_comment_tags: %w", err)
+			return nil, fmt.Errorf("failed to delete animal_comment_tags: %w", err)
 		}
 		if err := db.Exec("DELETE FROM animal_animal_tags").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_animal_tags: %w", err)
+			return nil, fmt.Errorf("failed to delete animal_animal_tags: %w", err)
 		}
 		if err := db.Exec("DELETE FROM animal_name_histories").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_name_histories: %w", err)
+			return nil, fmt.Errorf("failed to delete animal_name_histories: %w", err)
 		}
 		if err := db.Exec("DELETE FROM animal_comments").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_comments: %w", err)
+			return nil, fmt.Errorf("failed to delete animal_comments: %w", err)
 		}
 		if err := db.Exec("DELETE FROM animal_images").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_images: %w", err)
+			return nil, fmt.Errorf("failed to delete animal_images: %w", err)
 		}
 		if err := db.Exec("DELETE FROM animals").Error; err != nil {
-			return fmt.Errorf("failed to delete animals: %w", err)
+			return nil, fmt.Errorf("failed to delete animals: %w", err)
 		}
 		if err := db.Exec("DELETE FROM updates").Error; err != nil {
-			return fmt.Errorf("failed to delete updates: %w", err)
+			return nil, fmt.Errorf("failed to delete updates: %w", err)
 		}
 		if err := db.Exec("DELETE FROM announcements").Error; err != nil {
-			return fmt.Errorf("failed to delete announcements: %w", err)
+			return nil, fmt.Errorf("failed to delete announcements: %w", err)
 		}
 		if err := db.Exec("DELETE FROM protocols").Error; err != nil {
-			return fmt.Errorf("failed to delete protocols: %w", err)
+			return nil, fmt.Errorf("failed to delete protocols: %w", err)
 		}
 		if err := db.Exec("DELETE FROM user_groups").Error; err != nil {
-			return fmt.Errorf("failed to delete user_groups: %w", err)
+			return nil, fmt.Errorf("failed to delete user_groups: %w", err)
 		}
 		if err := db.Exec("DELETE FROM users").Error; err != nil {
-			return fmt.Errorf("failed to delete users: %w", err)
+			return nil, fmt.Errorf("failed to delete users: %w", err)
 		}
 
 		logging.Info("Existing data deleted successfully")
 	}
 
 	// Seed users
-	users, err := seedUsers(db)
+	users, err := seedUsers(db, passwords)
 	if err != nil {
-		return fmt.Errorf("failed to seed users: %w", err)
+		return nil, fmt.Errorf("failed to seed users: %w", err)
 	}
 
 	// Ensure activity-sandbox group exists for testing
 	if err := ensureSandboxGroup(db); err != nil {
-		return fmt.Errorf("failed to ensure sandbox group: %w", err)
+		return nil, fmt.Errorf("failed to ensure sandbox group: %w", err)
 	}
 
 	// Get groups and update with images
 	var groups []models.Group
 	if err := db.Find(&groups).Error; err != nil {
-		return fmt.Errorf("failed to fetch groups: %w", err)
+		return nil, fmt.Errorf("failed to fetch groups: %w", err)
 	}
 
 	// Update ModSquad group with Unsplash images
 	if err := updateGroupImages(db, groups); err != nil {
-		return fmt.Errorf("failed to update group images: %w", err)
+		return nil, fmt.Errorf("failed to update group images: %w", err)
 	}
 
 	// Assign users to groups
 	if err := assignUsersToGroups(db, users, groups); err != nil {
-		return fmt.Errorf("failed to assign users to groups: %w", err)
+		return nil, fmt.Errorf("failed to assign users to groups: %w", err)
 	}
 
 	// Seed animals
 	animals, err := seedAnimals(db, groups)
 	if err != nil {
-		return fmt.Errorf("failed to seed animals: %w", err)
+		return nil, fmt.Errorf("failed to seed animals: %w", err)
 	}
 
 	// Seed comments
 	if err := seedComments(db, users, animals); err != nil {
-		return fmt.Errorf("failed to seed comments: %w", err)
+		return nil, fmt.Errorf("failed to seed comments: %w", err)
 	}
 
 	// Seed updates
 	if err := seedUpdates(db, users, groups); err != nil {
-		return fmt.Errorf("failed to seed updates: %w", err)
+		return nil, fmt.Errorf("failed to seed updates: %w", err)
 	}
 
 	// Seed announcements (email disabled by default; opt-in)
 	if err := seedAnnouncements(db, users); err != nil {
-		return fmt.Errorf("failed to seed announcements: %w", err)
+		return nil, fmt.Errorf("failed to seed announcements: %w", err)
 	}
 
 	// Seed protocols
 	if err := seedProtocols(db, users, groups); err != nil {
-		return fmt.Errorf("failed to seed protocols: %w", err)
+		return nil, fmt.Errorf("failed to seed protocols: %w", err)
 	}
 
 	// Update site settings with hero image
 	if err := updateSiteSettings(db); err != nil {
-		return fmt.Errorf("failed to update site settings: %w", err)
+		return nil, fmt.Errorf("failed to update site settings: %w", err)
 	}
 
 	logging.Info("Database seeding completed successfully")
-	return nil
+	return passwords, nil
 }
 
 // seedUsers creates demo users focused on ModSquad volunteers
-func seedUsers(db *gorm.DB) ([]models.User, error) {
-	// Hash passwords (minimum 8 characters for frontend validation)
-	// Admin/Group Admins keep demo1234 password
-	adminPassword, err := bcrypt.GenerateFromPassword([]byte("demo1234"), bcrypt.DefaultCost)
+func seedUsers(db *gorm.DB, passwords *DemoPasswords) ([]models.User, error) {
+	adminPassword, err := bcrypt.GenerateFromPassword([]byte(passwords.Admin), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
-	// Volunteers use volunteer2026! password
-	volunteerPassword, err := bcrypt.GenerateFromPassword([]byte("volunteer2026!"), bcrypt.DefaultCost)
+	volunteerPassword, err := bcrypt.GenerateFromPassword([]byte(passwords.Volunteer), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}

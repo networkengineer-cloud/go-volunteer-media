@@ -51,8 +51,13 @@ func main() {
 	}
 
 	// Seed data
-	if err := database.SeedData(db, force); err != nil {
+	passwords, err := database.SeedData(db, force)
+	if err != nil {
 		logger.Fatal("Failed to seed database", err)
+	}
+	if passwords == nil {
+		fmt.Println("\nThe database already has users, so no demo accounts were created (use --force to start over).")
+		return
 	}
 
 	fmt.Println("\n✅ Database seeding completed successfully!")
@@ -61,14 +66,14 @@ func main() {
 	fmt.Println("Database seeded successfully!")
 	fmt.Println("=================================")
 	fmt.Println("\nDemo Accounts:")
-	fmt.Println("  Site Admin (password: demo1234):              admin")
-	fmt.Println("  Group Admin (password: demo1234):             mjaeger  (Merry Jaeger)")
-	fmt.Println("  Group Admin (password: demo1234):             snijem   (Sophia Nijem)")
-	fmt.Println("  Volunteer (password: volunteer2026!):         twallace (Terry Wallace)")
-	fmt.Println("  Volunteer (password: volunteer2026!):         alex     (Alex Rivera)")
-	fmt.Println("  Volunteer (password: volunteer2026!):         jordan   (Jordan Chen)")
-	fmt.Println("  Volunteer (password: volunteer2026!):         casey    (Casey Morgan)")
-	fmt.Println("  Volunteer (password: volunteer2026!):         taylor   (Taylor Brooks)")
+	fmt.Printf("  Site Admin (password: %s): admin\n", passwords.Admin)
+	fmt.Printf("  Group Admin (password: %s): mjaeger  (Merry Jaeger)\n", passwords.Admin)
+	fmt.Printf("  Group Admin (password: %s): snijem   (Sophia Nijem)\n", passwords.Admin)
+	fmt.Printf("  Volunteer (password: %s): twallace (Terry Wallace)\n", passwords.Volunteer)
+	fmt.Printf("  Volunteer (password: %s): alex     (Alex Rivera)\n", passwords.Volunteer)
+	fmt.Printf("  Volunteer (password: %s): jordan   (Jordan Chen)\n", passwords.Volunteer)
+	fmt.Printf("  Volunteer (password: %s): casey    (Casey Morgan)\n", passwords.Volunteer)
+	fmt.Printf("  Volunteer (password: %s): taylor   (Taylor Brooks)\n", passwords.Volunteer)
 	fmt.Println("\nAll users have access to the ModSquad group.")
 	fmt.Println("mjaeger and snijem are group admins for ModSquad.")
 	fmt.Println("ModSquad has 10 dogs with Unsplash images!")

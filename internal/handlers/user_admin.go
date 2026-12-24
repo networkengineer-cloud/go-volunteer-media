@@ -844,7 +844,7 @@ func isTargetSiteAdmin(user *models.User) bool {
 // changesSignIn reports whether req would change user's email or username.
 func changesSignIn(user *models.User, req UpdateUserRequest) bool {
 	return req.Email != user.Email ||
-		(req.Username != "" && strings.ToLower(strings.TrimSpace(req.Username)) != strings.ToLower(user.Username))
+		(req.Username != "" && !strings.EqualFold(strings.TrimSpace(req.Username), user.Username))
 }
 
 // GroupAdminUpdateUser allows a group admin to update a user's information for users in their groups

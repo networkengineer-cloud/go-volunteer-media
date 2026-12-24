@@ -7,13 +7,19 @@ const DeveloperTab: React.FC = () => {
   const toast = useToast();
   const [isSeeding, setIsSeeding] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [newPasswords, setNewPasswords] = useState<{ admin: string; volunteer: string } | null>(null);
 
   const handleSeedDatabase = async () => {
     setIsSeeding(true);
     try {
-      const response = await api.post('/admin/seed-database');
+      const { data } = await api.post<{
+        demo_accounts: { admin: { password: string }; password: string };
+      }>('/admin/seed-database');
+      setNewPasswords({
+        admin: data.demo_accounts.admin.password,
+        volunteer: data.demo_accounts.password,
+      });
       toast.showSuccess('Database re-seeded successfully! Demo accounts have been reset.');
-      console.log('Seed response:', response.data);
       setShowConfirmModal(false);
     } catch (error: unknown) {
       if (error instanceof Error) {
@@ -50,13 +56,20 @@ const DeveloperTab: React.FC = () => {
           
           <ul className="seed-info-list">
             <li>Delete all existing data (users, animals, comments, updates)</li>
-            <li>Create new demo user accounts with password: <code>demo1234</code></li>
+            <li>Create new demo user accounts, and show their password here</li>
             <li>Create sample ModSquad group with 10 dogs</li>
             <li>Generate fresh animal and comment tags</li>
           </ul>
 
           <div className="demo-accounts-info">
-            <strong>New Demo Accounts (all with password: demo1234):</strong>
+            {newPasswords && (
+              <p role="status">
+                Admin password: <code>{newPasswords.admin}</code>
+                <br />
+                Volunteer password: <code>{newPasswords.volunteer}</code>
+              </p>
+            )}
+            <strong>New Demo Accounts:</strong>
             <ul>
               <li><code>admin</code> - Administrator</li>
               <li><code>merry</code> - Volunteer</li>
