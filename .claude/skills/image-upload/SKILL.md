@@ -1,6 +1,6 @@
 ---
 name: image-upload
-description: Handle image and document uploads in go-volunteer-media. Explains the storage.Provider abstraction (Postgres bytea by default, Azure Blob Storage in deployed environments), where the bytes actually live for each provider, the upload/serve/delete handler patterns, and the upload validators. Use when adding any file upload or media-management feature.
+description: "Use when adding or changing image, video, or document upload, serving, or deletion in go-volunteer-media, or when an uploaded file returns 404."
 user-invocable: false
 ---
 
@@ -87,8 +87,7 @@ the provider, and returns either the row's bytes or the blob:
 | `GET /api/documents/:uuid` | `ServeAnimalProtocolDocument` (`animal_document.go`) | Authenticated |
 | `GET /api/group-documents/:uuid` | `ServeGroupDocument` (`group_document.go`) | Authenticated + group check |
 
-Anything private (waivers, incident attachments, background-check
-documents) must be served through an **authenticated** route with an access
+Anything private must be served through an **authenticated** route with an access
 check, like `ServeGroupDocument` — never through the public image route, and
 never by handing out a direct blob URL. `group_document.go` discards the
 provider's URL for exactly this reason.
