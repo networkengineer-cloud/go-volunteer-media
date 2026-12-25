@@ -650,7 +650,11 @@ func main() {
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
-		logger.Fatal("Server forced to shutdown", err)
+		// A request, such as a large upload, outlasted the timeout. Cut it off
+		// and carry on: the work waited for below was promised to users whose
+		// requests have been answered.
+		logger.Error("Requests were still running at shutdown", err)
+		_ = srv.Close()
 	}
 
 	// Stop the background sweeps concurrently. Each stop func signals its
