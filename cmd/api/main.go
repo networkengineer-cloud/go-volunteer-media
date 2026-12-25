@@ -670,14 +670,20 @@ func main() {
 	// deferred sqlDB.Close() above runs, so a goroutine started by a request
 	// that returned just before shutdown can't race PersistEmbedding against
 	// an already-closed *sql.DB.
-	handlers.WaitForPendingEmbeds()
-
+	//
 	// Coverage announcements that ReopenCoverageRequest and
 	// SendCoverageReminder detached from their request are tracked the same
 	// way, and must finish before the deferred sqlDB.Close() above: their
 	// rows are already stamped as announced, so a send cut short by a
-	// closed pool is lost for good.
-	handlers.WaitForPendingCoverageNotifications()
+	// closed pool is lost for good. The same goes for password reset emails,
+	// which RequestPasswordReset sends after answering.
+	//
+	// These also wait concurrently, for the reason given above.
+	var drains sync.WaitGroup
+	for _, wait := range []func(){handlers.WaitForPendingEmbeds, handlers.WaitForPendingCoverageNotifications, handlers.WaitForPendingPasswordResets} {
+		drains.Go(wait)
+	}
+	drains.Wait()
 
 	logger.Info("Server exited gracefully")
 }

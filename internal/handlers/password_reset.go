@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -43,6 +44,27 @@ func generateSecureToken() (string, error) {
 // passwordResetTimeout bounds the work one reset request does in the background.
 const passwordResetTimeout = 30 * time.Second
 
+// passwordResetWG tracks the resets being sent in the background, so that
+// shutdown can wait for them.
+var passwordResetWG sync.WaitGroup
+
+// WaitForPendingPasswordResets blocks, up to passwordResetTimeout, until every
+// reset requested so far has been sent. Call during graceful shutdown, after the
+// HTTP server has stopped accepting requests but before closing the DB pool:
+// the user has already been told that the email is on its way.
+func WaitForPendingPasswordResets() {
+	done := make(chan struct{})
+	go func() {
+		passwordResetWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(passwordResetTimeout):
+		logging.Warn("Password resets were still being sent at shutdown; proceeding with shutdown anyway")
+	}
+}
+
 // RequestPasswordReset sends a password reset email
 func RequestPasswordReset(db *gorm.DB, emailService *email.Service) gin.HandlerFunc {
 	// The query runs after the answer, so it can't use the request's database.
@@ -62,10 +84,10 @@ func RequestPasswordReset(db *gorm.DB, emailService *email.Service) gin.HandlerF
 		if emailService.IsConfigured() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), passwordResetTimeout)
 			ip := c.ClientIP()
-			go func() {
+			passwordResetWG.Go(func() {
 				defer cancel()
 				sendPasswordReset(ctx, db.WithContext(ctx), emailService, req.Email, ip)
-			}()
+			})
 		} else {
 			middleware.GetLogger(c).Warn("Password reset requested but email service is not configured")
 		}

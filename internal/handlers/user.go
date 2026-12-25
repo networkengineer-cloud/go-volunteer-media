@@ -73,6 +73,11 @@ func GetAllUsers(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		if err := fillLoginLockouts(db, users); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch users"})
+			return
+		}
+
 		// Transform to admin responses to include requires_password_setup
 		adminUsers := make([]adminUserResponse, len(users))
 		for i, u := range users {

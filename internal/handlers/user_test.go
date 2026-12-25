@@ -25,6 +25,7 @@ func setupUserTestDB(t *testing.T) *gorm.DB {
 		&models.User{},
 		&models.Group{},
 		&models.UserGroup{},
+		&models.LoginAttempt{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)

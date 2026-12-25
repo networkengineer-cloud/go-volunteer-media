@@ -48,8 +48,8 @@ type User struct {
 	DefaultGroupID        *uint          `gorm:"index" json:"default_group_id"`
 	Groups                []Group        `gorm:"many2many:user_groups;" json:"groups,omitempty"`
 	SkillTags             []UserSkillTag `gorm:"many2many:user_skill_tag_assignments;" json:"skill_tags,omitempty"`
-	FailedLoginAttempts   int            `gorm:"default:0" json:"-"`
-	LockedUntil           *time.Time     `json:"-"`
+	FailedLoginAttempts   int            `gorm:"default:0" json:"-"` // The column is no longer kept up to date: fillLoginLockouts sets the field from LoginAttempt
+	LockedUntil           *time.Time     `json:"-"`                  // As FailedLoginAttempts
 	LastLogin             *time.Time     `json:"-"`
 	ResetToken            string         `json:"-"`
 	ResetTokenExpiry      *time.Time     `json:"-"`

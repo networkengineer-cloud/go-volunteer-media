@@ -115,6 +115,104 @@ func TestLoginCeilingAcrossSources(t *testing.T) {
 	}
 }
 
+// TestLoginCeilingIsNotProlonged locks a username everywhere and has its owner
+// keep trying from home, which must not count against them.
+func TestLoginCeilingIsNotProlonged(t *testing.T) {
+	db := setupTestDB(t)
+	createTestUser(t, db, "volunteer", "v@example.com", "password123", false)
+	for i := range MaxFailedLoginAttemptsAllSources / MaxFailedLoginAttempts {
+		failLogins(t, db, "volunteer", fmt.Sprintf("198.51.100.%d", i+1), MaxFailedLoginAttempts)
+	}
+	// The first address's failures end first, and with them the lockout.
+	ends := time.Now().UTC().Add(5 * time.Minute)
+	db.Model(&models.LoginAttempt{}).Where("source_hash = ?", hashLoginSubject("198.51.100.1")).Update("expires_at", ends)
+
+	const home = "203.0.113.9"
+	for range 2 * MaxFailedLoginAttempts {
+		state, err := countLoginAttempt(db, "volunteer", home)
+		if err != nil || !state.Refused || !state.ExpiresAt.Equal(ends) {
+			t.Fatalf("got %+v, %v; want refused until %v", state, err, ends)
+		}
+	}
+	// An address locked out for longer is told so.
+	if state, _ := countLoginAttempt(db, "volunteer", "198.51.100.2"); !state.Refused || !state.ExpiresAt.After(ends) {
+		t.Errorf("got %+v, want refused for longer than %v", state, ends)
+	}
+
+	db.Model(&models.LoginAttempt{}).Where("source_hash = ?", hashLoginSubject("198.51.100.1")).Update("expires_at", time.Now().UTC().Add(-time.Second))
+	if code, resp := loginFrom(db, home, "volunteer", "password123"); code != http.StatusOK {
+		t.Errorf("right password after the lockout: %d %v, want 200", code, resp)
+	}
+	if code, _ := loginFrom(db, "198.51.100.2", "volunteer", "password123"); code != http.StatusForbidden {
+		t.Errorf("an address with its own lockout: %d, want 403", code)
+	}
+
+	// Below the ceiling again, guesses are counted and it takes hold again.
+	failLogins(t, db, "volunteer", home, MaxFailedLoginAttempts)
+	if code, _ := loginFrom(db, "203.0.113.10", "volunteer", "password123"); code != http.StatusForbidden {
+		t.Errorf("after as many failures as before: %d, want 403", code)
+	}
+}
+
+// TestUserListShowsLockouts checks what admins see against who can sign in.
+func TestUserListShowsLockouts(t *testing.T) {
+	db := setupTestDB(t)
+	admin := createTestUser(t, db, "admin", "a@example.com", "password123", true)
+	for _, name := range []string{"Shelter", "spread", "fine"} {
+		createTestUser(t, db, name, name+"@example.com", "password123", false)
+	}
+	list := func() map[string]adminUserResponse {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Set("user_id", admin.ID)
+		c.Set("is_admin", true)
+		GetAllUsers(db)(c)
+		var resp struct{ Data []adminUserResponse }
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%d %v", w.Code, err)
+		}
+		users := map[string]adminUserResponse{}
+		for _, u := range resp.Data {
+			users[u.Username] = u
+		}
+		return users
+	}
+
+	// Locked out at the shelter, then signed in from elsewhere.
+	for range MaxFailedLoginAttempts {
+		loginFrom(db, "198.51.100.7", "shelter", "wrongpassword")
+	}
+	if code, _ := loginFrom(db, "203.0.113.9", "shelter", "password123"); code != http.StatusOK {
+		t.Fatalf("signing in elsewhere: %d", code)
+	}
+	// Locked out everywhere, without any one address reaching its own limit.
+	for i := range MaxFailedLoginAttemptsAllSources {
+		failLogins(t, db, "spread", fmt.Sprintf("198.51.100.%d", i), 1)
+	}
+	failLogins(t, db, "fine", "198.51.100.7", 2)
+
+	for name, want := range map[string]struct {
+		locked bool
+		failed int
+	}{"Shelter": {true, MaxFailedLoginAttempts}, "spread": {true, MaxFailedLoginAttemptsAllSources}, "fine": {false, 2}, "admin": {false, 0}} {
+		got := list()[name]
+		if (got.LockedUntil != nil) != want.locked || got.FailedLoginAttempts != want.failed {
+			t.Errorf("%s: locked until %v with %d failures, want locked %v with %d", name, got.LockedUntil, got.FailedLoginAttempts, want.locked, want.failed)
+		}
+		if got.LockedUntil != nil && !got.LockedUntil.After(time.Now()) {
+			t.Errorf("%s: locked until %v, which has passed", name, got.LockedUntil)
+		}
+	}
+
+	if err := clearLoginAttempts(db, "Shelter"); err != nil {
+		t.Fatal(err)
+	}
+	if got := list()["Shelter"]; got.LockedUntil != nil || got.FailedLoginAttempts != 0 {
+		t.Errorf("after unlocking: %+v", got)
+	}
+}
+
 func TestLoginLockoutEndsOnTime(t *testing.T) {
 	db := setupTestDB(t)
 	failLogins(t, db, "volunteer", testClientIP, MaxFailedLoginAttempts)

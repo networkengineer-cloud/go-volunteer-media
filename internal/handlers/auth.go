@@ -155,16 +155,8 @@ func Login(db *gorm.DB) gin.HandlerFunc {
 			telemetry.SetSpanAttributes(ctx, attribute.String("auth_failure_reason", "invalid_credentials"))
 
 			locked := attempt.Count >= MaxFailedLoginAttempts
-			if findErr == nil {
-				// For the admins' user list only; countLoginAttempt decides.
-				updates := map[string]interface{}{"failed_login_attempts": attempt.Count}
-				if locked {
-					updates["locked_until"] = attempt.ExpiresAt
-					logging.LogAccountLocked(ctx, user.ID, user.Username, c.ClientIP(), attempt.Count)
-				}
-				if err := db.Model(&user).Updates(updates).Error; err != nil {
-					middleware.GetLogger(c).Error("Failed to record a failed login", err)
-				}
+			if findErr == nil && locked {
+				logging.LogAccountLocked(ctx, user.ID, user.Username, c.ClientIP(), attempt.Count)
 			}
 			if locked {
 				lockedOut("Too many failed attempts, so sign-in is now locked")
@@ -191,13 +183,9 @@ func Login(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Record last login timestamp and reset failed attempts
+		// Record last login timestamp
 		now := time.Now().UTC()
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"last_login":            now,
-			"failed_login_attempts": 0,
-			"locked_until":          nil,
-		}).Error; err != nil {
+		if err := db.Model(&user).Update("last_login", now).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update user"})
 			return
 		}

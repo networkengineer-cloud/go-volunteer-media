@@ -74,6 +74,8 @@ type adminUserResponse struct {
 	FailedLoginAttempts   int        `json:"failed_login_attempts"`
 }
 
+// toAdminUserResponse shows an existing user's failed sign-ins only after
+// fillLoginLockouts.
 func toAdminUserResponse(u models.User) adminUserResponse {
 	return adminUserResponse{
 		accountResponse:       toAccountResponse(u),
@@ -142,6 +144,10 @@ func GetDeletedUsers(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		var users []models.User
 		if err := db.Unscoped().Preload("Groups", activeGroupsPreload).Where("deleted_at IS NOT NULL").Find(&users).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch deleted users"})
+			return
+		}
+		if err := fillLoginLockouts(db, users); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch deleted users"})
 			return
 		}
@@ -796,7 +802,12 @@ func applyUserUpdate(ctx context.Context, db *gorm.DB, c *gin.Context, user *mod
 		return
 	}
 
-	c.JSON(http.StatusOK, toAdminUserResponse(*user))
+	reloaded := []models.User{*user}
+	if err := fillLoginLockouts(db.WithContext(ctx), reloaded); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload user"})
+		return
+	}
+	c.JSON(http.StatusOK, toAdminUserResponse(reloaded[0]))
 }
 
 // AdminUpdateUser allows an admin to update a user's information

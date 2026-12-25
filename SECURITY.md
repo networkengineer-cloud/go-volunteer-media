@@ -28,7 +28,7 @@ This application implements multiple layers of security to protect user data and
 
 - **JWT-based Authentication**: Secure token-based authentication using HS256 signing
 - **bcrypt Password Hashing**: Passwords are hashed using bcrypt with appropriate cost factor
-- **Login Lockout**: After 5 failed logins to one username from one address, that address can't sign in to it for 30 minutes. Others still can, so nobody can lock a volunteer out by guessing at their account. 50 failures across all addresses lock the username everywhere. Usernames that don't exist get the same answers.
+- **Login Lockout**: After 5 failed logins to one username from one address, that address can't sign in to it for 30 minutes. Others still can, so nobody can lock a volunteer out by guessing at their account. 50 failures across all addresses lock the username everywhere, until enough of them are 30 minutes old; attempts during that lockout are refused without checking the password and don't extend it. Usernames that don't exist get the same answers.
 - **Session Revocation**: Every request checks the account behind the token, so deleting or demoting someone takes effect at once. Changing or resetting a password ends all their web sessions, API tokens and Claude (MCP) connections.
 - **Password Requirements**: Minimum 8 characters, maximum 72 characters (bcrypt limit)
 - **Password Reset**: Time-limited reset tokens (1 hour expiration) with secure random generation
