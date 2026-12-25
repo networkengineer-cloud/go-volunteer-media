@@ -425,6 +425,13 @@
   z-index: 10000;
 }
 
+/* Stay within the overlay's padding, so that a tall body scrolls and the title
+   and buttons stay on screen. Not vh: iOS Safari counts the area behind its
+   toolbar in it. */
+.modal-overlay .modal-content {
+  max-height: 100%;
+}
+
 .modal-content h2 {
   color: var(--text-primary) !important;
   margin: 0;

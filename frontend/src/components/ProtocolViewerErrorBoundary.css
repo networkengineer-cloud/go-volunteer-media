@@ -1,0 +1,16 @@
+.protocol-viewer-error__close,
+.protocol-viewer-error__reload {
+  padding: 0.75rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.protocol-viewer-error__reload {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-contrast);
+}

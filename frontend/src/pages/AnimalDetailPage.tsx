@@ -1289,10 +1289,7 @@ const AnimalDetailPage: React.FC = () => {
 
         {/* Protocol Document Modal */}
         {showProtocolModal && animal?.protocol_document_url && (
-          <ProtocolViewerErrorBoundary onError={(error) => {
-            console.error('Protocol viewer error:', error);
-            toast.showError('Failed to display protocol document. Please try downloading it.');
-          }}>
+          <ProtocolViewerErrorBoundary onClose={handleCloseProtocolModal}>
             <Suspense fallback={
               <div style={{
                 position: 'fixed',
