@@ -1,6 +1,6 @@
 ---
 name: playwright-e2e-test
-description: Write Playwright end-to-end tests for go-volunteer-media features. Covers the test file location convention, how to authenticate in tests, helper patterns used in the existing specs, what scenarios require E2E vs unit tests, and accessibility testing. Use when adding E2E coverage for a new page, feature, or user workflow.
+description: "Use when adding or changing a Playwright spec in go-volunteer-media, or deciding whether something needs an E2E or a unit test."
 argument-hint: [feature or page to test]
 ---
 
@@ -10,26 +10,25 @@ argument-hint: [feature or page to test]
 
 ```
 frontend/tests/               ← primary location for feature E2E specs
-tests/                        ← root-level specs (currently: users-page.spec.ts)
+frontend/tests/helpers/       ← auth.ts (logins), api-mocks.ts (mocked API responses)
 frontend/playwright.config.ts ← Playwright config (baseURL, browser list, webserver)
 frontend/scripts/e2e-webserver.mjs  ← dev server startup script for tests
 ```
 
-Naming convention: `frontend/tests/<feature-name>.spec.ts`
+Naming convention: `frontend/tests/<feature-name>.spec.ts`. Playwright only runs
+`frontend/tests/`; the root `tests/users-page.spec.ts` is never run, so don't
+add specs there.
 
 ## Test File Scaffold
 
 ```typescript
 import { test, expect } from '@playwright/test';
+import { loginAsAdmin } from './helpers/auth';
 
 test.describe('Foo Feature', () => {
   // Authenticate before each test (if the page requires login)
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-    await page.getByLabel('Username').fill('admin');
-    await page.getByRole('textbox', { name: /^password/i }).fill('demo1234');
-    await page.getByRole('button', { name: /^login$/i }).click();
-    await page.waitForURL('**/dashboard');
+    await loginAsAdmin(page);
   });
 
   test('displays list of foos', async ({ page }) => {
@@ -56,7 +55,10 @@ test.describe('Foo Feature', () => {
 
 ## Seed Credentials
 
-Tests must use the seeded demo accounts. Do not hardcode other credentials:
+Log in with `loginAsAdmin`, `loginAsGroupAdmin` or `loginAsVolunteer` from
+`helpers/auth.ts` rather than filling in the form. If a login fails, check that
+the defaults in that file match these seeded accounts (`internal/database/seed.go`);
+`E2E_*_USERNAME` / `E2E_*_PASSWORD` override them:
 
 | Use case | Username | Password |
 |---|---|---|

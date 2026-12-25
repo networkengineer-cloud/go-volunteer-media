@@ -1,6 +1,6 @@
 ---
 name: roadmap-update
-description: Communicate a feature completion or roadmap-impacting change to the Product Owner. Creates a GitHub issue with the roadmap-update label or adds a Roadmap Impact section to the current PR. ROADMAP.md is managed by the Product Owner only — never edit it directly. Use explicitly when a feature is complete and needs roadmap reflection.
+description: "Use when a feature is complete, or a change affects the roadmap, and the Product Owner needs to be told."
 disable-model-invocation: true
 argument-hint: [feature name or PR number]
 ---

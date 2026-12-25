@@ -1,6 +1,6 @@
 ---
 name: frontend-styling
-description: Change CSS in the go-volunteer-media React frontend without causing a follow-up fix PR. Covers this app's global-cascade hazard (no CSS modules; unscoped .btn-primary/.btn-secondary rules in many page stylesheets), the inverted dark-mode neutral scale, the design tokens and which to use for CTAs, how to win a specificity fight correctly, and how to verify dark mode before opening a PR. Use whenever editing, adding, or reviewing any .css file under frontend/src.
+description: "Use whenever editing, adding, or reviewing any .css file under frontend/src, or when a style is overridden by another page, a button has the wrong color or width, or dark mode looks wrong."
 ---
 
 # Frontend Styling
