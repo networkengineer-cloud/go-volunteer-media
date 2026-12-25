@@ -30,17 +30,45 @@ func pngClaiming(t *testing.T, width, height uint32, img image.Image) []byte {
 	return b
 }
 
+// progressiveJPEG returns the headers of a progressive JPEG whose components have
+// the given sampling factors. A comment before the frame header holds a decoy
+// for a check that stops at the first thing that looks like one.
+func progressiveJPEG(width, height uint16, sampling ...byte) []byte {
+	var n byte
+	for range sampling {
+		n++
+	}
+	frame := binary.BigEndian.AppendUint16([]byte{0xC2, 0, 8 + 3*n, 8}, height)
+	frame = append(binary.BigEndian.AppendUint16(frame, width), n)
+	b := append([]byte{0xFF, 0xD8, 0xFF, 0xFE, 0, 15, 0xFF}, frame...) // 15 is the comment's length
+	b = append(b, 0, 0, 0)
+	// Fill bytes are allowed before a marker.
+	b = append(append(b, 0xFF, 0xFF, 0xFF), frame...)
+	for _, s := range sampling {
+		b = append(b, n, s, 0)
+		n--
+	}
+	return append(b, 0xFF, 0xDA, 0, 2)
+}
+
 func TestProcessImage(t *testing.T) {
 	small := image.Rect(0, 0, 1, 1)
 	for name, tt := range map[string]struct {
 		data []byte
 		want error
 	}{
-		"60 megapixels":           {pngClaiming(t, 10000, 6000, image.NewRGBA(small)), errImageTooLarge},
-		"largest possible":        {pngClaiming(t, 1<<31-1, 1<<31-1, image.NewGray(small)), errInvalidImage},
-		"30 megapixels in 16 bit": {pngClaiming(t, 6000, 5000, image.NewNRGBA64(small)), errImageTooLarge},
-		"not an image":            {[]byte("hello"), errInvalidImage},
-		"cut short":               {minimalJPEG[:len(minimalJPEG)/2], errInvalidImage},
+		"60 megapixels":            {pngClaiming(t, 10000, 6000, image.NewRGBA(small)), errImageTooLarge},
+		"largest possible":         {pngClaiming(t, 1<<31-1, 1<<31-1, image.NewGray(small)), errInvalidImage},
+		"30 megapixels in 16 bit":  {pngClaiming(t, 6000, 5000, image.NewNRGBA64(small)), errImageTooLarge},
+		"not an image":             {[]byte("hello"), errInvalidImage},
+		"cut short":                {minimalJPEG[:len(minimalJPEG)/2], errInvalidImage},
+		"progressive 4:4:4, 14 MP": {progressiveJPEG(4000, 3500, 0x11, 0x11, 0x11), errProgressiveTooLarge},
+		"progressive 4:2:0, 23 MP": {progressiveJPEG(5750, 4000, 0x22, 0x11, 0x11), errProgressiveTooLarge},
+		"progressive CMYK, 9 MP":   {progressiveJPEG(3000, 3000, 0x11, 0x11, 0x11, 0x11), errProgressiveTooLarge},
+		"progressive grey, 45 MP":  {progressiveJPEG(9000, 5000, 0x11), errProgressiveTooLarge},
+		// Within the limit, so they get as far as the missing picture data.
+		"progressive 4:4:4, 13 MP": {progressiveJPEG(4000, 3250, 0x11, 0x11, 0x11), errInvalidImage},
+		"progressive 4:2:0, 22 MP": {progressiveJPEG(5500, 4000, 0x22, 0x11, 0x11), errInvalidImage},
 	} {
 		_, err := processImage(context.Background(), bytes.NewReader(tt.data))
 		assert.ErrorIs(t, err, tt.want, name)
