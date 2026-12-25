@@ -379,7 +379,7 @@ func main() {
 			admin.POST("/groups", handlers.CreateGroup(db))
 			admin.PUT("/groups/:id", handlers.UpdateGroup(db))
 			admin.DELETE("/groups/:id", handlers.DeleteGroup(db))
-			admin.POST("/groups/upload-image", handlers.UploadGroupImage(storageProvider))
+			admin.POST("/groups/upload-image", handlers.UploadGroupImage(db, storageProvider))
 			admin.POST("/users/:userId/groups/:groupId", handlers.AddUserToGroup(db))
 			admin.DELETE("/users/:userId/groups/:groupId", handlers.RemoveUserFromGroup(db))
 

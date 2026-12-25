@@ -1,11 +1,8 @@
 package handlers
 
 import (
-	"io"
 	"net/http"
-	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
@@ -37,6 +34,12 @@ func UploadProtocolImage(db *gorm.DB, storageProvider storage.Provider) gin.Hand
 			return
 		}
 
+		userID, ok := middleware.GetUserID(c)
+		if !ok {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
+			return
+		}
+
 		file, err := c.FormFile("image")
 		if err != nil {
 			logger.Error("Failed to get form file", err)
@@ -51,7 +54,7 @@ func UploadProtocolImage(db *gorm.DB, storageProvider storage.Provider) gin.Hand
 			return
 		}
 
-		// Open and read file bytes
+		// Open the uploaded file
 		src, err := file.Open()
 		if err != nil {
 			logger.Error("Failed to open file", err)
@@ -60,25 +63,12 @@ func UploadProtocolImage(db *gorm.DB, storageProvider storage.Provider) gin.Hand
 		}
 		defer func() { _ = src.Close() }()
 
-		data, err := io.ReadAll(src)
+		processed, err := processImageTo(ctx, src, maxBannerDimension)
 		if err != nil {
-			logger.Error("Failed to read file bytes", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read image"})
+			respondImageError(c, err)
 			return
 		}
-
-		// Detect MIME type from file content; fall back to extension-based lookup
-		// for formats like HEIC/HEIF that http.DetectContentType does not recognise.
-		mimeType := http.DetectContentType(data)
-		if mimeType == "application/octet-stream" {
-			ext := strings.ToLower(filepath.Ext(file.Filename))
-			if types, ok := upload.AllowedImageTypes[ext]; ok {
-				mimeType = types[0]
-			}
-		}
-
-		// Upload to storage provider
-		imageURL, _, _, err := storageProvider.UploadImage(ctx, data, mimeType, nil)
+		imageURL, err := storeImage(ctx, db, storageProvider, userID, processed)
 		if err != nil {
 			logger.Error("Failed to upload image to storage", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload image"})

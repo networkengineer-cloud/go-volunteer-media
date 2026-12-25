@@ -150,8 +150,10 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		} else {
 			// Successfully uploaded to storage provider
 			imageURL = storageURL
-			imageDataForDB = nil // Don't store in DB when using external storage
 			storageProviderName = storageProvider.Name()
+			if storageProviderName == storage.ProviderPostgres {
+				imageDataForDB = imageData // that provider leaves storing it to us
+			}
 			// Combine UUID and extension for identifier
 			blobIdentifier = blobUUID + blobExt
 		}

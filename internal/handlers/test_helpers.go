@@ -74,6 +74,8 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 		&models.RateLimitCounter{},
 		&models.MCPGrant{},
 		&models.LoginAttempt{},
+		&models.AnimalImage{},
+		&models.AnimalVideo{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)

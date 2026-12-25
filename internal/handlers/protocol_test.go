@@ -31,7 +31,7 @@ func TestUploadProtocolImage(t *testing.T) {
 			isAdmin:        true,
 			makeGroupAdmin: false,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", smallPNG(t))
 			},
 			expectedStatus: http.StatusOK,
 			expectedBody:   "/api/images/test-uuid",
@@ -42,7 +42,7 @@ func TestUploadProtocolImage(t *testing.T) {
 			isAdmin:        false,
 			makeGroupAdmin: true,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", smallPNG(t))
 			},
 			expectedStatus: http.StatusOK,
 			expectedBody:   "/api/images/test-uuid",
@@ -53,7 +53,7 @@ func TestUploadProtocolImage(t *testing.T) {
 			isAdmin:        false,
 			makeGroupAdmin: false,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", smallPNG(t))
 			},
 			expectedStatus: http.StatusForbidden,
 			expectedBody:   "Admin access required",
@@ -64,7 +64,7 @@ func TestUploadProtocolImage(t *testing.T) {
 			isAdmin:        true,
 			makeGroupAdmin: false,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", smallPNG(t))
 			},
 			expectedStatus: http.StatusInternalServerError,
 			expectedBody:   "Failed to upload image",

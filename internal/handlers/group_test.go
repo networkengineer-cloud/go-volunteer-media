@@ -30,7 +30,7 @@ func setupGroupTestDB(t *testing.T) *gorm.DB {
 	}
 
 	// Run migrations
-	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.ShiftSlot{}, &models.ShiftCoverageRequest{}, &models.PendingScheduleChange{})
+	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.ShiftSlot{}, &models.ShiftCoverageRequest{}, &models.PendingScheduleChange{}, &models.AnimalImage{})
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
 	}
@@ -1540,7 +1540,7 @@ func TestUploadGroupImage(t *testing.T) {
 			name:     "valid PNG uploads successfully",
 			provider: &mockStorageProvider{},
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "group.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "group.png", smallPNG(t))
 			},
 			expectedStatus: http.StatusOK,
 			expectedBody:   "/api/images/test-uuid",
@@ -1549,7 +1549,7 @@ func TestUploadGroupImage(t *testing.T) {
 			name:     "storage provider error returns 500",
 			provider: &mockStorageProvider{UploadImageErr: errors.New("blob unavailable")},
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "group.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "group.png", smallPNG(t))
 			},
 			expectedStatus: http.StatusInternalServerError,
 			expectedBody:   "Failed to upload image",
@@ -1582,7 +1582,8 @@ func TestUploadGroupImage(t *testing.T) {
 			c.Set("user_id", uint(1))
 			c.Set("is_admin", true)
 
-			handler := UploadGroupImage(tt.provider)
+			db := setupGroupTestDB(t)
+			handler := UploadGroupImage(db, tt.provider)
 			handler(c)
 
 			if w.Code != tt.expectedStatus {
