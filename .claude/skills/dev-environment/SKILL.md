@@ -61,7 +61,7 @@ Source of truth: `internal/database/seed.go` (`cmd/seed/main.go` runs it and pri
 
 These passwords are used only for a database on this machine or its Docker
 network. Seeding any other database (`DB_HOST` with a domain name) sets
-`SEED_PASSWORD` for every account, or a random password printed once.
+`SEED_PASSWORD` (12 to 72 bytes) for every account, or a random password printed once.
 
 ## Environment Variables
 

@@ -1,6 +1,15 @@
 package database
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
 
 func TestNewDemoPasswords(t *testing.T) {
 	const remote = "psql-example.postgres.database.azure.com"
@@ -33,4 +42,25 @@ func TestNewDemoPasswords(t *testing.T) {
 	if _, err := newDemoPasswords(remote); err == nil {
 		t.Error("a short SEED_PASSWORD was accepted")
 	}
+}
+
+// A forced seed must find out that it can't use SEED_PASSWORD while the data is
+// still there.
+func TestSeedData_UnusablePasswordDeletesNothing(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.User{}))
+	require.NoError(t, db.Create(&models.User{Username: "existing", Email: "e@example.com", Password: "x"}).Error)
+
+	for _, password := range []string{"short", strings.Repeat("a", 73), strings.Repeat("é", 37)} {
+		t.Setenv("SEED_PASSWORD", password)
+		_, err := SeedData(db, true)
+		assert.ErrorContains(t, err, "SEED_PASSWORD")
+		var users int64
+		require.NoError(t, db.Model(&models.User{}).Count(&users).Error)
+		assert.EqualValues(t, 1, users)
+	}
+	t.Setenv("SEED_PASSWORD", strings.Repeat("a", 72))
+	_, err = newDemoPasswords("localhost")
+	assert.NoError(t, err)
 }

@@ -17,7 +17,10 @@ type DemoPasswords struct {
 // localDemoPasswords are public: they are in this repository and its docs.
 var localDemoPasswords = DemoPasswords{Admin: "demo1234", Volunteer: "volunteer2026!"}
 
-const minSeedPasswordLength = 12
+const (
+	minSeedPasswordLength = 12
+	maxSeedPasswordLength = 72 // bcrypt's limit, in bytes
+)
 
 // newDemoPasswords chooses the demo accounts' passwords. The public ones are
 // only for a database on this machine or its container network. Any other
@@ -28,6 +31,10 @@ func newDemoPasswords(dbHost string) (*DemoPasswords, error) {
 	switch {
 	case password != "" && len(password) < minSeedPasswordLength:
 		return nil, errors.New("SEED_PASSWORD must be at least 12 characters")
+	case len(password) > maxSeedPasswordLength:
+		// Checked here because a forced seed deletes everything before it
+		// hashes the passwords.
+		return nil, errors.New("SEED_PASSWORD must be at most 72 bytes")
 	case password == "" && isLocalHost(dbHost):
 		local := localDemoPasswords
 		return &local, nil
