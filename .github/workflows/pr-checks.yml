@@ -4,7 +4,7 @@ name: PR Checks
 # stays manual. Lint/Semgrep jobs only report issues the PR introduces;
 # security scanners upload SARIF to code scanning, which compares against
 # main. Nothing here blocks merging until it is marked as a required status
-# check in branch protection — see docs/VOLUNTEER_SYSTEM_ROADMAP.md (AR-24+).
+# check in branch protection.
 
 on:
   pull_request:
