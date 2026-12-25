@@ -1,5 +1,7 @@
 # Copilot instructions (go-volunteer-media)
 
+This is the short version. `CLAUDE.md` is the full map of the codebase, and `.claude/skills/*/SKILL.md` hold the task guides (endpoints, pages, authorization, uploads, CSS, tests). Read the matching guide before starting; if this file disagrees with them, they win.
+
 ## Big picture
 - Full-stack app: Go (Gin) API + Postgres (GORM) + React/TS (Vite).
 - Backend entrypoint + routing/middleware is in [cmd/api/main.go](../cmd/api/main.go); in production the Go server also serves the SPA from `frontend/dist`.
@@ -8,8 +10,8 @@
 ## Dev workflows (container-first)
 - Build image (includes frontend build): `make docker-build` (runs `make build-frontend` then `docker build`).
 - Run stack locally via compose: `make docker-run` (see [docker-compose.yml](../docker-compose.yml)); tail logs with `make docker-logs`.
-- Start/stop only dev Postgres: `make db-start` / `make db-stop`.
-- Seed demo data (including demo creds): `make seed` (or `make seed-force`). Reference the seeded users/passwords in [cmd/seed/main.go](../cmd/seed/main.go) rather than hardcoding.
+- Start only dev Postgres: `make db-start`. Stop it and keep the data: `docker compose stop postgres_dev`. `make db-stop` stops the whole stack and **deletes the database volumes**.
+- Seed demo data (including demo creds): `make seed` (or `make seed-force`). Reference the seeded users/passwords in [internal/database/seed.go](../internal/database/seed.go) rather than hardcoding.
 - The production container image includes `/frontend/dist` (built in [Dockerfile](../Dockerfile)); the API serves it via [cmd/api/main.go](../cmd/api/main.go).
 - Optional local-only (non-container) iteration: `make dev-backend` + `make dev-frontend` (Vite proxies `/api` + `/uploads` to `localhost:8080`, see [frontend/vite.config.ts](../frontend/vite.config.ts)).
 
@@ -34,12 +36,12 @@
 - The frontend API client is centralized in [frontend/src/api/client.ts](../frontend/src/api/client.ts): axios instance uses `localStorage['token']` and redirects to `/login` on 401.
 
 ## Tests (what’s real today)
-- Backend: `go test ./...` (most coverage is in `internal/auth` and `internal/middleware` per [TESTING.md](../TESTING.md)).
+- Backend: `go test ./...`. Tests in `_postgres_test.go` files skip themselves unless a Postgres with pgvector is running.
 - Frontend E2E (Playwright): `cd frontend && npm run test:e2e` (tests live in `frontend/tests/`).
-- Frontend unit (Vitest): `cd frontend && npm run test:unit`.
+- Frontend unit (Vitest): `cd frontend && npx vitest run`. Type check: `npx tsc -b`.
 
 ## When adding/changing API behavior
 - Typical flow: add/modify handler in `internal/handlers/` → wire route in [cmd/api/main.go](../cmd/api/main.go) → update typed frontend calls/interfaces in [frontend/src/api/client.ts](../frontend/src/api/client.ts).
 
 ## Repo-specific guardrails
-- Follow the project’s workflow rules in `.github/instructions/*` (notably: don’t commit directly to `main`, avoid creating new documentation files unless asked).
+- Follow the project’s workflow rules in `.github/instructions/development-workflow.instructions.md` (notably: don’t commit directly to `main`, avoid creating new documentation files unless asked).
