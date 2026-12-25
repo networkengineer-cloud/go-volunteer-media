@@ -127,14 +127,14 @@ func TestRunMigrations_PostgresUpgradeDuringLongRead(t *testing.T) {
 
 	// Longer than one attempt, so that the upgrade has to retry.
 	var slowest time.Duration
-	for end := time.Now().Add(2*publicIDLockTimeout + publicIDLockPause); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(2*upgradeLockTimeout + upgradeLockPause); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		start := time.Now()
 		var count int64
 		require.NoError(t, db.Raw("SELECT count(*) FROM users").Scan(&count).Error)
 		slowest = max(slowest, time.Since(start))
 	}
-	assert.Less(t, slowest, publicIDLockTimeout+2*time.Second, "other reads must not queue for long")
-	assert.Greater(t, slowest, publicIDLockTimeout/4, "the upgrade never waited for the lock, so this tested nothing")
+	assert.Less(t, slowest, upgradeLockTimeout+2*time.Second, "other reads must not queue for long")
+	assert.Greater(t, slowest, upgradeLockTimeout/4, "the upgrade never waited for the lock, so this tested nothing")
 	select {
 	case err := <-done:
 		t.Fatalf("the upgrade ended while the lock was held: %v", err)
