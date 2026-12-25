@@ -32,6 +32,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/featureflag"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/ratelimit"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/version"
@@ -133,7 +134,7 @@ func (s *Server) RegisterRoutes(router gin.IRouter, authRequired, approvalPage g
 		ratelimit.Middleware(s.limiter, mcpLimit), gin.WrapH(s.mcp))
 	handle(get, "/.well-known/oauth-protected-resource", []string{"/mcp", "/mcp/"}, s.protectedResourceMetadata)
 	handle(get, "/.well-known/oauth-authorization-server", nil, s.authorizationServerMetadata)
-	handle(post, "/oauth/token", nil, ratelimit.Middleware(s.limiter, tokenLimit), s.token)
+	handle(post, "/oauth/token", nil, middleware.SmallBody(), ratelimit.Middleware(s.limiter, tokenLimit), s.token)
 
 	// The page is a client route, but it isn't in spaRoutePrefixes: it must be
 	// a 404 while the flag is off.

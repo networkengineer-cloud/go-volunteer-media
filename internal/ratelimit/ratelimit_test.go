@@ -428,3 +428,19 @@ func TestMiddleware_ContextCanceledNotLoggedAsError(t *testing.T) {
 		t.Fatalf("a canceled request context should not be logged as an error: %s", buf.String())
 	}
 }
+
+// The login handler decodes the first JSON value and ignores the rest, so what
+// follows it must not hide the username from the per-account check.
+func TestMiddleware_FieldExtractionIgnoresTrailingData(t *testing.T) {
+	for _, tail := range []string{" x", "{}", "\x00"} {
+		l, _ := newTestLimiter(t, openSQLite(t))
+		router := loginRouter(l)
+		var last int
+		for range 3 { // fewer than the limit per address
+			last = postLogin(router, "203.0.113.9", `{"username":"victim","password":"x"}`+tail).Code
+		}
+		if last != http.StatusTooManyRequests {
+			t.Errorf("tail %q: third attempt got %d, want 429", tail, last)
+		}
+	}
+}

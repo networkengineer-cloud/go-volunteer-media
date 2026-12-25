@@ -21,6 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 	"github.com/networkengineer-cloud/go-volunteer-media/frontend"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/convert"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/database"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
@@ -128,6 +129,12 @@ func main() {
 			}
 			return name
 		})
+	}
+
+	// Without a usable secret nobody can sign in. Say so now, not at the first
+	// request that needs it, which used to take the running server down.
+	if err := auth.CheckJWTSecret(); err != nil {
+		logger.Fatal("Invalid JWT_SECRET", err)
 	}
 
 	// Initialize database
@@ -308,11 +315,11 @@ func main() {
 		RecoveryPerIPPerMinute: envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.RecoveryPerIPPerMinute),
 		RecoveryPerIPPerHour:   envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR", ratelimit.DefaultAuthLimits.RecoveryPerIPPerHour),
 	})
-	api.POST("/login", ratelimit.Middleware(authRateLimiter, authChecks.Login...), handlers.Login(db))
+	api.POST("/login", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.Login...), handlers.Login(db))
 	// Registration disabled - invite-only system. Admins can create users via /api/admin/users
-	api.POST("/request-password-reset", ratelimit.Middleware(authRateLimiter, authChecks.RequestPasswordReset...), handlers.RequestPasswordReset(db, emailService))
-	api.POST("/reset-password", ratelimit.Middleware(authRateLimiter, authChecks.ResetPassword...), handlers.ResetPassword(db))
-	api.POST("/setup-password", ratelimit.Middleware(authRateLimiter, authChecks.SetupPassword...), handlers.SetupPassword(db)) // New user password setup (invite flow)
+	api.POST("/request-password-reset", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.RequestPasswordReset...), handlers.RequestPasswordReset(db, emailService))
+	api.POST("/reset-password", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.ResetPassword...), handlers.ResetPassword(db))
+	api.POST("/setup-password", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.SetupPassword...), handlers.SetupPassword(db)) // New user password setup (invite flow)
 
 	// Site settings (public read)
 	api.GET("/settings", handlers.GetSiteSettings(db))
