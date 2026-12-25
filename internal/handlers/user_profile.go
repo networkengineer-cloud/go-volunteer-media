@@ -137,7 +137,8 @@ func fetchSkillTagsForUser(db *gorm.DB, targetUserID uint, onlyGroups []uint) []
 // - Users can view their own profile with full details
 // - Site admins can view any profile with full details
 // - Group admins can view extended profile info for members in their groups
-// - Regular group members can view limited profile info (username only) for members in their shared groups
+// - Regular group members can view members of their shared groups: name, the groups they share, and contact info the member hasn't hidden
+// - Anyone else is refused
 func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
@@ -167,9 +168,27 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 		// Site admins see everything. Group admins of any group the target
 		// belongs to see extended info (ViewMemberDetails).
 		subject, _ := authz.SubjectFromContext(c)
-		isSiteAdmin := subject.IsSiteAdmin
-		var isGroupAdminForSharedGroup bool
+		var isSiteAdmin, isGroupAdminForSharedGroup bool
 		var detailGroups []uint
+		var sharedGroups []models.Group
+		if !isOwnProfile {
+			viewScope, err := authz.GroupsWhere(c.Request.Context(), db, subject, authz.ViewGroup)
+			if err != nil {
+				middleware.GetLogger(c).Error("Failed to resolve the caller's groups", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify permissions"})
+				return
+			}
+			isSiteAdmin = viewScope.All
+			for _, g := range user.Groups {
+				if viewScope.Contains(g.ID) {
+					sharedGroups = append(sharedGroups, g)
+				}
+			}
+			if !isSiteAdmin && len(sharedGroups) == 0 {
+				c.JSON(http.StatusForbidden, gin.H{"error": "You can only view members of your groups"})
+				return
+			}
+		}
 		if !isSiteAdmin && !isOwnProfile {
 			scope, err := authz.GroupsWhere(c.Request.Context(), db, subject, authz.ViewMemberDetails)
 			if err != nil {
@@ -205,7 +224,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 				FirstName: user.FirstName,
 				LastName:  user.LastName,
 				CreatedAt: user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-				Groups:    user.Groups,
+				Groups:    sharedGroups,
 			}
 			// Only include email if user hasn't hidden it
 			if !user.HideEmail {
@@ -376,11 +395,11 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 		profile.RecentComments = recentComments
 
 		// Recent announcements (last 10, if admin)
-		// Note: Announcements are site-wide and don't belong to specific groups
+		// Site-wide ones only
 		if user.IsAdmin {
 			var announcements []models.Announcement
 			db.
-				Where("user_id = ?", targetUserID).
+				Where("user_id = ? AND group_id IS NULL", targetUserID).
 				Order("created_at DESC").
 				Limit(10).
 				Find(&announcements)

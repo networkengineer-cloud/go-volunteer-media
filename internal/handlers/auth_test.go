@@ -257,18 +257,14 @@ func TestLogin(t *testing.T) {
 			expectedError:  "Invalid credentials",
 		},
 		{
-			name: "account locked",
+			name: "locked out after too many failures from the same address",
 			payload: map[string]interface{}{
 				"username": "lockeduser",
 				"password": "password123",
 			},
 			setupDB: func(db *gorm.DB) {
-				user := createTestUser(t, db, "lockeduser", "locked@example.com", "password123", false)
-				lockUntil := time.Now().Add(30 * time.Minute)
-				db.Model(&user).Updates(map[string]interface{}{
-					"locked_until":          lockUntil,
-					"failed_login_attempts": 5,
-				})
+				createTestUser(t, db, "lockeduser", "locked@example.com", "password123", false)
+				failLogins(t, db, "lockeduser", testClientIP, MaxFailedLoginAttempts)
 			},
 			expectedStatus: http.StatusForbidden,
 		},
@@ -299,9 +295,9 @@ func TestLogin(t *testing.T) {
 				"password": "wrongpassword",
 			},
 			setupDB: func(db *gorm.DB) {
-				user := createTestUser(t, db, "testuser", "test@example.com", "password123", false)
-				// Set failed attempts to 4 (next failure will lock)
-				db.Model(&user).Update("failed_login_attempts", 4)
+				createTestUser(t, db, "testuser", "test@example.com", "password123", false)
+				// The next failure will lock
+				failLogins(t, db, "testuser", testClientIP, MaxFailedLoginAttempts-1)
 			},
 			expectedStatus: http.StatusForbidden,
 			checkResponse: func(t *testing.T, resp map[string]interface{}) {
@@ -317,14 +313,11 @@ func TestLogin(t *testing.T) {
 				"password": "password123",
 			},
 			setupDB: func(db *gorm.DB) {
-				user := createTestUser(t, db, "testuser", "test@example.com", "password123", false)
-				db.Model(&user).Update("failed_login_attempts", 3)
+				createTestUser(t, db, "testuser", "test@example.com", "password123", false)
+				failLogins(t, db, "testuser", testClientIP, 3)
 			},
 			expectedStatus: http.StatusOK,
 			checkResponse: func(t *testing.T, resp map[string]interface{}) {
-				// Verify the failed attempts were reset in the database
-				// This would require accessing the db from the test, which we don't have direct access to
-				// So we just verify successful login
 				if resp["token"] == nil {
 					t.Error("Expected token in response")
 				}
@@ -337,13 +330,10 @@ func TestLogin(t *testing.T) {
 				"password": "password123",
 			},
 			setupDB: func(db *gorm.DB) {
-				user := createTestUser(t, db, "testuser", "test@example.com", "password123", false)
+				createTestUser(t, db, "testuser", "test@example.com", "password123", false)
+				failLogins(t, db, "testuser", testClientIP, MaxFailedLoginAttempts)
 				// Set lock to expired
-				lockUntil := time.Now().Add(-1 * time.Minute)
-				db.Model(&user).Updates(map[string]interface{}{
-					"locked_until":          lockUntil,
-					"failed_login_attempts": 5,
-				})
+				db.Model(&models.LoginAttempt{}).Where("1 = 1").Update("expires_at", time.Now().UTC().Add(-time.Minute))
 			},
 			expectedStatus: http.StatusOK,
 		},

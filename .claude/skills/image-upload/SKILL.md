@@ -123,6 +123,14 @@ Always use the shared validators — never hand-roll MIME or size checks:
 | `upload.ValidateDocumentUpload(file, max)` | pdf, docx, xlsx | `MaxDocumentSize` (20 MB) |
 | `upload.ValidateVideoUpload(file, max)` | Video types | `MaxVideoSize` (200 MB) |
 
+Then, before storing anything a volunteer's phone made:
+
+- **Images** go through `processImage` (`handlers/image_processing.go`), never
+  `image.Decode` directly. It refuses images with too many pixels, limits how
+  many are decoded at once, and drops metadata by re-encoding.
+- **Videos** go through `upload.StripVideoMetadata`, which removes the
+  location, and then `storageProvider.UploadVideo`, which streams.
+
 Also useful: `upload.SanitizeFilename`, `upload.MimeTypeFromFilename`.
 Routes accepting large bodies raise the per-route body limit in
 `cmd/api/main.go` (see the document routes).
@@ -136,7 +144,7 @@ Routes accepting large bodies raise the per-route body limit in
 | `internal/handlers/animal_document.go` | Per-animal protocol documents |
 | `internal/handlers/animal_image.go` | Gallery images: resize, upload, delete, profile picture (see inconsistency above) |
 | `internal/handlers/animal_video.go` | Videos + thumbnails (Azure only) |
-| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo` |
+| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo`; `serveBlob` streams a blob with Range support |
 | `internal/handlers/settings.go` | Site hero image |
 
 ## Key files

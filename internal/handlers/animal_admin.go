@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,11 @@ import (
 func UpdateAnimalAdmin(db *gorm.DB, emailService *email.Service, embedder embedding.Embedder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		logger := middleware.GetLogger(c)
-		animalID := c.Param("animalId")
+		animalID, err := strconv.ParseUint(c.Param("animalId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid animal ID"})
+			return
+		}
 
 		// dbCtx is the request-scoped DB (set once per request by
 		// middleware.DBMiddleware) so DB spans nest under the request's

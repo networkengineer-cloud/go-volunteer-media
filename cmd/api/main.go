@@ -221,10 +221,11 @@ func main() {
 	// is deleted inside the same transaction that applies it.
 	stopPendingScheduleSweep := handlers.StartPendingScheduleSweep(db, time.Hour)
 
-	// Shared auth rate limiter; its sweep deletes expired counters. Safe
+	// Shared auth rate limiter; its sweep deletes expired counters, those of
+	// the coverage reopen limits included, which count per day. Safe
 	// with multiple replicas - the delete is idempotent.
 	authRateLimiter := ratelimit.New(db)
-	stopRateLimitSweep := authRateLimiter.StartSweep(10*time.Minute, time.Hour)
+	stopRateLimitSweep := authRateLimiter.StartSweep(10*time.Minute, 24*time.Hour)
 
 	// LaunchDarkly, for features rolled out to particular users. Connects in
 	// the background; without LAUNCHDARKLY_SDK_KEY every such feature is off.
@@ -249,6 +250,9 @@ func main() {
 	// Disable Gin's default logger since we're using our own
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	if err := middleware.ConfigureTrustedProxies(router); err != nil {
+		logger.Fatal("Invalid TRUSTED_PROXIES", err)
+	}
 
 	registerCoreMiddleware(router, serviceName)
 
@@ -646,7 +650,11 @@ func main() {
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
-		logger.Fatal("Server forced to shutdown", err)
+		// A request, such as a large upload, outlasted the timeout. Cut it off
+		// and carry on: the work waited for below was promised to users whose
+		// requests have been answered.
+		logger.Error("Requests were still running at shutdown", err)
+		_ = srv.Close()
 	}
 
 	// Stop the background sweeps concurrently. Each stop func signals its
@@ -666,14 +674,20 @@ func main() {
 	// deferred sqlDB.Close() above runs, so a goroutine started by a request
 	// that returned just before shutdown can't race PersistEmbedding against
 	// an already-closed *sql.DB.
-	handlers.WaitForPendingEmbeds()
-
+	//
 	// Coverage announcements that ReopenCoverageRequest and
 	// SendCoverageReminder detached from their request are tracked the same
 	// way, and must finish before the deferred sqlDB.Close() above: their
 	// rows are already stamped as announced, so a send cut short by a
-	// closed pool is lost for good.
-	handlers.WaitForPendingCoverageNotifications()
+	// closed pool is lost for good. The same goes for password reset emails,
+	// which RequestPasswordReset sends after answering.
+	//
+	// These also wait concurrently, for the reason given above.
+	var drains sync.WaitGroup
+	for _, wait := range []func(){handlers.WaitForPendingEmbeds, handlers.WaitForPendingCoverageNotifications, handlers.WaitForPendingPasswordResets} {
+		drains.Go(wait)
+	}
+	drains.Wait()
 
 	logger.Info("Server exited gracefully")
 }

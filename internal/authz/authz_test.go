@@ -367,9 +367,10 @@ func TestCheckManageUser(t *testing.T) {
 		// C, so this must be denied even though the two share a group.
 		{"blocked: caller cannot manage a target who admins a group the caller doesn't", f.groupAdmin, f.adminOfC, DenyTargetAdminsOtherGroup},
 		// Still allowed: a plain volunteer who happens to belong to two
-		// groups is manageable by an admin of just one of them - the new
+		// groups is manageable by an admin of just one of them - this
 		// rule only restricts targets who are themselves group admins
-		// elsewhere, not targets who are merely members elsewhere.
+		// elsewhere, not targets who are merely members elsewhere. Taking
+		// control of the account is stricter: see TestCheckControlUser.
 		{"still allowed: volunteer who is a plain member of two groups", f.groupAdmin, f.memberOfTwoGroups, UserAllowed},
 		// Allowed: adminOfBoth administers every group adminOfC administers
 		// admin rights in (group C is not one of them, group A is shared,
@@ -392,6 +393,59 @@ func TestCheckManageUser(t *testing.T) {
 
 	if _, err := CheckManageUser(ctx, f.db, Subject{}, load(f.member)); err == nil {
 		t.Error("expected ErrNoSubject for an empty subject")
+	}
+}
+
+func TestCheckControlUser(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+
+	// A group admin of A who is also a plain member of B.
+	if err := f.db.Create(&models.UserGroup{UserID: f.groupAdmin.ID, GroupID: f.groupB.ID}).Error; err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	// A member of A whose other group was deleted.
+	if err := f.db.Create(&models.UserGroup{UserID: f.member.ID, GroupID: f.deletedGroup.ID}).Error; err != nil {
+		t.Fatalf("join: %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		caller Subject
+		target models.User
+		want   UserDenial
+	}{
+		{"admin of the target's only live group", subj(f.groupAdmin), f.member, UserAllowed},
+		{"target is a plain member of a group the caller does not administer", subj(f.groupAdmin), f.memberOfTwoGroups, DenyTargetInOtherGroup},
+		{"caller administers all of the target's groups", subj(f.adminOfBoth), f.memberOfTwoGroups, UserAllowed},
+		{"caller's own account", subj(f.groupAdmin), f.groupAdmin, UserAllowed},
+		{"site admin", subj(f.siteAdmin), f.memberOfTwoGroups, UserAllowed},
+		{"site admin, target in no group", subj(f.siteAdmin), f.orphan, UserAllowed},
+		{"stale site-admin claim", Subject{UserID: f.groupAdmin.ID, IsSiteAdmin: true}, f.memberOfTwoGroups, DenyTargetInOtherGroup},
+		// CheckManageUser's denials still apply.
+		{"target is a site admin", subj(f.adminOfBoth), f.siteAdmin, DenyTargetIsSiteAdmin},
+		{"target in no group", subj(f.groupAdmin), f.orphan, DenyTargetHasNoGroups},
+		{"no shared group", subj(f.groupAdmin), f.outsider, DenyNoSharedAdminGroup},
+		{"target admins a group the caller does not", subj(f.groupAdmin), f.adminOfC, DenyTargetAdminsOtherGroup},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var target models.User
+			if err := f.db.Preload("Groups").First(&target, tc.target.ID).Error; err != nil {
+				t.Fatalf("load user: %v", err)
+			}
+			got, err := CheckControlUser(ctx, f.db, tc.caller, &target)
+			if err != nil {
+				t.Fatalf("CheckControlUser: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("CheckControlUser = %d, want %d", got, tc.want)
+			}
+		})
+	}
+
+	if denial, err := CheckControlUser(ctx, f.db, Subject{}, &f.member); err == nil || denial == UserAllowed {
+		t.Errorf("empty subject: got %d, %v; want a denial and an error", denial, err)
 	}
 }
 

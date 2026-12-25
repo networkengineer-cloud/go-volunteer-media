@@ -219,6 +219,10 @@ func RunMigrations(db *gorm.DB) error {
 		return err
 	}
 
+	if err := addColumnsToBusyTables(db); err != nil {
+		return err
+	}
+
 	err := db.AutoMigrate(
 		&models.User{},
 		&models.Group{},
@@ -246,6 +250,7 @@ func RunMigrations(db *gorm.DB) error {
 		&models.ShiftCoverageRequest{},
 		&models.PendingScheduleChange{},
 		&models.RateLimitCounter{},
+		&models.LoginAttempt{},
 		&models.MCPGrant{},
 		&models.MCPToken{},
 	)
@@ -316,15 +321,90 @@ func RunMigrations(db *gorm.DB) error {
 	return nil
 }
 
-// publicIDLockTimeout is how long one attempt at the public_id upgrade waits for
-// its lock on users. Other queries on users queue behind the wait, so it is
-// short, and the pause between attempts lets them through. Together the
-// attempts outlast a transaction of about a minute and a half.
+// upgradeLockTimeout is how long one attempt at an upgrade waits for its lock on
+// a table. Other queries on the table queue behind the wait, so it is short, and
+// the pause between attempts lets them through. Together the attempts outlast a
+// transaction of about a minute and a half.
 const (
-	publicIDLockTimeout  = time.Second
-	publicIDLockPause    = 2 * time.Second
-	publicIDLockAttempts = 30
+	upgradeLockTimeout  = time.Second
+	upgradeLockPause    = 2 * time.Second
+	upgradeLockAttempts = 30
 )
+
+// retryUpgrade runs upgrade in a transaction that gives up on a lock after
+// upgradeLockTimeout, and tries again until it gets it. Before each attempt it
+// asks done whether there is anything left to do: ALTER TABLE takes an exclusive
+// lock even when it changes nothing. what names the column in errors and logs.
+func retryUpgrade(db *gorm.DB, what string, done func(*gorm.DB) (bool, error), upgrade func(*gorm.DB) error) error {
+	for attempt := 1; ; attempt++ {
+		ok, err := done(db)
+		if err == nil && !ok {
+			err = db.Transaction(func(tx *gorm.DB) error {
+				if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", upgradeLockTimeout.Milliseconds())).Error; err != nil {
+					return fmt.Errorf("set lock timeout: %w", err)
+				}
+				return upgrade(tx)
+			})
+		}
+		if err == nil {
+			return nil
+		}
+		if !isLockTimeout(err) || attempt == upgradeLockAttempts {
+			return fmt.Errorf("failed to migrate %s: %w", what, err)
+		}
+		logging.WithFields(map[string]interface{}{"attempt": attempt, "column": what}).Warn("The table is in use, retrying the migration")
+		time.Sleep(upgradeLockPause)
+	}
+}
+
+// newColumns are columns added to tables that are in use while a new version
+// starts. Each must be exactly what AutoMigrate makes of its model field.
+var newColumns = []struct {
+	table, column string
+	steps         []string
+}{
+	{"users", "token_version", []string{
+		"ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version bigint NOT NULL DEFAULT 0",
+	}},
+	{"announcements", "group_id", []string{
+		"ALTER TABLE announcements ADD COLUMN IF NOT EXISTS group_id bigint",
+		"CREATE INDEX IF NOT EXISTS idx_announcements_group_id ON announcements(group_id)",
+	}},
+}
+
+// addColumnsToBusyTables adds newColumns to an existing Postgres database.
+// AutoMigrate would too, but its ALTER TABLE waits for the lock without a limit
+// of its own, and behind a long transaction such as a backup that blocks every
+// query on the table. It runs before AutoMigrate, which then has nothing to add,
+// and leaves tables that don't exist yet to it.
+func addColumnsToBusyTables(db *gorm.DB) error {
+	if db.Name() != "postgres" {
+		return nil
+	}
+	for _, add := range newColumns {
+		done := func(db *gorm.DB) (bool, error) {
+			var ok bool
+			err := db.Raw(`
+				SELECT to_regclass(@table) IS NULL OR EXISTS (
+					SELECT FROM pg_attribute
+					WHERE attrelid = to_regclass(@table) AND attname = @column AND NOT attisdropped
+				)`, map[string]interface{}{"table": add.table, "column": add.column}).Scan(&ok).Error
+			return ok, err
+		}
+		err := retryUpgrade(db, add.table+"."+add.column, done, func(tx *gorm.DB) error {
+			for _, step := range add.steps {
+				if err := tx.Exec(step).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // publicIDBackfillBatch is how many users one UPDATE of the backfill covers.
 // The table is locked meanwhile, so a round trip per user would be slow.
@@ -367,20 +447,7 @@ func migrateUserPublicIDs(db *gorm.DB) error {
 		return nil
 	}
 
-	for attempt := 1; ; attempt++ {
-		done, err := userPublicIDsEnforced(db)
-		if err == nil && !done {
-			err = db.Transaction(upgradeUserPublicIDs)
-		}
-		if err == nil {
-			return nil
-		}
-		if !isLockTimeout(err) || attempt == publicIDLockAttempts {
-			return fmt.Errorf("failed to migrate users.public_id: %w", err)
-		}
-		logging.WithField("attempt", attempt).Warn("The users table is in use, retrying the public_id migration")
-		time.Sleep(publicIDLockPause)
-	}
+	return retryUpgrade(db, "users.public_id", userPublicIDsEnforced, upgradeUserPublicIDs)
 }
 
 // userPublicIDsEnforced reports whether users.public_id has its NOT NULL,
@@ -403,12 +470,11 @@ func userPublicIDsEnforced(db *gorm.DB) (bool, error) {
 	return enforced, nil
 }
 
-// upgradeUserPublicIDs must run in a transaction. Its first ALTER locks users
+// upgradeUserPublicIDs must run in a transaction (see retryUpgrade). Its first ALTER locks users
 // until commit, so other app versions see either no column or a finished one,
 // and replicas starting together take turns. Each step can be repeated.
 func upgradeUserPublicIDs(tx *gorm.DB) error {
 	for _, step := range []string{
-		fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", publicIDLockTimeout.Milliseconds()),
 		"ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id uuid",
 		// The previous app version keeps running during a deploy and inserts
 		// users without a public_id; the default covers those.

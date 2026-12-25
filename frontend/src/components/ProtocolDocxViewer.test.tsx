@@ -2,11 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import ProtocolDocxViewer from './ProtocolDocxViewer';
 
-const renderAsyncMock = vi.fn();
+const parseAsyncMock = vi.fn();
+const renderDocumentMock = vi.fn();
 
 vi.mock('docx-preview', () => ({
-  renderAsync: (...args: unknown[]) => renderAsyncMock(...args),
+  parseAsync: (...args: unknown[]) => parseAsyncMock(...args),
+  renderDocument: (...args: unknown[]) => renderDocumentMock(...args),
 }));
+
+const docxBlob = () =>
+  new Blob(['x'], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 
 describe('ProtocolDocxViewer', () => {
   const originalResizeObserver = globalThis.ResizeObserver;
@@ -14,7 +19,8 @@ describe('ProtocolDocxViewer', () => {
   const originalCAF = globalThis.cancelAnimationFrame;
 
   beforeEach(() => {
-    renderAsyncMock.mockReset();
+    parseAsyncMock.mockReset().mockResolvedValue({ parts: [] });
+    renderDocumentMock.mockReset().mockResolvedValue(undefined);
 
     globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
       cb(0);
@@ -30,7 +36,7 @@ describe('ProtocolDocxViewer', () => {
   });
 
   it('shows loading state while rendering', () => {
-    renderAsyncMock.mockImplementation(() => new Promise(() => {}));
+    renderDocumentMock.mockImplementation(() => new Promise(() => {}));
 
     render(<ProtocolDocxViewer blob={new Blob(['x'], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })} />);
 
@@ -39,7 +45,7 @@ describe('ProtocolDocxViewer', () => {
   });
 
   it('renders and hardens external links', async () => {
-    renderAsyncMock.mockImplementation(async (_blob: Blob, container: HTMLElement) => {
+    renderDocumentMock.mockImplementation(async (_doc: unknown, container: HTMLElement) => {
       const wrapper = document.createElement('div');
       wrapper.className = 'docx-wrapper';
 
@@ -94,7 +100,7 @@ describe('ProtocolDocxViewer', () => {
   });
 
   it('shows an error message when rendering fails', async () => {
-    renderAsyncMock.mockRejectedValueOnce(new Error('boom'));
+    renderDocumentMock.mockRejectedValueOnce(new Error('boom'));
 
     render(<ProtocolDocxViewer blob={new Blob(['x'], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })} />);
 
@@ -111,17 +117,131 @@ describe('ProtocolDocxViewer', () => {
       unobserve = vi.fn();
     } as unknown as typeof ResizeObserver;
 
-    renderAsyncMock.mockResolvedValueOnce(undefined);
-
     const { unmount } = render(
       <ProtocolDocxViewer blob={new Blob(['x'], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })} />
     );
 
     await waitFor(() => {
-      expect(renderAsyncMock).toHaveBeenCalled();
+      expect(renderDocumentMock).toHaveBeenCalled();
     });
 
     unmount();
     expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not render embedded HTML parts (altChunk)', async () => {
+    const doc = { parts: [] };
+    parseAsyncMock.mockResolvedValue(doc);
+
+    render(<ProtocolDocxViewer blob={docxBlob()} />);
+
+    await screen.findByRole('document');
+    expect(renderDocumentMock).toHaveBeenCalledTimes(1);
+    expect(renderDocumentMock.mock.calls[0][0]).toBe(doc);
+    expect(renderDocumentMock.mock.calls[0][3]).toMatchObject({ renderAltChunks: false });
+  });
+
+  describe('links in the document', () => {
+    const renderLink = async (href: string) => {
+      renderDocumentMock.mockImplementation(async (_doc: unknown, container: HTMLElement) => {
+        const link = document.createElement('a');
+        link.setAttribute('href', href);
+        link.textContent = 'a link';
+        container.appendChild(link);
+      });
+
+      render(<ProtocolDocxViewer blob={docxBlob()} />);
+
+      await screen.findByRole('document');
+      return screen.getByText('a link');
+    };
+
+    it.each([
+      'javascript:alert(1)',
+      'JavaScript:alert(1)',
+      ' java\n\tscript:alert(1)',
+      'vbscript:msgbox(1)',
+      'data:text/html,<script>alert(1)</script>',
+    ])('removes the href of a script link: %j', async (href) => {
+      expect(await renderLink(href)).not.toHaveAttribute('href');
+    });
+
+    it.each([
+      'https://127.0.0.1/care',
+      'mailto:staff@[127.0.0.1]',
+      'tel:+15550100',
+      'sms:+15550100',
+      'ftp://127.0.0.1/care.docx',
+      'ms-word:ofe|u|https://127.0.0.1/care.docx',
+      '#feeding',
+      'http://[', // The browser can't parse this one.
+    ])('keeps the href of any other link: %j', async (href) => {
+      expect(await renderLink(href)).toHaveAttribute('href', href);
+    });
+  });
+
+  it('keeps the document inert until its links have been checked', async () => {
+    let finishRender = () => {};
+    renderDocumentMock.mockImplementation(
+      () => new Promise<void>((resolve) => { finishRender = resolve; })
+    );
+
+    const { container } = render(<ProtocolDocxViewer blob={docxBlob()} />);
+    const content = container.querySelector('.protocol-docx-content');
+
+    await waitFor(() => {
+      expect(renderDocumentMock).toHaveBeenCalled();
+    });
+    expect(content).toHaveAttribute('inert');
+
+    finishRender();
+    await waitFor(() => {
+      expect(content).not.toHaveAttribute('inert');
+    });
+  });
+
+  it('replaces symbol codes that are not hex, in every rendered part', async () => {
+    const markup = '41;<img src=x onerror=alert(1)>';
+    const body = { children: [{ children: [{ char: markup }] }] };
+    const header = { children: [{ char: markup }] };
+    const note = { children: [{ char: markup }] };
+    parseAsyncMock.mockResolvedValue({
+      parts: [{ body }, { rootElement: header }, { notes: [note] }, {}],
+    });
+
+    render(<ProtocolDocxViewer blob={docxBlob()} />);
+
+    await screen.findByRole('document');
+    expect(renderDocumentMock.mock.calls[0][0]).toEqual({
+      parts: [
+        { body: { children: [{ children: [{ char: 'FFFD' }] }] } },
+        { rootElement: { children: [{ char: 'FFFD' }] } },
+        { notes: [{ children: [{ char: 'FFFD' }] }] },
+        {},
+      ],
+    });
+  });
+
+  it.each(['F0B7', 'f0b7', '0000F0B7', '', null])('leaves a harmless symbol code alone: %j', async (char) => {
+    parseAsyncMock.mockResolvedValue({ parts: [{ body: { children: [{ char }] } }] });
+
+    render(<ProtocolDocxViewer blob={docxBlob()} />);
+
+    await screen.findByRole('document');
+    expect(renderDocumentMock.mock.calls[0][0]).toEqual({ parts: [{ body: { children: [{ char }] } }] });
+  });
+
+  it('does not render when it is unmounted before parsing finishes', async () => {
+    let finishParse: (doc: unknown) => void = () => {};
+    const parsed = new Promise((resolve) => { finishParse = resolve; });
+    parseAsyncMock.mockReturnValue(parsed);
+
+    const { unmount } = render(<ProtocolDocxViewer blob={docxBlob()} />);
+    unmount();
+    finishParse({ parts: [] });
+    await parsed;
+    await Promise.resolve();
+
+    expect(renderDocumentMock).not.toHaveBeenCalled();
   });
 });

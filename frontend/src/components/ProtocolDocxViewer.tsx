@@ -1,6 +1,38 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { renderAsync } from 'docx-preview';
+import {
+  parseAsync,
+  renderDocument as renderParsedDocument,
+  type WordDocument,
+  type WordElement,
+} from 'docx-preview';
 import './ProtocolDocxViewer.css';
+
+// A DOCX is untrusted: volunteers upload it, and docx-preview renders it into
+// this page's own DOM without sanitizing it.
+
+// Link schemes that can run script or carry their own markup.
+const SCRIPT_LINK_PROTOCOLS = ['javascript:', 'vbscript:', 'data:'];
+
+// docx-preview writes a symbol's `char` (the raw w:sym attribute) into innerHTML.
+// Hex digits are the only valid value; anything else could be markup, so show
+// U+FFFD in its place.
+const HEX_CHAR_CODE = /^[0-9a-f]+$/i;
+
+const neutralizeSymbols = (element: WordElement) => {
+  if (element.char && !HEX_CHAR_CODE.test(element.char)) {
+    element.char = 'FFFD';
+  }
+  element.children?.forEach((child) => neutralizeSymbols(child));
+};
+
+const neutralizeDocumentSymbols = (doc: WordDocument) => {
+  for (const part of doc.parts) {
+    // Main document, header or footer, footnotes or endnotes.
+    if (part.body) neutralizeSymbols(part.body);
+    if (part.rootElement) neutralizeSymbols(part.rootElement);
+    part.notes?.forEach((note) => neutralizeSymbols(note));
+  }
+};
 
 interface ProtocolDocxViewerProps {
   blob: Blob;
@@ -70,7 +102,7 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
 
         // Render the DOCX using docx-preview library
         // Pass partial options - all missing properties use defaults
-        await renderAsync(blob, container, undefined, {
+        const options = {
           className: 'docx-preview-wrapper',
           inWrapper: true,
           ignoreWidth: true, // Allow width to be responsive
@@ -82,13 +114,29 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
           trimXmlDeclaration: true,
           debug: false,
           useBase64URL: true,
-        });
+          // An altChunk is raw HTML that would run in an iframe with our origin.
+          renderAltChunks: false,
+        };
+        const doc = await parseAsync(blob, options);
+
+        // A cancelled run must not render over links a later run has cleaned.
+        if (cancelled) return;
+
+        neutralizeDocumentSymbols(doc);
+        await renderParsedDocument(doc, container, undefined, options);
 
         if (cancelled) return;
 
-        // Post-process: add security attributes to external links
-        const links = container.querySelectorAll('a[href]');
+        // Post-process: disable script links and add security attributes to external links
+        const links = container.querySelectorAll<HTMLAnchorElement>('a[href]');
         links.forEach((link) => {
+          // `protocol` is the scheme as the browser parsed it, so odd case or
+          // embedded whitespace in the raw href can't hide it.
+          if (SCRIPT_LINK_PROTOCOLS.includes(link.protocol)) {
+            link.removeAttribute('href');
+            return;
+          }
+
           const href = link.getAttribute('href');
           if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
             link.setAttribute('target', '_blank');
@@ -158,6 +206,9 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
         role="document"
         aria-label={fileName || 'Protocol document content'}
         style={{ display: loading ? 'none' : 'block' }}
+        // The document's own CSS can undo `display: none`; `inert` keeps its links
+        // unclickable until they have been checked.
+        inert={loading}
       />
     </div>
   );

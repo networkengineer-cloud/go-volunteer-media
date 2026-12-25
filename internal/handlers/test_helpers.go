@@ -3,16 +3,22 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -65,6 +71,9 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 		&models.ShiftSlot{},
 		&models.ShiftCoverageRequest{},
 		&models.PendingScheduleChange{},
+		&models.RateLimitCounter{},
+		&models.MCPGrant{},
+		&models.LoginAttempt{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
@@ -175,6 +184,7 @@ type mockStorageProvider struct {
 	GetImageErr               error
 	LastMimeType              string
 	DeletedBlobs              []string
+	UploadedVideo             []byte
 	mu                        sync.Mutex
 	uploadCallCount           int
 }
@@ -204,11 +214,25 @@ func (m *mockStorageProvider) UploadDocument(_ context.Context, _ []byte, _, _ s
 	}
 	return "/api/documents/test-uuid", "test-uuid", ".pdf", nil
 }
-func (m *mockStorageProvider) GetImage(_ context.Context, _ string) ([]byte, string, error) {
-	if m.GetImageErr != nil {
-		return nil, "", m.GetImageErr
+func (m *mockStorageProvider) UploadVideo(ctx context.Context, body io.Reader, mimeType string, metadata map[string]string) (string, string, error) {
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return "", "", err
 	}
-	return m.GetImageData, m.GetImageMime, nil
+	_, id, _, err := m.UploadImage(ctx, data, mimeType, metadata)
+	if err != nil {
+		return "", "", err
+	}
+	m.mu.Lock()
+	m.UploadedVideo = data
+	m.mu.Unlock()
+	return id, ".mp4", nil
+}
+func (m *mockStorageProvider) OpenImage(_ context.Context, _ string) (*storage.Blob, error) {
+	if m.GetImageErr != nil {
+		return nil, m.GetImageErr
+	}
+	return storage.NewBlob(m.GetImageData, m.GetImageMime), nil
 }
 func (m *mockStorageProvider) GetDocument(_ context.Context, _ string) ([]byte, string, error) {
 	return nil, "", nil
@@ -248,16 +272,27 @@ func createImageMultipartRequest(t *testing.T, fieldName, filename string, conte
 	return req
 }
 
-// minimalMP4 passes isVideoContent — "ftyp" box type at bytes 4-7.
-var minimalMP4 = func() []byte {
-	b := make([]byte, 20)
-	copy(b[4:8], []byte("ftyp"))
-	copy(b[8:12], []byte("isom"))
-	return b
-}()
+// testMP4 returns the smallest file that counts as a video, with extra inside
+// its movie box.
+func testMP4(extra string) []byte {
+	box := func(kind, body string) string {
+		size := uint32(8 + len(body)) //nolint:gosec // test data is small
+		return string(binary.BigEndian.AppendUint32(nil, size)) + kind + body
+	}
+	return []byte(box("ftyp", "isom\x00\x00\x00\x00") +
+		box("moov", box("mvhd", strings.Repeat("\x00", 100))+box("udta", extra)) +
+		box("mdat", "frames"))
+}
 
-// minimalJPEG is a valid JPEG header that passes ValidateImageUpload.
-var minimalJPEG = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46}
+var minimalMP4 = testMP4("")
+
+var minimalJPEG = func() []byte {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}()
 
 // createVideoMultipartRequest builds a multipart POST with "video", "thumbnail",
 // "caption", and "duration_seconds" fields.

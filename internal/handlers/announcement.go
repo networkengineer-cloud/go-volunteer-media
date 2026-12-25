@@ -23,13 +23,31 @@ type AnnouncementRequest struct {
 	SendGroupMe bool   `json:"send_groupme"`
 }
 
-// GetAnnouncements returns all announcements (accessible to all authenticated users)
+// GetAnnouncements returns the latest announcements to the whole site and to
+// the groups the caller belongs to
 func GetAnnouncements(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 
+		subject, ok := authz.SubjectFromContext(c)
+		if !ok {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
+			return
+		}
+		scope, err := authz.GroupsWhere(c.Request.Context(), db, subject, authz.ViewGroup)
+		if err != nil {
+			middleware.GetLogger(c).Error("Failed to resolve the caller's groups", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch announcements"})
+			return
+		}
+
+		query := db.Preload("User")
+		if !scope.All {
+			// An empty list matches no group, leaving the site-wide ones
+			query = query.Where("group_id IS NULL OR group_id IN ?", scope.GroupIDs)
+		}
 		var announcements []models.Announcement
-		if err := db.Preload("User").Order("created_at DESC").Limit(10).Find(&announcements).Error; err != nil {
+		if err := query.Order("created_at DESC").Limit(10).Find(&announcements).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch announcements"})
 			return
 		}
@@ -222,6 +240,7 @@ func CreateGroupAnnouncement(db *gorm.DB, emailService *email.Service, groupMeSe
 
 		announcement := models.Announcement{
 			UserID:      userIDUint,
+			GroupID:     &group.ID,
 			Title:       req.Title,
 			Content:     req.Content,
 			SendEmail:   req.SendEmail,

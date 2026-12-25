@@ -28,7 +28,8 @@ This application implements multiple layers of security to protect user data and
 
 - **JWT-based Authentication**: Secure token-based authentication using HS256 signing
 - **bcrypt Password Hashing**: Passwords are hashed using bcrypt with appropriate cost factor
-- **Account Lockout**: Accounts are locked for 30 minutes after 5 failed login attempts
+- **Login Lockout**: After 5 failed logins to one username from one address, that address can't sign in to it for 30 minutes. Others still can, so nobody can lock a volunteer out by guessing at their account. 50 failures across all addresses lock the username everywhere, until enough of them are 30 minutes old; attempts during that lockout are refused without checking the password and don't extend it. Usernames that don't exist get the same answers.
+- **Session Revocation**: Every request checks the account behind the token, so deleting or demoting someone takes effect at once. Changing or resetting a password ends all their web sessions, API tokens and Claude (MCP) connections.
 - **Password Requirements**: Minimum 8 characters, maximum 72 characters (bcrypt limit)
 - **Password Reset**: Time-limited reset tokens (1 hour expiration) with secure random generation
 - **Email Enumeration Protection**: Password reset endpoints don't reveal if email exists
@@ -48,7 +49,7 @@ This application implements multiple layers of security to protect user data and
 ### Network Security
 
 - **CORS Configuration**: Strict origin whitelisting (no wildcards in production)
-- **Rate Limiting**: Protection against brute force attacks on authentication endpoints. Counters are stored in Postgres (`internal/ratelimit`), so limits hold across replicas. Login is limited per username + client IP (`AUTH_RATE_LIMIT_PER_MINUTE`, default 5) so volunteers sharing the shelter's IP don't throttle each other, with a per-IP ceiling on top (`AUTH_IP_RATE_LIMIT_PER_MINUTE`, default 60). Password reset request, reset and setup share a tighter per-IP limit (`AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE`, default 5; `AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR`, default 20), since each reset request can send an email. Per-account lockout after repeated failures still applies.
+- **Rate Limiting**: Protection against brute force attacks on authentication endpoints. Counters are stored in Postgres (`internal/ratelimit`), so limits hold across replicas. Login is limited per username + client IP (`AUTH_RATE_LIMIT_PER_MINUTE`, default 5) so volunteers sharing the shelter's IP don't throttle each other, with a per-IP ceiling on top (`AUTH_IP_RATE_LIMIT_PER_MINUTE`, default 60). Password reset request, reset and setup share a tighter per-IP limit (`AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE`, default 5; `AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR`, default 20), since each reset request can send an email. The login lockout above still applies. The client address comes from `X-Forwarded-For`, of which only the entries added by the hosting platform and Cloudflare are believed; set `TRUSTED_PROXIES` (comma-separated CIDRs) if the app runs behind other proxies.
 - **Security Headers**:
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`
@@ -258,7 +259,7 @@ services:
 
 3. **File Cleanup**: Orphaned uploaded files are not automatically cleaned up. Consider implementing a cleanup job.
 
-4. **Session Revocation**: JWT tokens cannot be revoked before expiration without implementing a token blacklist.
+4. **Session Revocation**: Signing out only removes the token from the browser. A token copied before that works until it expires, or until the password is changed.
 
 ### Future Enhancements
 
@@ -268,7 +269,6 @@ services:
 - Add anomaly detection for suspicious activities
 - Implement automated orphaned file cleanup
 - Add support for external identity providers (OAuth 2.0, SAML)
-- Implement token revocation mechanism
 - Add support for API key authentication
 - Add support for IP whitelisting/blacklisting
 

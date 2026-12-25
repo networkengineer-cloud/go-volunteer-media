@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,7 @@ func callerCan(c *gin.Context, db *gorm.DB, action authz.Action, groupID string)
 	return authz.CallerCan(c, db, action, id)
 }
 
-// manageUserDenials holds a handler's 403 messages for each reason
+// manageUserDenials holds a handler's 403 messages for the reasons
 // authz.CheckManageUser can deny, so each endpoint keeps its wording.
 type manageUserDenials struct {
 	targetIsSiteAdmin string
@@ -35,12 +36,24 @@ type manageUserDenials struct {
 // must be loaded). On denial or error it logs, writes the response and
 // returns false.
 func callerCanManageUser(c *gin.Context, db *gorm.DB, target *models.User, msgs manageUserDenials) bool {
+	return callerPassesUserCheck(c, db, target, msgs, authz.CheckManageUser)
+}
+
+// callerCanControlUser is callerCanManageUser with the stricter
+// authz.CheckControlUser, for setting a password, changing the email or
+// username, or deleting the account.
+func callerCanControlUser(c *gin.Context, db *gorm.DB, target *models.User, msgs manageUserDenials) bool {
+	return callerPassesUserCheck(c, db, target, msgs, authz.CheckControlUser)
+}
+
+func callerPassesUserCheck(c *gin.Context, db *gorm.DB, target *models.User, msgs manageUserDenials,
+	check func(context.Context, *gorm.DB, authz.Subject, *models.User) (authz.UserDenial, error)) bool {
 	subject, ok := authz.SubjectFromContext(c)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 		return false
 	}
-	denial, err := authz.CheckManageUser(c.Request.Context(), db, subject, target)
+	denial, err := check(c.Request.Context(), db, subject, target)
 	if err != nil {
 		middleware.GetLogger(c).Error("Failed to verify user management access", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify permissions"})
@@ -63,6 +76,8 @@ func callerCanManageUser(c *gin.Context, db *gorm.DB, target *models.User, msgs 
 		// don't need their own wording here the way they do for the other
 		// denials.
 		msg = "Group admins cannot manage an admin of a group they don't administer"
+	case authz.DenyTargetInOtherGroup:
+		msg = "This user also belongs to a group you don't administer. Please contact a site administrator."
 	default:
 		msg = msgs.noSharedGroup
 	}

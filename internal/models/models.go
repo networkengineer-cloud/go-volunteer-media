@@ -32,34 +32,38 @@ type User struct {
 	// column with its NOT NULL, default and unique index, not AutoMigrate, so
 	// changing the type here doesn't change the column. A pointer, so a query
 	// that doesn't select it yields nil rather than an all-zero UUID.
-	PublicID                  *uuid.UUID     `gorm:"type:uuid;<-:create" json:"public_id,omitempty"`
-	CreatedAt                 time.Time      `json:"created_at"`
-	UpdatedAt                 time.Time      `json:"updated_at"`
-	DeletedAt                 gorm.DeletedAt `gorm:"index" json:"-"`
-	Username                  string         `gorm:"uniqueIndex;not null" json:"username"`
-	FirstName                 string         `gorm:"default:''" json:"first_name"`
-	LastName                  string         `gorm:"default:''" json:"last_name"`
-	Email                     string         `gorm:"uniqueIndex;not null" json:"email"`
-	Password                  string         `gorm:"not null" json:"-"`
-	IsAdmin                   bool           `gorm:"default:false" json:"is_admin"`
-	PhoneNumber               string         `gorm:"default:''" json:"phone_number"`
-	HideEmail                 bool           `gorm:"default:false" json:"hide_email"`        // User can hide email from non-admins
-	HidePhoneNumber           bool           `gorm:"default:false" json:"hide_phone_number"` // User can hide phone from non-admins
-	DefaultGroupID            *uint          `gorm:"index" json:"default_group_id"`
-	Groups                    []Group        `gorm:"many2many:user_groups;" json:"groups,omitempty"`
-	SkillTags                 []UserSkillTag `gorm:"many2many:user_skill_tag_assignments;" json:"skill_tags,omitempty"`
-	FailedLoginAttempts       int            `gorm:"default:0" json:"-"`
-	LockedUntil               *time.Time     `json:"-"`
-	LastLogin                 *time.Time     `json:"-"`
-	ResetToken                string         `json:"-"`
-	ResetTokenExpiry          *time.Time     `json:"-"`
-	ResetTokenLookup          string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
-	SetupToken                string         `json:"-"`                         // Separate field for initial password setup (invite flow)
-	SetupTokenExpiry          *time.Time     `json:"-"`
-	SetupTokenLookup          string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
-	RequiresPasswordSetup     bool           `gorm:"default:false" json:"-"`    // Flag to prevent login before password setup
-	EmailNotificationsEnabled bool           `gorm:"default:false" json:"email_notifications_enabled"`
-	ShowLengthOfStay          bool           `gorm:"default:false" json:"show_length_of_stay"`
+	PublicID              *uuid.UUID     `gorm:"type:uuid;<-:create" json:"public_id,omitempty"`
+	CreatedAt             time.Time      `json:"created_at"`
+	UpdatedAt             time.Time      `json:"updated_at"`
+	DeletedAt             gorm.DeletedAt `gorm:"index" json:"-"`
+	Username              string         `gorm:"uniqueIndex;not null" json:"username"`
+	FirstName             string         `gorm:"default:''" json:"first_name"`
+	LastName              string         `gorm:"default:''" json:"last_name"`
+	Email                 string         `gorm:"uniqueIndex;not null" json:"email"`
+	Password              string         `gorm:"not null" json:"-"`
+	IsAdmin               bool           `gorm:"default:false" json:"is_admin"`
+	PhoneNumber           string         `gorm:"default:''" json:"phone_number"`
+	HideEmail             bool           `gorm:"default:false" json:"hide_email"`        // User can hide email from non-admins
+	HidePhoneNumber       bool           `gorm:"default:false" json:"hide_phone_number"` // User can hide phone from non-admins
+	DefaultGroupID        *uint          `gorm:"index" json:"default_group_id"`
+	Groups                []Group        `gorm:"many2many:user_groups;" json:"groups,omitempty"`
+	SkillTags             []UserSkillTag `gorm:"many2many:user_skill_tag_assignments;" json:"skill_tags,omitempty"`
+	FailedLoginAttempts   int            `gorm:"default:0" json:"-"` // The column is no longer kept up to date: fillLoginLockouts sets the field from LoginAttempt
+	LockedUntil           *time.Time     `json:"-"`                  // As FailedLoginAttempts
+	LastLogin             *time.Time     `json:"-"`
+	ResetToken            string         `json:"-"`
+	ResetTokenExpiry      *time.Time     `json:"-"`
+	ResetTokenLookup      string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
+	SetupToken            string         `json:"-"`                         // Separate field for initial password setup (invite flow)
+	SetupTokenExpiry      *time.Time     `json:"-"`
+	SetupTokenLookup      string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
+	RequiresPasswordSetup bool           `gorm:"default:false" json:"-"`    // Flag to prevent login before password setup
+	// TokenVersion is copied into every JWT issued to the user, and a JWT with
+	// another version is refused. Raising it, as every password change does,
+	// signs the user out everywhere.
+	TokenVersion              uint `gorm:"not null;default:0" json:"-"`
+	EmailNotificationsEnabled bool `gorm:"default:false" json:"email_notifications_enabled"`
+	ShowLengthOfStay          bool `gorm:"default:false" json:"show_length_of_stay"`
 }
 
 // Author is a user as shown on something they wrote, uploaded, requested or
@@ -290,6 +294,7 @@ type Announcement struct {
 	UpdatedAt   time.Time      `json:"updated_at"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
 	UserID      uint           `gorm:"not null;index" json:"user_id"`
+	GroupID     *uint          `gorm:"index" json:"group_id,omitempty"` // Only that group may see it; nil means the whole site
 	Title       string         `gorm:"not null" json:"title"`
 	Content     string         `gorm:"not null" json:"content"`
 	SendEmail   bool           `gorm:"default:false" json:"send_email"`

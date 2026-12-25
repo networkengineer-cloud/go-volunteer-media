@@ -165,7 +165,11 @@ func GetGroups(db *gorm.DB) gin.HandlerFunc {
 func GetGroup(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		groupID := c.Param("id")
+		groupID, err := strconv.ParseUint(c.Param("id"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
+			return
+		}
 		if _, ok := middleware.GetUserID(c); !ok {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
@@ -238,7 +242,11 @@ func CreateGroup(db *gorm.DB) gin.HandlerFunc {
 func UpdateGroup(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		groupID := c.Param("id")
+		groupID, err := strconv.ParseUint(c.Param("id"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
+			return
+		}
 		var req GroupRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": formatValidationError(err)})
@@ -283,7 +291,11 @@ func UpdateGroup(db *gorm.DB) gin.HandlerFunc {
 func DeleteGroup(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		groupID := c.Param("id")
+		groupID, err := strconv.ParseUint(c.Param("id"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
+			return
+		}
 
 		if err := db.Delete(&models.Group{}, groupID).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete group"})
@@ -710,8 +722,9 @@ func GetGroupMembership(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// AddMemberToGroup adds a user to a group (group admin or site admin)
-// This allows group admins to add new members to their group
+// AddMemberToGroup adds a user to a group (group admin or site admin).
+// Group admins can only add users who are already in a group they administer;
+// adding anyone else takes a site admin.
 func AddMemberToGroup(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
@@ -746,6 +759,14 @@ func AddMemberToGroup(db *gorm.DB) gin.HandlerFunc {
 		var existingMembership models.UserGroup
 		if err := db.Where("user_id = ? AND group_id = ?", targetUserID, groupID).First(&existingMembership).Error; err == nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "User is already a member of this group"})
+			return
+		}
+
+		// Joining a group gives its admins rights over the user (hidden contact
+		// details, account management), so a group admin needs some standing
+		// with the user already.
+		if !authz.CallerManagesGroupOf(c, db, targetUser.ID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "You can only add users who are already in a group you administer. Please contact a site administrator."})
 			return
 		}
 

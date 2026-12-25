@@ -155,14 +155,11 @@ func openOwnTestDatabase(t *testing.T) *gorm.DB {
 	return db
 }
 
-// Migrations run on every start, while other replicas serve traffic. ALTER
-// TABLE usually takes an exclusive lock, so one that repeats on each start can
-// block every query on that table behind a long transaction. Re-running the
-// migrations on an up-to-date database must therefore not alter any table.
-func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
-	db := openOwnTestDatabase(t)
-	require.NoError(t, RunMigrations(db), "first run")
+type alteration struct{ Name, Statement string }
 
+// recordAlterations returns a function that lists the ALTER TABLEs since.
+func recordAlterations(t *testing.T, db *gorm.DB) func() []alteration {
+	t.Helper()
 	// Postgres itself reports each ALTER TABLE, whether it came from GORM, raw
 	// SQL or a DO block, and even if it changed nothing (it still locks).
 	require.NoError(t, db.Exec("CREATE TABLE altered_tables (name text, statement text)").Error)
@@ -176,8 +173,8 @@ func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
 		CREATE EVENT TRIGGER record_altered_table ON ddl_command_end
 		WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION record_altered_table()`).Error)
 
-	type alteration struct{ Name, Statement string }
-	alterations := func() (found []alteration) {
+	alterations := func() []alteration {
+		var found []alteration
 		require.NoError(t, db.Raw("SELECT name, statement FROM altered_tables").Scan(&found).Error)
 		return found
 	}
@@ -186,7 +183,18 @@ func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
 	require.NoError(t, db.Exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS email text").Error)
 	require.Len(t, alterations(), 1, "the event trigger must record ALTER TABLE")
 	require.NoError(t, db.Exec("DELETE FROM altered_tables").Error)
+	return alterations
+}
 
+// Migrations run on every start, while other replicas serve traffic. ALTER
+// TABLE usually takes an exclusive lock, so one that repeats on each start can
+// block every query on that table behind a long transaction. Re-running the
+// migrations on an up-to-date database must therefore not alter any table.
+func TestRunMigrations_SecondRunAltersNoTables(t *testing.T) {
+	db := openOwnTestDatabase(t)
+	require.NoError(t, RunMigrations(db), "first run")
+
+	alterations := recordAlterations(t, db)
 	require.NoError(t, RunMigrations(db), "second run")
 	for _, a := range alterations() {
 		t.Errorf("a repeat start altered %s, which locks it on every start: %s",

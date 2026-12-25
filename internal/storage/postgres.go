@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 
 	"github.com/google/uuid"
@@ -71,23 +72,31 @@ func (p *PostgresProvider) UploadDocument(ctx context.Context, data []byte, mime
 	return documentURL, documentUUID, ext, nil
 }
 
-// GetImage retrieves image data from the database
-func (p *PostgresProvider) GetImage(ctx context.Context, identifier string) (data []byte, mimeType string, err error) {
+// ErrVideoUnsupported is returned for videos, which don't belong in a database row.
+var ErrVideoUnsupported = errors.New("the postgres storage provider can't store videos")
+
+// UploadVideo always fails: videos need blob storage.
+func (p *PostgresProvider) UploadVideo(context.Context, io.Reader, string, map[string]string) (identifier, extension string, err error) {
+	return "", "", ErrVideoUnsupported
+}
+
+// OpenImage opens an image stored in the database
+func (p *PostgresProvider) OpenImage(ctx context.Context, identifier string) (*Blob, error) {
 	imageURL := fmt.Sprintf("/api/images/%s", identifier)
 
 	var animalImage models.AnimalImage
 	if err := p.db.WithContext(ctx).Where("image_url = ?", imageURL).First(&animalImage).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, "", ErrNotFound
+			return nil, ErrNotFound
 		}
-		return nil, "", fmt.Errorf("failed to query image: %w", err)
+		return nil, fmt.Errorf("failed to query image: %w", err)
 	}
 
 	if len(animalImage.ImageData) == 0 {
-		return nil, "", ErrNotFound
+		return nil, ErrNotFound
 	}
 
-	return animalImage.ImageData, animalImage.MimeType, nil
+	return NewBlob(animalImage.ImageData, animalImage.MimeType), nil
 }
 
 // GetDocument retrieves document data from the database

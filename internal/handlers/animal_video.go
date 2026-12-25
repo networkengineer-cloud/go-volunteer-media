@@ -3,7 +3,6 @@ package handlers
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -146,9 +145,15 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			return
 		}
 		defer func() { _ = videoSrc.Close() }()
-		videoData, err := io.ReadAll(videoSrc)
+		video, err := upload.StripVideoMetadata(videoSrc, videoFile.Size)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process video"})
+			if errors.Is(err, upload.ErrInvalidFile) {
+				logger.WithField("reason", err.Error()).Warn("Refused a video")
+				c.JSON(http.StatusBadRequest, gin.H{"error": "This video could not be read. Please try a different file."})
+			} else {
+				logger.Error("Failed to process video", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process video"})
+			}
 			return
 		}
 
@@ -158,9 +163,9 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			return
 		}
 		defer func() { _ = thumbSrc.Close() }()
-		thumbData, err := io.ReadAll(thumbSrc)
+		thumbnail, err := processImage(ctx, thumbSrc)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process thumbnail"})
+			respondImageError(c, err)
 			return
 		}
 
@@ -187,13 +192,11 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 		videoCh := make(chan videoResult, 1)
 
 		go func() {
-			url, id, ext, err := storageProvider.UploadImage(ctx, thumbData, "image/jpeg", map[string]string{"caption": caption})
+			url, id, ext, err := storageProvider.UploadImage(ctx, thumbnail.data, "image/jpeg", map[string]string{"caption": caption})
 			thumbCh <- thumbResult{url, id, ext, err}
 		}()
 		go func() {
-			// UploadImage is intentionally reused for video blobs; the provider stores
-			// any content type without image-specific processing.
-			_, id, ext, err := storageProvider.UploadImage(ctx, videoData, videoMimeType, map[string]string{"caption": caption})
+			id, ext, err := storageProvider.UploadVideo(ctx, video, videoMimeType, map[string]string{"caption": caption})
 			videoCh <- videoResult{id, ext, err}
 		}()
 

@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
 )
 
@@ -257,7 +259,8 @@ func GetUserStatistics(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// GetCommentTagStatistics returns statistics for comment tags with pagination support
+// GetCommentTagStatistics returns statistics for comment tags with pagination support,
+// for the groups the caller belongs to (all of them for a site admin).
 // Accepts optional group_id query parameter to filter by group
 func GetCommentTagStatistics(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -266,15 +269,25 @@ func GetCommentTagStatistics(db *gorm.DB) gin.HandlerFunc {
 		defer cancel()
 		db := middleware.GetDB(c, db)
 
-		// Get optional group_id filter
-		groupIDStr := c.Query("group_id")
-
-		// Validate group_id parameter if provided
-		if groupIDStr != "" {
-			if _, err := strconv.ParseUint(groupIDStr, 10, 32); err != nil {
+		// The groups to report on: the one asked for, or all the caller can see
+		subject, _ := authz.SubjectFromContext(c)
+		scope, err := authz.GroupsWhere(ctx, db, subject, authz.ViewGroup)
+		if err != nil {
+			middleware.GetLogger(c).Error("Failed to resolve the caller's groups", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch tag statistics"})
+			return
+		}
+		if groupIDStr := c.Query("group_id"); groupIDStr != "" {
+			groupID, err := strconv.ParseUint(groupIDStr, 10, 32)
+			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group_id parameter"})
 				return
 			}
+			if !scope.Contains(uint(groupID)) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+				return
+			}
+			scope = authz.GroupScope{GroupIDs: []uint{uint(groupID)}}
 		}
 
 		// Get pagination parameters
@@ -297,18 +310,13 @@ func GetCommentTagStatistics(db *gorm.DB) gin.HandlerFunc {
 
 		// Get total count of tags
 		var total int64
-		countQuery := `SELECT COUNT(*) FROM comment_tags WHERE deleted_at IS NULL`
-		if groupIDStr != "" {
-			countQuery += ` AND group_id = ?`
-			if err := db.WithContext(ctx).Raw(countQuery, groupIDStr).Scan(&total).Error; err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count tags"})
-				return
-			}
-		} else {
-			if err := db.WithContext(ctx).Raw(countQuery).Scan(&total).Error; err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count tags"})
-				return
-			}
+		countQuery := db.WithContext(ctx).Model(&models.CommentTag{})
+		if !scope.All {
+			countQuery = countQuery.Where("group_id IN ?", scope.GroupIDs)
+		}
+		if err := countQuery.Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count tags"})
+			return
 		}
 
 		// Use a single aggregated query with window functions to get all tag statistics
@@ -338,10 +346,12 @@ func GetCommentTagStatistics(db *gorm.DB) gin.HandlerFunc {
 				WHERE ct.deleted_at IS NULL
 		`
 
-		// Add group filter if specified
-		if groupIDStr != "" {
-			query += " AND (a.group_id = ? OR a.group_id IS NULL)"
+		var args []interface{}
+		if !scope.All {
+			query += " AND ct.group_id IN ? AND (a.group_id IN ? OR a.group_id IS NULL)"
+			args = append(args, scope.GroupIDs, scope.GroupIDs)
 		}
+		args = append(args, limit, offset)
 
 		query += `
 				GROUP BY ct.id, a.id, a.name
@@ -359,13 +369,8 @@ func GetCommentTagStatistics(db *gorm.DB) gin.HandlerFunc {
 		`
 
 		var rawStats []TagStatsRaw
-		var err error
 		start := time.Now()
-		if groupIDStr != "" {
-			err = db.WithContext(ctx).Raw(query, groupIDStr, limit, offset).Scan(&rawStats).Error
-		} else {
-			err = db.WithContext(ctx).Raw(query, limit, offset).Scan(&rawStats).Error
-		}
+		err = db.WithContext(ctx).Raw(query, args...).Scan(&rawStats).Error
 
 		duration := time.Since(start)
 		if duration > 1*time.Second {

@@ -214,7 +214,7 @@ func TestGenerateToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token, err := GenerateToken(tt.userID, tt.isAdmin)
+			token, err := GenerateToken(tt.userID, tt.isAdmin, 0)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("GenerateToken() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -242,8 +242,8 @@ func TestValidateToken(t *testing.T) {
 	resetJWTSecret()
 
 	// Generate a valid token
-	validToken, _ := GenerateToken(1, false)
-	adminToken, _ := GenerateToken(2, true)
+	validToken, _ := GenerateToken(1, false, 0)
+	adminToken, _ := GenerateToken(2, true, 0)
 
 	// Generate an expired token
 	claims := Claims{
@@ -429,7 +429,7 @@ func TestTokenGenerateAndValidateRoundTrip(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run("roundtrip", func(t *testing.T) {
 			// Generate token
-			token, err := GenerateToken(tc.userID, tc.isAdmin)
+			token, err := GenerateToken(tc.userID, tc.isAdmin, 0)
 			if err != nil {
 				t.Fatalf("GenerateToken() failed: %v", err)
 			}

@@ -42,6 +42,11 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		groupIDStr := c.Param("id")
 		animalIDStr := c.Param("animalId")
 
+		if !callerCan(c, db, authz.ManageAnimals, groupIDStr) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			return
+		}
+
 		groupID, err := strconv.ParseUint(groupIDStr, 10, 32)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
@@ -256,6 +261,11 @@ func DeleteAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		// Get animal ID from URL parameter
 		groupIDStr := c.Param("id")
 		animalIDStr := c.Param("animalId")
+
+		if !callerCan(c, db, authz.ManageAnimals, groupIDStr) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			return
+		}
 
 		groupID, err := strconv.ParseUint(groupIDStr, 10, 32)
 		if err != nil {

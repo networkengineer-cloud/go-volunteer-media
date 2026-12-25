@@ -28,7 +28,8 @@ func SeedDatabase(db *gorm.DB) gin.HandlerFunc {
 		logger.Info("Admin initiated database re-seed")
 
 		// Force seed the database
-		if err := database.SeedData(db, true); err != nil {
+		passwords, err := database.SeedData(db, true)
+		if err != nil {
 			logger.Error("Failed to seed database", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to seed database"})
 			return
@@ -40,15 +41,16 @@ func SeedDatabase(db *gorm.DB) gin.HandlerFunc {
 			"demo_accounts": gin.H{
 				"admin": gin.H{
 					"username": "admin",
-					"password": "demo1234",
+					"password": passwords.Admin,
 				},
 				"volunteers": []string{
-					"sarah_modsquad",
-					"mike_modsquad",
-					"jake_modsquad",
-					"lisa_modsquad",
+					"twallace",
+					"alex",
+					"jordan",
+					"casey",
+					"taylor",
 				},
-				"password": "demo1234",
+				"password": passwords.Volunteer,
 			},
 		})
 	}

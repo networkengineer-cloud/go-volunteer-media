@@ -18,6 +18,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/ratelimit"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
@@ -26,6 +27,8 @@ var (
 	errNoMatchingSlot    = errors.New("no matching recurring shift for that date and hour")
 	errDuplicateRequest  = errors.New("a coverage request already exists for that date and hour")
 	errPastDate          = errors.New("date must not be in the past")
+	errDateTooFar        = fmt.Errorf("date must be within the next %d days", maxEffectiveDateDays)
+	errTooManyRequests   = errors.New("too many open coverage requests in this group; cancel some first")
 	errRequestNotFound   = errors.New("coverage request not found")
 	errRequestNotOpen    = errors.New("coverage request is no longer open")
 	errSelfClaim         = errors.New("cannot claim your own coverage request")
@@ -34,6 +37,45 @@ var (
 	errNotGroupMember    = errors.New("user is not a member of this group")
 	errRequestNotClaimed = errors.New("coverage request is not currently claimed")
 )
+
+const (
+	// maxOpenCoverageRequests is how many open requests one member may have
+	// in a group: several weeks of whole-day shifts.
+	maxOpenCoverageRequests = 500
+
+	// maxListedCoverageRequests bounds ListCoverageRequests, soonest first.
+	maxListedCoverageRequests = 2000
+)
+
+// Each reopen tells the whole group, so a member may give a shift back only
+// so often. Group admins, who may announce anyway, are not limited.
+var (
+	reopenSameRequestLimit = ratelimit.Rule{Name: "coverage:reopen_request", Limit: 2, Window: 24 * time.Hour}
+	reopenMemberLimit      = ratelimit.Rule{Name: "coverage:reopen_member", Limit: 40, Window: 24 * time.Hour}
+)
+
+// mayReopenAgain counts a reopen of requestID by userID. If the count can't
+// be kept it allows the reopen: a shift nobody covers is the greater harm.
+func mayReopenAgain(ctx context.Context, db *gorm.DB, userID, requestID uint) bool {
+	limiter := ratelimit.New(db)
+	for _, limit := range []struct {
+		rule    ratelimit.Rule
+		subject string
+	}{
+		{reopenSameRequestLimit, fmt.Sprintf("%d/%d", userID, requestID)},
+		{reopenMemberLimit, strconv.FormatUint(uint64(userID), 10)},
+	} {
+		allowed, _, err := limiter.Hit(ctx, limit.rule, limit.subject)
+		if err != nil {
+			logging.WithContext(ctx).Error("Failed to count a coverage reopen", err)
+			return true
+		}
+		if !allowed {
+			return false
+		}
+	}
+	return true
+}
 
 // hasConflictingCommitment reports whether userID already has a real-world
 // scheduling conflict at date/hour: either an active recurring ShiftSlot (in
@@ -304,12 +346,15 @@ func buildMultiRequesterCoverageContent(requests []models.ShiftCoverageRequest, 
 }
 
 // createOneCoverageRequest validates and creates a single coverage
-// request: the date must not be in the past, the target user must have a
+// request: the date must not be in the past or beyond the horizon that
+// schedule changes have, the target user must have room for another open
+// request (maxOpenCoverageRequests) and a
 // matching ShiftSlot for the date's weekday and the given hour that is
 // actually active that week (a biweekly slot on its off-week does not match),
 // and there must not already be an active (non-cancelled) request for that
 // exact date/hour. Returns the created row, or one of the sentinel errors
-// errPastDate / errNoMatchingSlot / errDuplicateRequest. today is the
+// errPastDate / errDateTooFar / errTooManyRequests / errNoMatchingSlot /
+// errDuplicateRequest. today is the
 // shelter's current date (shelterclock.Today). Runs its own
 // transaction - a caller creating several requests (see
 // CreateCoverageRequestsBatch) calls this once per item rather than
@@ -318,6 +363,9 @@ func buildMultiRequesterCoverageContent(requests []models.ShiftCoverageRequest, 
 func createOneCoverageRequest(db *gorm.DB, today time.Time, groupIDUint, targetUserID uint, date time.Time, hour int, priority string) (models.ShiftCoverageRequest, error) {
 	if date.Before(today) {
 		return models.ShiftCoverageRequest{}, errPastDate
+	}
+	if date.After(today.AddDate(0, 0, maxEffectiveDateDays)) {
+		return models.ShiftCoverageRequest{}, errDateTooFar
 	}
 
 	var created models.ShiftCoverageRequest
@@ -340,6 +388,17 @@ func createOneCoverageRequest(db *gorm.DB, today time.Time, groupIDUint, targetU
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
+		}
+
+		var open int64
+		if err := tx.Model(&models.ShiftCoverageRequest{}).
+			Where("group_id = ? AND requested_by_user_id = ? AND status = ? AND date >= ?",
+				groupIDUint, targetUserID, models.CoverageRequestOpen, today).
+			Count(&open).Error; err != nil {
+			return err
+		}
+		if open >= maxOpenCoverageRequests {
+			return errTooManyRequests
 		}
 
 		created = models.ShiftCoverageRequest{
@@ -590,14 +649,11 @@ func CreateCoverageRequest(db *gorm.DB) gin.HandlerFunc {
 
 		created, err := createOneCoverageRequest(db, shelterclock.Today(shelterclock.Location(db)), groupIDUint, targetUserID, date, req.Hour, priority)
 		switch {
-		case errors.Is(err, errPastDate):
-			c.JSON(http.StatusBadRequest, gin.H{"error": errPastDate.Error()})
+		case errors.Is(err, errPastDate), errors.Is(err, errDateTooFar), errors.Is(err, errNoMatchingSlot):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
-		case errors.Is(err, errNoMatchingSlot):
-			c.JSON(http.StatusBadRequest, gin.H{"error": errNoMatchingSlot.Error()})
-			return
-		case errors.Is(err, errDuplicateRequest):
-			c.JSON(http.StatusConflict, gin.H{"error": errDuplicateRequest.Error()})
+		case errors.Is(err, errDuplicateRequest), errors.Is(err, errTooManyRequests):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		case err != nil:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create coverage request"})
@@ -1069,6 +1125,7 @@ func ListCoverageRequests(db *gorm.DB) gin.HandlerFunc {
 		if err := db.Preload("RequestedByUser").
 			Where("group_id = ? AND status = ? AND date >= ?", groupIDParam, models.CoverageRequestOpen, today).
 			Order("date, hour").
+			Limit(maxListedCoverageRequests).
 			Find(&requests).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
@@ -1391,7 +1448,8 @@ func CreateCoverageRequestsBatch(db *gorm.DB) gin.HandlerFunc {
 		for _, item := range parsedItems {
 			created, err := createOneCoverageRequest(db, today, groupIDUint, callerUserID, item.date, item.hour, item.priority)
 			switch {
-			case errors.Is(err, errPastDate), errors.Is(err, errNoMatchingSlot), errors.Is(err, errDuplicateRequest):
+			case errors.Is(err, errPastDate), errors.Is(err, errDateTooFar), errors.Is(err, errNoMatchingSlot),
+				errors.Is(err, errDuplicateRequest), errors.Is(err, errTooManyRequests):
 				response.Skipped = append(response.Skipped, coverageRequestBatchSkipped{
 					Date: item.date.Format("2006-01-02"), Hour: item.hour, Reason: err.Error(),
 				})
@@ -1788,6 +1846,10 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 		isOwnClaim := reqRow.ClaimedByUserID != nil && *reqRow.ClaimedByUserID == callerUserID
 		if !isOwnClaim && !isAdminCaller {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot reopen this coverage request"})
+			return
+		}
+		if !isAdminCaller && !mayReopenAgain(c.Request.Context(), db, callerUserID, reqRow.ID) {
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "You've given shifts back too many times today. Please ask a group admin to reopen this one."})
 			return
 		}
 

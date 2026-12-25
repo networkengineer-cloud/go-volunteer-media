@@ -160,6 +160,8 @@ func TestGetCommentTagStatistics(t *testing.T) {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest("GET", "/statistics/comment-tags", nil)
+			c.Set("user_id", CreateTestUser(t, db, "statsadmin", "statsadmin@example.com", "x", true).ID)
+			c.Set("is_admin", true)
 
 			// Execute
 			handler := GetCommentTagStatistics(db)

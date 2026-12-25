@@ -74,6 +74,8 @@ type adminUserResponse struct {
 	FailedLoginAttempts   int        `json:"failed_login_attempts"`
 }
 
+// toAdminUserResponse shows an existing user's failed sign-ins only after
+// fillLoginLockouts.
 func toAdminUserResponse(u models.User) adminUserResponse {
 	return adminUserResponse{
 		accountResponse:       toAccountResponse(u),
@@ -88,7 +90,11 @@ func toAdminUserResponse(u models.User) adminUserResponse {
 func PromoteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -110,7 +116,11 @@ func PromoteUser(db *gorm.DB) gin.HandlerFunc {
 func DemoteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -137,6 +147,10 @@ func GetDeletedUsers(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch deleted users"})
 			return
 		}
+		if err := fillLoginLockouts(db, users); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch deleted users"})
+			return
+		}
 		adminUsers := make([]adminUserResponse, len(users))
 		for i, u := range users {
 			adminUsers[i] = toAdminUserResponse(u)
@@ -149,7 +163,11 @@ func GetDeletedUsers(db *gorm.DB) gin.HandlerFunc {
 func RestoreUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.Unscoped().First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -169,7 +187,11 @@ func RestoreUser(db *gorm.DB) gin.HandlerFunc {
 func AdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -189,7 +211,11 @@ func GroupAdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		requesterID := c.GetUint("user_id")
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 
 		var target models.User
 		if err := db.Preload("Groups").First(&target, userId).Error; err != nil {
@@ -203,9 +229,9 @@ func GroupAdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Site admins can delete anyone; group admins only non-admin members
-		// of a group they administer
-		if !callerCanManageUser(c, db, &target, manageUserDenials{
+		// Site admins can delete anyone; group admins only non-admin users
+		// all of whose groups they administer
+		if !callerCanControlUser(c, db, &target, manageUserDenials{
 			targetIsSiteAdmin: "Cannot delete a site admin",
 			targetHasNoGroups: "Access denied",
 			noSharedGroup:     "Access denied",
@@ -666,7 +692,7 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 			}
 		}
 
-		if !isSelf && !callerCanManageUser(c, db, &user, manageUserDenials{
+		if !isSelf && !callerCanControlUser(c, db, &user, manageUserDenials{
 			targetIsSiteAdmin: "Group admins cannot reset passwords for site admins",
 			targetHasNoGroups: "You must be a site admin or group admin to reset passwords",
 			noSharedGroup:     "You must be a site admin or group admin to reset passwords",
@@ -681,19 +707,25 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Update password and clear any lockouts or reset tokens
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"password":              hashedPassword,
-			"reset_token":           "",
-			"reset_token_expiry":    nil,
-			"failed_login_attempts": 0,
-			"locked_until":          nil,
-		}).Error; err != nil {
+		// Update password, clear any lockouts or reset tokens and end existing sessions
+		if err := changePassword(db, &user, hashedPassword, nil); err != nil {
+			middleware.GetLogger(c).Error("Failed to change password", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reset password"})
 			return
 		}
 
-		c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
+		response := gin.H{"message": "Password reset successfully"}
+		if isSelf {
+			// The change signed them out everywhere, this session included.
+			// Give this one a new token so they can carry on.
+			token, err := auth.GenerateToken(user.ID, user.IsAdmin, user.TokenVersion)
+			if err != nil {
+				middleware.GetLogger(c).Error("Failed to issue a token after a password change", err)
+			} else {
+				response["token"] = token
+			}
+		}
+		c.JSON(http.StatusOK, response)
 	}
 }
 
@@ -770,7 +802,12 @@ func applyUserUpdate(ctx context.Context, db *gorm.DB, c *gin.Context, user *mod
 		return
 	}
 
-	c.JSON(http.StatusOK, toAdminUserResponse(*user))
+	reloaded := []models.User{*user}
+	if err := fillLoginLockouts(db.WithContext(ctx), reloaded); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload user"})
+		return
+	}
+	c.JSON(http.StatusOK, toAdminUserResponse(reloaded[0]))
 }
 
 // AdminUpdateUser allows an admin to update a user's information
@@ -813,6 +850,12 @@ func AdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 // group admins to edit, reset passwords for, and unlock other group admins.
 func isTargetSiteAdmin(user *models.User) bool {
 	return user.IsAdmin
+}
+
+// changesSignIn reports whether req would change user's email or username.
+func changesSignIn(user *models.User, req UpdateUserRequest) bool {
+	return req.Email != user.Email ||
+		(req.Username != "" && !strings.EqualFold(strings.TrimSpace(req.Username), user.Username))
 }
 
 // GroupAdminUpdateUser allows a group admin to update a user's information for users in their groups
@@ -859,7 +902,14 @@ func GroupAdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 		// permissive because the user already exists in those groups — the group admin
 		// is only modifying profile fields, not group assignments.
 		// Users without groups can only be managed by site admins.
-		if !callerCanManageUser(c, db, &user, manageUserDenials{
+		//
+		// A new email or username changes how the account signs in (password
+		// resets go to the email), so that needs admin of ALL the target's groups.
+		check := callerCanManageUser
+		if changesSignIn(&user, req) {
+			check = callerCanControlUser
+		}
+		if !check(c, db, &user, manageUserDenials{
 			targetIsSiteAdmin: "Group admins cannot modify site admins",
 			targetHasNoGroups: "Cannot update users with no group assignments. Please contact a site administrator.",
 			noSharedGroup:     "You must be a site admin or group admin to update user information",
@@ -1034,11 +1084,15 @@ func UnlockUserAccount(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Clear the lockout fields
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"locked_until":          nil,
-			"failed_login_attempts": 0,
-		}).Error; err != nil {
+		// End the lockout, and clear what the user list shows of it
+		err = clearLoginAttempts(db, user.Username)
+		if err == nil {
+			err = db.Model(&user).Updates(map[string]interface{}{
+				"locked_until":          nil,
+				"failed_login_attempts": 0,
+			}).Error
+		}
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to unlock account"})
 			return
 		}

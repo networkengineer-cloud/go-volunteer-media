@@ -223,7 +223,7 @@ func AssignTagsToAnimal(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Reload animal with tags
-		if err := db.Preload("Tags").First(&animal, animalID).Error; err != nil {
+		if err := db.Preload("Tags").First(&animal, animal.ID).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload animal"})
 			return
 		}

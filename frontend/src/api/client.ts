@@ -586,8 +586,18 @@ export const authApi = {
   
   // Shares the same endpoint as usersApi.resetPassword. When changing your own
   // password, current_password is verified server-side; admin resets omit it.
-  changePassword: (userId: number, currentPassword: string, newPassword: string) =>
-    api.post(`/users/${userId}/reset-password`, { current_password: currentPassword, new_password: newPassword }),
+  // The change ends every session, so the response carries a new token for this
+  // one.
+  changePassword: async (userId: number, currentPassword: string, newPassword: string) => {
+    const response = await api.post<{ message: string; token?: string }>(`/users/${userId}/reset-password`, {
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
+    if (response.data.token) {
+      localStorage.setItem('token', response.data.token);
+    }
+    return response;
+  },
 
   setDefaultGroup: (groupId: number) => api.put('/default-group', { group_id: groupId }),
   

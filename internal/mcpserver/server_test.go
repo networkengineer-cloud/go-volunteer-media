@@ -91,7 +91,7 @@ func newTestApp(t *testing.T, db *gorm.DB) *testApp {
 
 func (a *testApp) appToken(u *models.User) string {
 	a.t.Helper()
-	token, err := appauth.GenerateToken(u.ID, u.IsAdmin)
+	token, err := appauth.GenerateToken(u.ID, u.IsAdmin, u.TokenVersion)
 	if err != nil {
 		a.t.Fatal(err)
 	}

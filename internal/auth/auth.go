@@ -86,6 +86,8 @@ func getJWTSecret() ([]byte, error) {
 type Claims struct {
 	UserID  uint `json:"user_id"`
 	IsAdmin bool `json:"is_admin"`
+	// TokenVersion is models.User.TokenVersion when the token was issued.
+	TokenVersion uint `json:"token_version,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -100,16 +102,18 @@ func CheckPassword(hashedPassword, password string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
 }
 
-// GenerateToken generates a JWT token for a user
-func GenerateToken(userID uint, isAdmin bool) (string, error) {
+// GenerateToken generates a JWT token for a user. tokenVersion is the user's
+// current models.User.TokenVersion.
+func GenerateToken(userID uint, isAdmin bool, tokenVersion uint) (string, error) {
 	secret, err := getJWTSecret()
 	if err != nil {
 		return "", err
 	}
 
 	claims := Claims{
-		UserID:  userID,
-		IsAdmin: isAdmin,
+		UserID:       userID,
+		IsAdmin:      isAdmin,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

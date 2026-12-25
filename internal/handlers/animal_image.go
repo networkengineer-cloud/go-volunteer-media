@@ -1,12 +1,7 @@
 package handlers
 
 import (
-	"bytes"
 	"fmt"
-	"image"
-	_ "image/gif"
-	"image/jpeg"
-	_ "image/png"
 	"net/http"
 	"strconv"
 	"time"
@@ -18,7 +13,6 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/upload"
-	"github.com/nfnt/resize"
 	"gorm.io/gorm"
 )
 
@@ -117,56 +111,12 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		}
 		defer func() { _ = src.Close() }()
 
-		// Decode the image
-		img, format, err := image.Decode(src)
+		processed, err := processImage(c.Request.Context(), src)
 		if err != nil {
-			logger.Error("Failed to decode image", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image file"})
+			respondImageError(c, err)
 			return
 		}
-
-		bounds := img.Bounds()
-		originalWidth := bounds.Dx()
-		originalHeight := bounds.Dy()
-
-		logger.WithFields(map[string]interface{}{
-			"format": format,
-			"width":  originalWidth,
-			"height": originalHeight,
-		}).Debug("Received image for upload")
-
-		// Resize image if it's larger than 1200px on the longest side
-		maxDimension := uint(1200)
-		var resizedImg image.Image
-
-		width := uint(originalWidth)
-		height := uint(originalHeight)
-
-		if width > maxDimension || height > maxDimension {
-			if width > height {
-				resizedImg = resize.Resize(maxDimension, 0, img, resize.Lanczos3)
-			} else {
-				resizedImg = resize.Resize(0, maxDimension, img, resize.Lanczos3)
-			}
-			logger.WithFields(map[string]interface{}{
-				"new_width":  resizedImg.Bounds().Dx(),
-				"new_height": resizedImg.Bounds().Dy(),
-			}).Debug("Image resized")
-		} else {
-			resizedImg = img
-			logger.Debug("Image dimensions acceptable, no resizing needed")
-		}
-
-		// Encode image to JPEG bytes
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, resizedImg, &jpeg.Options{Quality: 85}); err != nil {
-			logger.Error("Failed to encode image", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process image"})
-			return
-		}
-
-		imageData := buf.Bytes()
-		finalBounds := resizedImg.Bounds()
+		imageData := processed.data
 
 		// Generate unique image identifier
 		imageUUID := uuid.New().String()
@@ -176,8 +126,8 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 
 		// Upload to storage provider
 		metadata := map[string]string{
-			"width":   strconv.Itoa(finalBounds.Dx()),
-			"height":  strconv.Itoa(finalBounds.Dy()),
+			"width":   strconv.Itoa(processed.width),
+			"height":  strconv.Itoa(processed.height),
 			"caption": caption,
 		}
 
@@ -217,8 +167,8 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 			ImageData:       imageDataForDB,
 			MimeType:        "image/jpeg",
 			Caption:         caption,
-			Width:           finalBounds.Dx(),
-			Height:          finalBounds.Dy(),
+			Width:           processed.width,
+			Height:          processed.height,
 			FileSize:        int64(len(imageData)),
 			StorageProvider: storageProviderName,
 			BlobIdentifier:  blobIdentifier,
