@@ -68,7 +68,7 @@ ENV=development
 PORT=8080
 
 # JWT Secret (CHANGE THIS IN PRODUCTION!)
-JWT_SECRET=your-secret-key-change-in-production
+JWT_SECRET=<output of: openssl rand -base64 32>
 
 # Database Configuration
 DB_HOST=localhost
@@ -278,7 +278,7 @@ docker run -d \
   -e ENV=production \
   -e DB_HOST=your-database-host \
   -e DB_PASSWORD=your-secure-password \
-  -e JWT_SECRET=your-secret-key \
+  -e JWT_SECRET="$(openssl rand -base64 32)" \
   --name volunteer-media \
   volunteer-media:latest
 ```

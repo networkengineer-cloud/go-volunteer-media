@@ -2,11 +2,8 @@
 package handlers
 
 import (
-	"io"
 	"net/http"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -69,10 +66,17 @@ func isValidGroupMeBotID(id string) bool {
 }
 
 // UploadGroupImage handles secure group image uploads (admin only)
-func UploadGroupImage(storageProvider storage.Provider) gin.HandlerFunc {
+func UploadGroupImage(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		db := middleware.GetDB(c, db)
 		ctx := c.Request.Context()
 		logger := middleware.GetLogger(c)
+
+		userID, ok := middleware.GetUserID(c)
+		if !ok {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
+			return
+		}
 
 		file, err := c.FormFile("image")
 		if err != nil {
@@ -88,7 +92,7 @@ func UploadGroupImage(storageProvider storage.Provider) gin.HandlerFunc {
 			return
 		}
 
-		// Open and read file bytes
+		// Open the uploaded file
 		src, err := file.Open()
 		if err != nil {
 			logger.Error("Failed to open file", err)
@@ -97,25 +101,12 @@ func UploadGroupImage(storageProvider storage.Provider) gin.HandlerFunc {
 		}
 		defer func() { _ = src.Close() }()
 
-		data, err := io.ReadAll(src)
+		processed, err := processImageTo(ctx, src, maxBannerDimension)
 		if err != nil {
-			logger.Error("Failed to read file bytes", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read image"})
+			respondImageError(c, err)
 			return
 		}
-
-		// Detect MIME type from file content; fall back to extension-based lookup
-		// for formats like HEIC/HEIF that http.DetectContentType does not recognise.
-		mimeType := http.DetectContentType(data)
-		if mimeType == "application/octet-stream" {
-			ext := strings.ToLower(filepath.Ext(file.Filename))
-			if types, ok := upload.AllowedImageTypes[ext]; ok {
-				mimeType = types[0]
-			}
-		}
-
-		// Upload to storage provider
-		imageURL, _, _, err := storageProvider.UploadImage(ctx, data, mimeType, nil)
+		imageURL, err := storeImage(ctx, db, storageProvider, userID, processed)
 		if err != nil {
 			logger.Error("Failed to upload image to storage", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload image"})

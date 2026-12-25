@@ -148,8 +148,10 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		} else {
 			// Successfully uploaded to storage provider
 			documentURL = storageURL
-			documentDataForDB = nil // Don't store in DB when using external storage
 			storageProviderName = storageProvider.Name()
+			if storageProviderName == storage.ProviderPostgres {
+				documentDataForDB = documentData // that provider leaves storing it to us
+			}
 			// Combine UUID and extension for identifier
 			blobIdentifier = blobUUID + blobExt
 		}

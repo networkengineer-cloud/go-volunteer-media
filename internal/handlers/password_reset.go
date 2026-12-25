@@ -198,6 +198,7 @@ func ResetPassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		logging.LogPasswordResetSuccess(c.Request.Context(), targetUser.ID, c.ClientIP())
 		c.JSON(http.StatusOK, gin.H{"message": "Password has been reset successfully"})
 	}
 }
@@ -269,6 +270,7 @@ func SetupPassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		logging.LogPasswordSetup(c.Request.Context(), targetUser.ID, c.ClientIP())
 		c.JSON(http.StatusOK, gin.H{"message": "Password has been set successfully! You can now log in."})
 	}
 }

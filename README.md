@@ -192,7 +192,7 @@ This will start:
      -e ENV=production \
      -e DB_HOST=your-prod-db-host \
      -e DB_PASSWORD=your-secure-password \
-     -e JWT_SECRET=your-secret-key \
+     -e JWT_SECRET="$(openssl rand -base64 32)" \
      volunteer-media:prod
    ```
 

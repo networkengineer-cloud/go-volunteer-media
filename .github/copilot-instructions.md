@@ -22,7 +22,7 @@
 
 ## Data + migrations
 - DB connection defaults to local dev values if env vars are missing (DB_HOST/PORT/USER/PASSWORD/NAME/SSLMODE) (see [internal/database/database.go](../internal/database/database.go)).
-- Migrations are run on startup via `database.RunMigrations(db)`; it AutoMigrates models in [internal/models/models.go](../internal/models/models.go) and creates default groups/tags/settings.
+- Migrations are run on startup via `database.Migrate()`; it AutoMigrates models in [internal/models/models.go](../internal/models/models.go) and creates default groups/tags/settings.
 
 ## Runtime config (common env vars)
 - API listens on `PORT` (default 8080).

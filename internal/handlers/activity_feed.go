@@ -289,7 +289,17 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		// ShiftCoverageRequest has none of them either. Cancelled requests
 		// are excluded outright - a cancelled request isn't something that
 		// happened, from the feed's point of view.
-		if coverageRequestsFeedEnabled() && (filterType == "" || filterType == "all" || filterType == "coverage_requests") && filterTags == "" && filterRating == "" && filterAnimal == "" {
+		showCoverageRequests := coverageRequestsFeedEnabled() && (filterType == "" || filterType == "all" || filterType == "coverage_requests") && filterTags == "" && filterRating == "" && filterAnimal == ""
+		if showCoverageRequests {
+			// A group that turned scheduling off has no use for its old requests.
+			var scheduling int64
+			if err := db.Model(&models.Group{}).Where("id = ? AND scheduling_enabled = ?", groupID, true).Count(&scheduling).Error; err != nil {
+				respondInternalErrorUnlessCanceled(c, err, "Failed to fetch coverage requests")
+				return
+			}
+			showCoverageRequests = scheduling > 0
+		}
+		if showCoverageRequests {
 			var coverageRequests []models.ShiftCoverageRequest
 			query := db.Where("group_id = ? AND status != ?", groupID, models.CoverageRequestCancelled)
 

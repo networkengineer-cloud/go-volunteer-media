@@ -12,8 +12,7 @@ import (
 
 // resetJWTSecret resets the JWT secret for testing
 func resetJWTSecret() {
-	jwtSecretOnce = sync.Once{}
-	jwtSecret = nil
+	getJWTSecret = sync.OnceValues(loadJWTSecret)
 }
 
 func TestHashPassword(t *testing.T) {
@@ -458,5 +457,22 @@ func TestTokenGenerateAndValidateRoundTrip(t *testing.T) {
 				t.Errorf("Token issued in the future")
 			}
 		})
+	}
+}
+
+func TestCheckJWTSecret(t *testing.T) {
+	defer resetJWTSecret()
+	for secret, wantErr := range map[string]bool{
+		"":                      true,
+		"short":                 true,
+		strings.Repeat("a", 40): true,
+		"change-this-to-a-secure-random-32-char-string": true,
+		"L5WTt6D+6R55YfKzwqPRAEX5bR0bkNo4i58jYKL0wsk=":  false,
+	} {
+		t.Setenv("JWT_SECRET", secret)
+		resetJWTSecret()
+		if err := CheckJWTSecret(); (err != nil) != wantErr {
+			t.Errorf("CheckJWTSecret() with a %d-character secret = %v, want an error: %t", len(secret), err, wantErr)
+		}
 	}
 }

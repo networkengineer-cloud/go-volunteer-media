@@ -34,7 +34,7 @@ shape:
   volunteer shifts and requests to have one covered.
 - **SiteSetting**, **APIToken**, tag models round it out.
 
-Migrations run on startup: `database.RunMigrations(db)` AutoMigrates these
+Migrations run on startup: `database.Migrate()` AutoMigrates these
 models and seeds default groups/tags/settings. There are no migration files —
 schema changes are struct changes. Adding a column is safe; renaming or
 dropping is not automatic.

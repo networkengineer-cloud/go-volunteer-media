@@ -16,6 +16,8 @@ const (
 	AuditEventAccountLocked        AuditEvent = "account_locked"
 	AuditEventPasswordResetRequest AuditEvent = "password_reset_request"
 	AuditEventPasswordResetSuccess AuditEvent = "password_reset_success"
+	AuditEventPasswordSetup        AuditEvent = "password_setup"
+	AuditEventPasswordChanged      AuditEvent = "password_changed"
 	AuditEventRegistration         AuditEvent = "user_registration"
 
 	// Admin events
@@ -139,6 +141,24 @@ func (al *AuditLogger) LogPasswordResetSuccess(ctx context.Context, userID uint,
 	})
 }
 
+// LogPasswordSetup logs that an invited user set their first password
+func (al *AuditLogger) LogPasswordSetup(ctx context.Context, userID uint, ip string) {
+	al.Log(ctx, AuditEventPasswordSetup, map[string]interface{}{
+		"user_id": userID,
+		"ip":      ip,
+	})
+}
+
+// LogPasswordChanged logs that a signed-in user changed a password, their own or
+// one they administer
+func (al *AuditLogger) LogPasswordChanged(ctx context.Context, targetUserID, changedBy uint, ip string) {
+	al.Log(ctx, AuditEventPasswordChanged, map[string]interface{}{
+		"target_user_id": targetUserID,
+		"user_id":        changedBy,
+		"ip":             ip,
+	})
+}
+
 // LogRegistration logs new user registration
 func (al *AuditLogger) LogRegistration(ctx context.Context, userID uint, username, email, ip string) {
 	al.Log(ctx, AuditEventRegistration, map[string]interface{}{
@@ -238,6 +258,16 @@ func LogPasswordResetRequest(ctx context.Context, email, ip string) {
 // LogPasswordResetSuccess logs successful password reset using default audit logger
 func LogPasswordResetSuccess(ctx context.Context, userID uint, ip string) {
 	defaultAuditLogger.LogPasswordResetSuccess(ctx, userID, ip)
+}
+
+// LogPasswordSetup logs a first password using default audit logger
+func LogPasswordSetup(ctx context.Context, userID uint, ip string) {
+	defaultAuditLogger.LogPasswordSetup(ctx, userID, ip)
+}
+
+// LogPasswordChanged logs a password change using default audit logger
+func LogPasswordChanged(ctx context.Context, targetUserID, changedBy uint, ip string) {
+	defaultAuditLogger.LogPasswordChanged(ctx, targetUserID, changedBy, ip)
 }
 
 // LogRegistration logs new user registration using default audit logger

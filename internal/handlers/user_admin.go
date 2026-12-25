@@ -714,6 +714,10 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		if changedBy, ok := middleware.GetUserID(c); ok {
+			logging.LogPasswordChanged(c.Request.Context(), user.ID, changedBy, c.ClientIP())
+		}
+
 		response := gin.H{"message": "Password reset successfully"}
 		if isSelf {
 			// The change signed them out everywhere, this session included.

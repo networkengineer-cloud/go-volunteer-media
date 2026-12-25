@@ -21,6 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 	"github.com/networkengineer-cloud/go-volunteer-media/frontend"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/convert"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/database"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
@@ -130,6 +131,12 @@ func main() {
 		})
 	}
 
+	// Without a usable secret nobody can sign in. Say so now, not at the first
+	// request that needs it, which used to take the running server down.
+	if err := auth.CheckJWTSecret(); err != nil {
+		logger.Fatal("Invalid JWT_SECRET", err)
+	}
+
 	// Initialize database
 	db, err := database.Initialize()
 	if err != nil {
@@ -149,7 +156,7 @@ func main() {
 	}()
 
 	// Run migrations
-	if err := database.RunMigrations(db); err != nil {
+	if err := database.Migrate(); err != nil {
 		logger.Fatal("Failed to run migrations", err)
 	}
 
@@ -308,11 +315,11 @@ func main() {
 		RecoveryPerIPPerMinute: envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.RecoveryPerIPPerMinute),
 		RecoveryPerIPPerHour:   envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR", ratelimit.DefaultAuthLimits.RecoveryPerIPPerHour),
 	})
-	api.POST("/login", ratelimit.Middleware(authRateLimiter, authChecks.Login...), handlers.Login(db))
+	api.POST("/login", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.Login...), handlers.Login(db))
 	// Registration disabled - invite-only system. Admins can create users via /api/admin/users
-	api.POST("/request-password-reset", ratelimit.Middleware(authRateLimiter, authChecks.RequestPasswordReset...), handlers.RequestPasswordReset(db, emailService))
-	api.POST("/reset-password", ratelimit.Middleware(authRateLimiter, authChecks.ResetPassword...), handlers.ResetPassword(db))
-	api.POST("/setup-password", ratelimit.Middleware(authRateLimiter, authChecks.SetupPassword...), handlers.SetupPassword(db)) // New user password setup (invite flow)
+	api.POST("/request-password-reset", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.RequestPasswordReset...), handlers.RequestPasswordReset(db, emailService))
+	api.POST("/reset-password", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.ResetPassword...), handlers.ResetPassword(db))
+	api.POST("/setup-password", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.SetupPassword...), handlers.SetupPassword(db)) // New user password setup (invite flow)
 
 	// Site settings (public read)
 	api.GET("/settings", handlers.GetSiteSettings(db))
@@ -379,7 +386,7 @@ func main() {
 			admin.POST("/groups", handlers.CreateGroup(db))
 			admin.PUT("/groups/:id", handlers.UpdateGroup(db))
 			admin.DELETE("/groups/:id", handlers.DeleteGroup(db))
-			admin.POST("/groups/upload-image", handlers.UploadGroupImage(storageProvider))
+			admin.POST("/groups/upload-image", handlers.UploadGroupImage(db, storageProvider))
 			admin.POST("/users/:userId/groups/:groupId", handlers.AddUserToGroup(db))
 			admin.DELETE("/users/:userId/groups/:groupId", handlers.RemoveUserFromGroup(db))
 
@@ -395,7 +402,7 @@ func main() {
 			admin.GET("/animals", handlers.GetAllAnimals(db))
 			admin.POST("/animals/bulk-update", handlers.BulkUpdateAnimals(db))
 			admin.POST("/animals/import-csv", handlers.ImportAnimalsCSV(db, embedder))
-			admin.POST("/animals/export-csv", handlers.ExportAnimalsCSV(db))
+			admin.GET("/animals/export-csv", handlers.ExportAnimalsCSV(db))
 			admin.GET("/animals/export-comments-csv", handlers.ExportAnimalCommentsCSV(db))
 			admin.PUT("/animals/:animalId", handlers.UpdateAnimalAdmin(db, emailService, embedder))
 
