@@ -7,7 +7,7 @@ function renderFailing(message: string) {
     throw new TypeError(message);
   };
   render(
-    <ProtocolViewerErrorBoundary>
+    <ProtocolViewerErrorBoundary onClose={() => {}}>
       <Failing />
     </ProtocolViewerErrorBoundary>,
   );
@@ -30,9 +30,9 @@ describe('ProtocolViewerErrorBoundary', () => {
     expect(screen.getByRole('button', { name: 'Reload page' })).toBeInTheDocument();
   });
 
-  it('suggests downloading after any other error', () => {
+  it('suggests trying again after any other error', () => {
     renderFailing('Invalid PDF');
     expect(screen.queryByRole('button', { name: 'Reload page' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Download button/)).toBeInTheDocument();
+    expect(screen.getByText(/try again/)).toBeInTheDocument();
   });
 });

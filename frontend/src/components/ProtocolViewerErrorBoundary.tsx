@@ -1,9 +1,12 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { isModuleLoadError } from '../utils/moduleLoadError';
+import Modal from './Modal';
+import './ProtocolViewerErrorBoundary.css';
 
 interface Props {
   children: ReactNode;
-  onError?: (error: Error, errorInfo: ErrorInfo) => void;
+  /** Must unmount the boundary, so that opening the viewer again starts afresh. */
+  onClose: () => void;
 }
 
 interface State {
@@ -29,10 +32,6 @@ class ProtocolViewerErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error('Protocol Viewer Error Boundary caught error:', error, errorInfo);
-    
-    if (this.props.onError) {
-      this.props.onError(error, errorInfo);
-    }
   }
 
   render(): ReactNode {
@@ -40,63 +39,19 @@ class ProtocolViewerErrorBoundary extends Component<Props, State> {
       // Reloading is left to the user: it would discard a report being written.
       const needsReload = isModuleLoadError(this.state.error);
       return (
-        <div 
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '2rem',
-            textAlign: 'center',
-            minHeight: '300px',
-            color: 'var(--danger)',
-          }}
-          role="alert"
-        >
-          <svg 
-            width="64" 
-            height="64" 
-            viewBox="0 0 24 24" 
-            fill="none" 
-            stroke="currentColor" 
-            strokeWidth="2"
-            style={{ marginBottom: '1rem' }}
-          >
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="8" x2="12" y2="12" />
-            <line x1="12" y1="16" x2="12.01" y2="16" />
-          </svg>
-          <h3 style={{ margin: '0 0 0.5rem 0' }}>
-            Unable to Display Protocol Document
-          </h3>
-          <p style={{ margin: '0 0 1rem 0', color: 'var(--text-secondary)' }}>
-            {needsReload
-              ? 'The document viewer could not be loaded. The app may have been updated since you opened this page.'
-              : 'An unexpected error occurred while loading the document viewer.'}
-          </p>
-          <p style={{ margin: '0', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            {needsReload
-              ? 'Save anything you are writing, then reload the page.'
-              : 'Please try using the Download button to access the document directly.'}
-          </p>
-          {needsReload && (
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              style={{
-                marginTop: '1rem',
-                padding: '0.75rem 1.5rem',
-                background: 'var(--brand)',
-                color: 'var(--brand-contrast)',
-                border: 'none',
-                borderRadius: '8px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Reload page
-            </button>
-          )}
+        <Modal isOpen onClose={this.props.onClose} title="Unable to Display Protocol Document" size="small">
+          <div role="alert">
+            <p>
+              {needsReload
+                ? 'The document viewer could not be loaded. The app may have been updated since you opened this page.'
+                : 'An unexpected error occurred while loading the document viewer.'}
+            </p>
+            <p>
+              {needsReload
+                ? 'Save anything you are writing, then reload the page.'
+                : 'Please close this message and try again.'}
+            </p>
+          </div>
           {import.meta.env.MODE === 'development' && this.state.error && (
             <details style={{ marginTop: '1rem', textAlign: 'left', width: '100%' }}>
               <summary style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
@@ -117,7 +72,21 @@ class ProtocolViewerErrorBoundary extends Component<Props, State> {
               </pre>
             </details>
           )}
-        </div>
+          <div className="modal__actions">
+            <button type="button" className="protocol-viewer-error__close" onClick={this.props.onClose}>
+              Close
+            </button>
+            {needsReload && (
+              <button
+                type="button"
+                className="protocol-viewer-error__reload"
+                onClick={() => window.location.reload()}
+              >
+                Reload page
+              </button>
+            )}
+          </div>
+        </Modal>
       );
     }
 
