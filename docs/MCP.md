@@ -16,8 +16,26 @@ can use it. For everyone else, and while the flag is off, every route is a 404.
 | `get_animal` | One animal's profile, notes, photo and video links, past names and bite incidents |
 | `list_animals` | A group's animals with status and latest note |
 | `list_changes` | Everything new since a time: notes, media, group updates, renames, status changes, bite incidents |
-| `pre_shift_summary` | Your next shift, what changed since your last one, animals that need care, open coverage requests |
+| `pre_shift_summary` | Your next shift, what changed since your last one, animals that need care and how to handle them, every animal's tags, open coverage requests |
 | `list_shifts` | Who is on shift, for up to 31 days |
+
+`pre_shift_summary` is meant to be enough to handle the animals safely:
+
+- `attention` has the animals in bite quarantine, vet care or behavior
+  modification, or with a bite in the last 30 days. Each comes with its
+  `description`, `trainer_notes`, `tags` and bite details, never cut off.
+- `animals` has every animal at the shelter in the shift's group with its
+  `tags` (an empty list if it has none), whether or not anything changed. Like
+  `list_animals`, it leaves out fostered and archived animals. Without a coming
+  shift it covers all your groups, or the one you asked for.
+- `changes` has notes and other texts in full for animals in bite quarantine.
+  For the rest, each text is cut off after 3,000 characters and the item has
+  `"truncated": true`. Read the remainder in the portal. Only the newest 100
+  changes since your last shift are returned; `changes_truncated` says when
+  there are more.
+
+`list_changes` cuts texts off after 600 characters, and `get_animal` cuts notes
+off after 3,000.
 
 There are no tools that change anything. Dates mean the shelter's calendar day.
 

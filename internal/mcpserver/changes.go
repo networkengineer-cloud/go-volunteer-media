@@ -33,6 +33,12 @@ type change struct {
 	URL      string                  `json:"url,omitempty"`
 }
 
+// clippedChange also says whether its text, or a session field, was cut.
+type clippedChange struct {
+	change
+	Truncated bool `json:"truncated,omitempty" jsonschema:"true when this item's text or a session field was cut off; the rest is on the animal's or group's page in the portal"`
+}
+
 type listChangesOutput struct {
 	TimeZone  string   `json:"time_zone"`
 	Since     string   `json:"since"`
@@ -72,8 +78,15 @@ func (c *call) listChanges(in listChangesInput) (listChangesOutput, error) {
 	}
 	// To the nanosecond, so that passing it back as until reads the same list.
 	out.Since, out.Until = c.moment(since), until.In(c.loc).Format(time.RFC3339Nano)
-	out.Changes, out.Truncated, err = c.changes(groups, since, until, limit, offset)
-	return out, err
+	changes, truncated, err := c.changes(groups, since, until, limit, offset, func(uint) int { return shortText })
+	if err != nil {
+		return out, err
+	}
+	for _, ch := range changes {
+		out.Changes = append(out.Changes, ch.change)
+	}
+	out.Truncated = truncated
+	return out, nil
 }
 
 // parseMoment reads a time given in the shelter's zone. wholeDay reports that
@@ -95,8 +108,9 @@ func (c *call) parseMoment(field, raw string) (t time.Time, wholeDay bool, err e
 }
 
 // changes returns what happened in groups from since up to, but not including,
-// until, newest first.
-func (c *call) changes(groups []models.Group, since, until time.Time, limit, offset int) (_ []change, truncated bool, err error) {
+// until, newest first. maxText is how many characters of each text to return,
+// given the animal's ID (0 for a group update).
+func (c *call) changes(groups []models.Group, since, until time.Time, limit, offset int, maxText func(animalID uint) int) (_ []clippedChange, truncated bool, err error) {
 	// One more than needed of each type is enough to fill this page and tell
 	// whether there is another, whatever the mix of types.
 	fetch := offset + limit + 1
@@ -139,43 +153,47 @@ func (c *call) changes(groups []models.Group, since, until time.Time, limit, off
 		at       time.Time
 		animalID uint
 		groupID  uint
-		change
+		clippedChange
 	}
 	var events []event
-	add := func(at time.Time, animalID, groupID uint, ch change) {
-		events = append(events, event{at, animalID, groupID, ch})
+	add := func(at time.Time, animalID, groupID uint, ch change, cut bool) {
+		events = append(events, event{at, animalID, groupID, clippedChange{ch, cut}})
 	}
 	for _, r := range notes {
-		n := c.note(r, shortText)
-		add(r.CreatedAt, r.AnimalID, 0, change{Type: "note", By: n.By, Text: n.Text, Tags: n.Tags, Session: n.Session, URL: n.Photo})
+		n, cut := c.note(r, maxText(r.AnimalID))
+		add(r.CreatedAt, r.AnimalID, 0, change{Type: "note", By: n.By, Text: n.Text, Tags: n.Tags, Session: n.Session, URL: n.Photo}, cut)
 	}
 	for _, i := range images {
 		if i.AnimalID != nil {
-			add(i.CreatedAt, *i.AnimalID, 0, change{Type: "photo", By: person(i.User), Text: clip(i.Caption, shortText), URL: c.link(i.ImageURL)})
+			text, cut := clipped(i.Caption, maxText(*i.AnimalID))
+			add(i.CreatedAt, *i.AnimalID, 0, change{Type: "photo", By: person(i.User), Text: text, URL: c.link(i.ImageURL)}, cut)
 		}
 	}
 	for _, v := range videos {
-		add(v.CreatedAt, v.AnimalID, 0, change{Type: "video", By: person(v.User), Text: clip(v.Caption, shortText), URL: c.link(v.VideoURL)})
+		text, cut := clipped(v.Caption, maxText(v.AnimalID))
+		add(v.CreatedAt, v.AnimalID, 0, change{Type: "video", By: person(v.User), Text: text, URL: c.link(v.VideoURL)}, cut)
 	}
 	for _, u := range updates {
-		add(u.CreatedAt, 0, u.GroupID, change{Type: "group_update", By: person(u.User), Text: clip(u.Title+": "+u.Content, shortText), URL: c.link(u.ImageURL)})
+		text, cut := clipped(u.Title+": "+u.Content, maxText(0))
+		add(u.CreatedAt, 0, u.GroupID, change{Type: "group_update", By: person(u.User), Text: text, URL: c.link(u.ImageURL)}, cut)
 	}
 	for _, h := range renames {
-		add(h.CreatedAt, h.AnimalID, 0, change{Type: "rename", Text: fmt.Sprintf("Renamed from %s to %s", h.OldName, h.NewName)})
+		add(h.CreatedAt, h.AnimalID, 0, change{Type: "rename", Text: fmt.Sprintf("Renamed from %s to %s", h.OldName, h.NewName)}, false)
 	}
 	for _, a := range statuses {
 		text := "Status is now " + a.Status
 		if a.LastStatusChange.Sub(a.CreatedAt).Abs() < time.Minute {
 			text = "Added to the portal as " + a.Status
 		}
-		add(*a.LastStatusChange, a.ID, a.GroupID, change{Type: "status_change", Text: text})
+		add(*a.LastStatusChange, a.ID, a.GroupID, change{Type: "status_change", Text: text}, false)
 	}
 	for _, b := range incidents {
 		text := "Bite quarantine started " + c.date(&b.StartDate)
 		if b.IncidentDetails != "" {
 			text += ": " + b.IncidentDetails
 		}
-		add(b.CreatedAt, b.AnimalID, 0, change{Type: "bite_incident", Text: clip(text, shortText)})
+		text, cut := clipped(text, maxText(b.AnimalID))
+		add(b.CreatedAt, b.AnimalID, 0, change{Type: "bite_incident", Text: text}, cut)
 	}
 
 	// Stable, so ties keep each query's order and pages don't overlap.
@@ -201,9 +219,9 @@ func (c *call) changes(groups []models.Group, since, until time.Time, limit, off
 	for _, a := range animals {
 		byID[a.ID] = a
 	}
-	out := []change{}
+	out := []clippedChange{}
 	for _, e := range events {
-		ch := e.change
+		ch := e.clippedChange
 		ch.At = c.moment(e.at)
 		ch.Group = c.groupName(e.groupID)
 		if a, ok := byID[e.animalID]; ok {

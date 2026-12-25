@@ -46,6 +46,9 @@ func runToolChecks(t *testing.T, db *gorm.DB) {
 		{"long results", checkTruncation},
 		{"other groups stay hidden", checkGroups},
 		{"attention", checkAttention},
+		{"handling details in the summary", checkSummaryHandling},
+		{"tags in the summary", checkSummaryTags},
+		{"long notes in the summary", checkSummaryLongNotes},
 		{"bite incidents without an end date", checkOpenIncidents},
 		{"bulk edits in and out of quarantine", checkBulkQuarantine},
 		{"exact names", checkExactName},
@@ -216,8 +219,8 @@ func checkLastShift(t *testing.T, f *toolFixture) {
 	if out.LastShift == nil || out.LastShift.Date != "2026-07-13" || out.ChangesSince != "2026-07-13T15:00:00-05:00" {
 		t.Errorf("covered shift: got %+v since %s", out.LastShift, out.ChangesSince)
 	}
-	if got := texts(out.Changes); !slices.Equal(got, []string{"after my shift"}) {
-		t.Errorf("changes: got %q", got)
+	if ch := out.Changes; len(ch) != 1 || ch[0].Text != "after my shift" {
+		t.Errorf("changes: got %+v", ch)
 	}
 	if r := out.OpenCoverageRequests; len(r) != 1 || r[0].Date != "2026-07-21" || r[0].Name != "colleague V" || r[0].IsYours {
 		t.Errorf("open requests: got %+v", r)
@@ -438,6 +441,108 @@ func checkAttention(t *testing.T, f *toolFixture) {
 	}
 	if want := []string{"Recent", "Quarantined", "Behavior", "Vet"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// tag gives an animal a tag of its group.
+func (f *toolFixture) tag(a *models.Animal, name string) {
+	f.t.Helper()
+	tag := models.AnimalTag{GroupID: a.GroupID, Name: name, Category: "behavior"}
+	must(f.t, f.db.Create(&tag).Error)
+	must(f.t, f.db.Model(a).Association("Tags").Append(&tag))
+}
+
+func checkSummaryHandling(t *testing.T, f *toolFixture) {
+	// Longer than get_animal returns: here the end must not go missing.
+	description := strings.Repeat("ü", longText) + " Wear gloves, long sleeves and boots."
+	trainer := strings.Repeat("ü", longText) + " Two handlers."
+	incident := strings.Repeat("ü", longText) + " Grabbed a hand."
+	must(t, f.db.Model(f.rex).Updates(map[string]any{"status": "bite_quarantine", "description": description,
+		"trainer_notes": trainer, "quarantine_incident_details": incident}).Error)
+	must(t, f.db.Create(&models.AnimalBQIncident{AnimalID: f.rex.ID, StartDate: day(t, "2026-07-14"), IncidentDetails: incident}).Error)
+	f.tag(f.rex, "reactive")
+	must(t, f.db.Model(f.tom).Updates(map[string]any{"status": "bite_quarantine", "description": "a cat's secret"}).Error)
+
+	out, err := f.at("2026-07-15T12:00:00-05:00").preShiftSummary(preShiftInput{})
+	must(t, err)
+	if len(out.Attention) != 1 {
+		t.Fatalf("got %+v, want only Rex", out.Attention)
+	}
+	a := out.Attention[0]
+	if a.Name != "Rex" || a.Description != description || a.TrainerNotes != trainer || !slices.Equal(a.Tags, []string{"reactive"}) {
+		t.Errorf("handling details are missing or cut: %+v", a)
+	}
+	if a.Quarantine == nil || a.Quarantine.Incident != incident || len(a.BiteIncidents) != 1 || a.BiteIncidents[0].Details != incident {
+		t.Errorf("the bite is missing or cut: %+v", a)
+	}
+}
+
+func checkSummaryTags(t *testing.T, f *toolFixture) {
+	for name, status := range map[string]string{"Fostered": "foster", "Archived": "archived", "Vet": "under_vet_care"} {
+		a := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, name, "Dog")
+		must(t, f.db.Model(a).Update("status", status).Error)
+	}
+	f.tag(f.rex, "reactive")
+	f.tag(f.rex, "mouthy")
+	f.tag(f.tom, "shy") // another group
+
+	// Weeks after the last change to any of them.
+	out, err := f.at(time.Now().AddDate(0, 0, 40).Format(time.RFC3339)).preShiftSummary(preShiftInput{})
+	must(t, err)
+	if len(out.Changes) != 0 {
+		t.Errorf("changes: got %+v", out.Changes)
+	}
+	got := map[string]string{}
+	for _, a := range out.Animals {
+		if a.Tags == nil {
+			t.Errorf("%s: no tags must be an empty list", a.Name)
+		}
+		slices.Sort(a.Tags)
+		got[a.Name] = strings.Join(a.Tags, ", ")
+	}
+	if want := map[string]string{"Rex": "mouthy, reactive", "Vet": ""}; !maps.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func checkSummaryLongNotes(t *testing.T, f *toolFixture) {
+	quarantined := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Quarantined", "Dog")
+	must(t, f.db.Model(quarantined).Update("status", "bite_quarantine").Error)
+	fits, long := strings.Repeat("ü", longText), strings.Repeat("ü", longText)+" then grabbed a hand"
+	cut := fits + "… [cut off]"
+	when := time.Date(2026, 7, 15, 15, 0, 0, 0, time.UTC)
+	add := func(a *models.Animal, content, behavior string) {
+		t.Helper()
+		must(t, f.db.Create(&models.AnimalComment{AnimalID: a.ID, UserID: f.colleague.ID, Content: content,
+			Metadata: &models.SessionMetadata{BehaviorNotes: behavior}, CreatedAt: when}).Error)
+		when = when.Add(-time.Minute)
+	}
+	add(quarantined, long, long)
+	add(f.rex, long, "calm")
+	add(f.rex, "short", long)
+	add(f.rex, fits, "calm")
+
+	c := f.at("2026-07-15T12:00:00-05:00")
+	out, err := c.preShiftSummary(preShiftInput{})
+	must(t, err)
+	want := []struct {
+		text, behavior string
+		truncated      bool
+	}{{long, long, false}, {cut, "calm", true}, {"short", cut, true}, {fits, "calm", false}}
+	if len(out.Changes) != len(want) {
+		t.Fatalf("got %d changes, want %d", len(out.Changes), len(want))
+	}
+	for i, w := range want {
+		if ch := out.Changes[i]; ch.Text != w.text || ch.Session.BehaviorNotes != w.behavior || ch.Truncated != w.truncated {
+			t.Errorf("note %d: %d and %d characters, truncated %v", i, len([]rune(ch.Text)), len([]rune(ch.Session.BehaviorNotes)), ch.Truncated)
+		}
+	}
+
+	// list_changes keeps its shorter limit, for every animal.
+	list, err := c.listChanges(listChangesInput{Since: "2026-07-15"})
+	must(t, err)
+	if got := list.Changes[0].Text; got != strings.Repeat("ü", shortText)+"… [cut off]" {
+		t.Errorf("list_changes returned %d characters", len([]rune(got)))
 	}
 }
 
