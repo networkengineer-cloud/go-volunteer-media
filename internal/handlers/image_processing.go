@@ -25,8 +25,8 @@ const (
 
 	// maxDecodedImageBytes caps the memory one image may take while it is
 	// decoded. A small file can describe an enormous picture. This allows
-	// 50 megapixels, enough for the 48 of current phones, but only 13 to 22 in a
-	// colour JPEG that is progressive.
+	// 50 megapixels, enough for the 48 of current phones, but only 13 to 26 in a
+	// color JPEG that is progressive.
 	maxDecodedImageBytes = 200_000_000
 )
 
@@ -81,7 +81,7 @@ func processImage(ctx context.Context, src io.ReadSeeker) (*processedImage, erro
 	}
 
 	if format == "jpeg" {
-		if err := checkProgressiveJPEG(src, config); err != nil {
+		if err := checkJPEG(src, config); err != nil {
 			return nil, err
 		}
 	}
@@ -104,12 +104,12 @@ func processImage(ctx context.Context, src io.ReadSeeker) (*processedImage, erro
 	return &processedImage{data: buf.Bytes(), width: img.Bounds().Dx(), height: img.Bounds().Dy()}, nil
 }
 
-// checkProgressiveJPEG refuses src if it is a progressive JPEG that would take
-// more than maxDecodedImageBytes to decode. Go's decoder keeps a 4-byte
-// coefficient for every sample of those until it has read the whole file, on
-// top of the picture itself. config is what the decoder made of src, which is
-// left at its start.
-func checkProgressiveJPEG(src io.ReadSeeker, config image.Config) error {
+// checkJPEG refuses src if it is a JPEG that would take more than
+// maxDecodedImageBytes to decode. Beyond the picture itself, Go's decoder keeps a
+// 4-byte coefficient for every sample of a progressive JPEG until it has read
+// the whole file, and it copies an RGB or CMYK one to 4 bytes a pixel. config is
+// what the decoder made of src, which is left at its start.
+func checkJPEG(src io.ReadSeeker, config image.Config) error {
 	file, err := io.ReadAll(src)
 	if err != nil {
 		return fmt.Errorf("failed to read image: %w", err)
@@ -118,47 +118,91 @@ func checkProgressiveJPEG(src io.ReadSeeker, config image.Config) error {
 		return fmt.Errorf("failed to read image: %w", err)
 	}
 
-	components, converted := 3, int64(0)
+	components := 3
+	copied := config.ColorModel == color.RGBAModel || hasAdobeRGBMarker(file)
 	switch config.ColorModel {
 	case color.GrayModel:
-		components = 1
+		components, copied = 1, false
 	case color.CMYKModel:
-		components, converted = 4, 4
-	case color.RGBAModel:
-		converted = 4 // also copied from separate planes to RGBA
+		components, copied = 4, true
 	}
 
-	// The start of a progressive frame header with the size that the decoder
-	// found: marker, length, 8 bits a sample, height, width, components. Looking
-	// for all of it, rather than walking the segments, leaves no way to hide
-	// the header from this check that doesn't hide it from the decoder too.
-	header := []byte{0xC2, 0, byte(8 + 3*components), 8}
+	// The start of a frame header with the size that the decoder found: length,
+	// 8 bits a sample, height, width, components. Looking for all of it, rather
+	// than walking the segments, leaves no way to hide the header from this
+	// check that doesn't hide it from the decoder too.
+	header := []byte{0, byte(8 + 3*components), 8}
 	header = binary.BigEndian.AppendUint16(header, uint16(config.Height)) //nolint:gosec // a JPEG's sides are 16 bits
 	header = binary.BigEndian.AppendUint16(header, uint16(config.Width))  //nolint:gosec // as above
 	header = append(header, byte(components))
 	pixels := int64(config.Width) * int64(config.Height)
-	for {
-		i := bytes.Index(file, header)
+	for rest := file; ; {
+		i := bytes.Index(rest, header)
 		if i < 0 {
 			return nil
 		}
-		file = file[i+len(header):]
-		if len(file) < 3*components {
-			return nil // cut short, which the decoder will say
+		var marker byte
+		if i > 0 {
+			marker = rest[i-1]
 		}
-		// Each component is an ID, its sampling factors and a table number.
-		// One sampled less than the others has fewer coefficients.
-		var maxH, maxV, blocks int64
-		for n := range components {
-			h, v := int64(file[3*n+1]>>4), int64(file[3*n+1]&0x0F)
-			maxH, maxV, blocks = max(maxH, h), max(maxV, v), blocks+h*v
-		}
-		if maxH == 0 || maxV == 0 {
+		frame := rest[i+len(header):]
+		rest = rest[i+1:]
+		if marker < 0xC0 || marker > 0xC2 || len(frame) < 3*components {
 			continue // not a header the decoder accepts
 		}
-		if pixels*4*blocks/(maxH*maxV)+pixels*(int64(components)+converted) > maxDecodedImageBytes {
-			return fmt.Errorf("%w: %dx%d", errProgressiveTooLarge, config.Width, config.Height)
+		progressive := marker == 0xC2
+
+		// Each component is an ID, its sampling factors and a table number.
+		// One sampled less than the others takes less memory.
+		var h, v [4]int64
+		var maxH, maxV, blocks int64
+		for n := range components {
+			h[n], v[n] = int64(frame[3*n+1]>>4), int64(frame[3*n+1]&0x0F)
+			maxH, maxV, blocks = max(maxH, h[n]), max(maxV, v[n]), blocks+h[n]*v[n]
 		}
+		if maxH == 0 || maxV == 0 {
+			continue
+		}
+		samples := pixels * blocks / (maxH * maxV)
+		need := samples
+		if h[0] != maxH || v[0] != maxV || h[1] != h[2] || v[1] != v[2] ||
+			(maxH != h[1] && maxH != 2*h[1] && maxH != 4*h[1]) || (maxV != v[1] && maxV != 2*v[1]) {
+			// These aren't the standard kinds of subsampling, so the
+			// decoder stores every component in full.
+			need = max(need, pixels*int64(components))
+		}
+		if progressive {
+			need += 4 * samples
+		}
+		if copied || components == 3 && frame[0] == 'R' && frame[3] == 'G' && frame[6] == 'B' {
+			need += 4 * pixels
+		}
+		if need > maxDecodedImageBytes {
+			tooLarge := errImageTooLarge
+			if progressive {
+				tooLarge = errProgressiveTooLarge
+			}
+			return fmt.Errorf("%w: %dx%d", tooLarge, config.Width, config.Height)
+		}
+	}
+}
+
+// hasAdobeRGBMarker reports whether a JPEG has an Adobe segment that can make
+// the decoder take its three components for RGB. image.DecodeConfig doesn't
+// always read far enough to find it.
+func hasAdobeRGBMarker(file []byte) bool {
+	name := []byte("Adobe")
+	for {
+		i := bytes.Index(file, name)
+		if i < 0 {
+			return false
+		}
+		// The marker and a 2-byte length come before the name, and the color
+		// transform is 11 bytes after its start: 0 means none.
+		if i >= 3 && file[i-3] == 0xEE && len(file) > i+11 && file[i+11] == 0 {
+			return true
+		}
+		file = file[i+1:]
 	}
 }
 

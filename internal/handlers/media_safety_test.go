@@ -31,24 +31,38 @@ func pngClaiming(t *testing.T, width, height uint32, img image.Image) []byte {
 }
 
 // progressiveJPEG returns the headers of a progressive JPEG whose components have
-// the given sampling factors. A comment before the frame header holds a decoy
-// for a check that stops at the first thing that looks like one.
+// the given sampling factors.
 func progressiveJPEG(width, height uint16, sampling ...byte) []byte {
+	return jpegHeaders(0xC2, width, height, []byte{1, 2, 3, 4}, sampling...)
+}
+
+// jpegHeaders returns a JPEG without picture data. A comment before the frame
+// header holds a decoy for a check that stops at the first thing that looks like
+// one.
+func jpegHeaders(marker byte, width, height uint16, ids []byte, sampling ...byte) []byte {
 	var n byte
 	for range sampling {
 		n++
 	}
-	frame := binary.BigEndian.AppendUint16([]byte{0xC2, 0, 8 + 3*n, 8}, height)
+	frame := binary.BigEndian.AppendUint16([]byte{marker, 0, 8 + 3*n, 8}, height)
 	frame = append(binary.BigEndian.AppendUint16(frame, width), n)
 	b := append([]byte{0xFF, 0xD8, 0xFF, 0xFE, 0, 15, 0xFF}, frame...) // 15 is the comment's length
 	b = append(b, 0, 0, 0)
 	// Fill bytes are allowed before a marker.
 	b = append(append(b, 0xFF, 0xFF, 0xFF), frame...)
-	for _, s := range sampling {
-		b = append(b, n, s, 0)
-		n--
+	for i, s := range sampling {
+		b = append(b, ids[i], s, 0)
 	}
 	return append(b, 0xFF, 0xDA, 0, 2)
+}
+
+// lateRGB makes a JPEG say that it is JFIF, so YCbCr, before its frame header
+// and take that back after it. image.DecodeConfig stops in between.
+func lateRGB(jpegFile []byte, after string) []byte {
+	const jfif = "\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+	const notJFIF = "\xFF\xE0\x00\x07OTHER"
+	headers, scan := jpegFile[2:len(jpegFile)-4], jpegFile[len(jpegFile)-4:]
+	return []byte("\xFF\xD8" + jfif + string(headers) + notJFIF + after + string(scan))
 }
 
 func TestProcessImage(t *testing.T) {
@@ -63,12 +77,20 @@ func TestProcessImage(t *testing.T) {
 		"not an image":             {[]byte("hello"), errInvalidImage},
 		"cut short":                {minimalJPEG[:len(minimalJPEG)/2], errInvalidImage},
 		"progressive 4:4:4, 14 MP": {progressiveJPEG(4000, 3500, 0x11, 0x11, 0x11), errProgressiveTooLarge},
-		"progressive 4:2:0, 23 MP": {progressiveJPEG(5750, 4000, 0x22, 0x11, 0x11), errProgressiveTooLarge},
+		"progressive 4:2:0, 27 MP": {progressiveJPEG(6000, 4500, 0x22, 0x11, 0x11), errProgressiveTooLarge},
 		"progressive CMYK, 9 MP":   {progressiveJPEG(3000, 3000, 0x11, 0x11, 0x11, 0x11), errProgressiveTooLarge},
 		"progressive grey, 45 MP":  {progressiveJPEG(9000, 5000, 0x11), errProgressiveTooLarge},
+		"RGB by a late Adobe marker, 30 MP": {
+			lateRGB(jpegHeaders(0xC0, 6000, 5000, []byte{1, 2, 3}, 0x11, 0x11, 0x11), "\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x00"), errImageTooLarge},
+		"RGB by component names, 30 MP": {
+			lateRGB(jpegHeaders(0xC0, 6000, 5000, []byte("RGB"), 0x11, 0x11, 0x11), ""), errImageTooLarge},
+		"progressive, more color than brightness, 17 MP": {progressiveJPEG(4250, 4000, 0x11, 0x41, 0x41), errProgressiveTooLarge},
+		"progressive, odd sampling, 23 MP":               {progressiveJPEG(5750, 4000, 0x22, 0x21, 0x11), errProgressiveTooLarge},
 		// Within the limit, so they get as far as the missing picture data.
+		"YCbCr, 48 MP": {
+			lateRGB(jpegHeaders(0xC0, 8000, 6000, []byte{1, 2, 3}, 0x22, 0x11, 0x11), "\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x01"), errInvalidImage},
 		"progressive 4:4:4, 13 MP": {progressiveJPEG(4000, 3250, 0x11, 0x11, 0x11), errInvalidImage},
-		"progressive 4:2:0, 22 MP": {progressiveJPEG(5500, 4000, 0x22, 0x11, 0x11), errInvalidImage},
+		"progressive 4:2:0, 24 MP": {progressiveJPEG(6000, 4000, 0x22, 0x11, 0x11), errInvalidImage},
 	} {
 		_, err := processImage(context.Background(), bytes.NewReader(tt.data))
 		assert.ErrorIs(t, err, tt.want, name)
