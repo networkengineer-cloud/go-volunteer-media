@@ -93,7 +93,7 @@ checks instead.
 
 Route-level tiers (public, authenticated, `/admin/**` site admin) are
 middleware. Everything group-scoped is decided by the central policy in
-`internal/authz` (roadmap AR-2): handlers call
+`internal/authz`: handlers call
 `callerCan(c, db, authz.<Action>, groupID)` and the policy table maps each
 action to a minimum role (member < group admin < site admin). Never check
 `is_admin` / `is_group_admin` inline. Read the `group-auth-pattern` skill
@@ -230,11 +230,12 @@ no OTLP endpoint → telemetry is a no-op.
 - `ROADMAP.md` is Product-Owner-owned — never edit it. When a feature is
   done, suggest the user run `/roadmap-update`, which files the issue for the
   Product Owner.
-- Do not create summary/status/assessment `.md` files. See
-  `.github/instructions/development-workflow.instructions.md`.
+- Do not create summary/status/assessment `.md` files.
 - `docs/superpowers/` is gitignored — never force-add plan or spec files.
-- Other standing guidance lives in `.github/instructions/` (Go, React, Docker,
-  workflow, roadmap communication).
+- `.github/copilot-instructions.md` and
+  `.github/instructions/development-workflow.instructions.md` are what Copilot
+  reads. They point here and to the skills: put new guidance in this file or a
+  skill, not there.
 
 ## Reference docs
 
