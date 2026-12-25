@@ -73,6 +73,9 @@ func TestMCPRoutes_404WhileTheFlagIsOff(t *testing.T) {
 			if w.Body.String() != want.Body.String() || w.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
 				t.Errorf("%s %s: got %q, unlike an unknown address (%q)", r.method, r.path+below, w.Body, want.Body)
 			}
+			if got, unknown := w.Header().Get("Cache-Control"), want.Header().Get("Cache-Control"); got != unknown {
+				t.Errorf("%s %s: Cache-Control is %q, but %q for an unknown address", r.method, r.path+below, got, unknown)
+			}
 		}
 	}
 	// Each path is registered twice: itself, and everything below it.
