@@ -50,6 +50,8 @@ func setupActivityFeedTestDB(t *testing.T) *gorm.DB {
 	group := models.Group{
 		Name:        "Test Group",
 		Description: "Test group description",
+		// Coverage requests are left out of the feed without it.
+		SchedulingEnabled: true,
 	}
 	db.Create(&group)
 
@@ -670,4 +672,22 @@ func TestGetGroupActivityFeed_ClientCancelIsNot500(t *testing.T) {
 	GetGroupActivityFeed(db)(c)
 
 	assert.Equal(t, middleware.StatusClientClosedRequest, w.Code)
+}
+
+// A group's old coverage requests must leave the feed when it turns scheduling
+// off, as they leave every other page.
+func TestGetGroupActivityFeed_NoCoverageRequestsWithoutScheduling(t *testing.T) {
+	t.Setenv("COVERAGE_REQUESTS_FEED_ENABLED", "true")
+	db := setupActivityFeedTestDB(t)
+	assert.NoError(t, db.Create(&models.ShiftCoverageRequest{
+		GroupID: 1, RequestedByUserID: 1, Date: time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), Hour: 9,
+		Status: models.CoverageRequestOpen,
+	}).Error)
+	for _, enabled := range []bool{true, false} {
+		assert.NoError(t, db.Model(&models.Group{}).Where("id = 1").Update("scheduling_enabled", enabled).Error)
+		for _, query := range []string{"", "type=coverage_requests"} {
+			items := itemsOfType(t, fetchActivityFeed(t, db, query), "coverage_request")
+			assert.Equal(t, enabled, len(items) > 0, "scheduling %t, query %q", enabled, query)
+		}
+	}
 }
