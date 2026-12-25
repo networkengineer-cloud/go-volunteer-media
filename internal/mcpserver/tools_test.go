@@ -50,6 +50,8 @@ func runToolChecks(t *testing.T, db *gorm.DB) {
 		{"tags in the summary", checkSummaryTags},
 		{"long notes in the summary", checkSummaryLongNotes},
 		{"quarantine notes in a busy summary", checkSummaryBusy},
+		{"too many long routine changes", checkSummaryBudget},
+		{"too many long quarantine notes", checkSummaryQuarantineBudget},
 		{"bite incidents without an end date", checkOpenIncidents},
 		{"bulk edits in and out of quarantine", checkBulkQuarantine},
 		{"exact names", checkExactName},
@@ -551,7 +553,7 @@ func checkSummaryLongNotes(t *testing.T, f *toolFixture) {
 func checkSummaryBusy(t *testing.T, f *toolFixture) {
 	quarantined := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Quarantined", "Dog")
 	must(t, f.db.Model(quarantined).Update("status", "bite_quarantine").Error)
-	long := strings.Repeat("ü", 3*longText) + " then grabbed a hand"
+	long := strings.Repeat("ü", shortText) + " then grabbed a hand"
 	when := time.Date(2026, 7, 15, 15, 0, 0, 0, time.UTC)
 	add := func(a *models.Animal, content string, n int) {
 		t.Helper()
@@ -590,6 +592,111 @@ func checkSummaryBusy(t *testing.T, f *toolFixture) {
 	out := summary(maxLimit+2, maxLimit, true)
 	if last := out.Changes[len(out.Changes)-1]; last.Animal != "Quarantined" {
 		t.Errorf("the oldest change is %+v, want the quarantine note", last)
+	}
+}
+
+// sessions adds n session reports about a, a second apart, the newest at when.
+func (f *toolFixture) sessions(a *models.Animal, when time.Time, n int, content string, m models.SessionMetadata) {
+	f.t.Helper()
+	for i := range n {
+		must(f.t, f.db.Create(&models.AnimalComment{AnimalID: a.ID, UserID: f.colleague.ID, Content: content,
+			Metadata: &m, CreatedAt: when.Add(-time.Duration(i) * time.Second)}).Error)
+	}
+}
+
+// A result that Claude won't take helps nobody: routine changes make way for
+// how to handle the animals.
+func checkSummaryBudget(t *testing.T, f *toolFixture) {
+	quarantined := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Quarantined", "Dog")
+	profile := strings.Repeat("ü", 2*longText) + " Two handlers."
+	must(t, f.db.Model(quarantined).Updates(map[string]any{"status": "bite_quarantine", "description": profile, "trainer_notes": profile}).Error)
+	bite := strings.Repeat("ü", 2*longText) + " then grabbed a hand"
+	when := time.Date(2026, 7, 15, 15, 0, 0, 0, time.UTC)
+	f.sessions(quarantined, when.Add(-time.Hour), 2, bite, models.SessionMetadata{BehaviorNotes: bite}) // the oldest
+
+	summary := func() (out preShiftOutput, routine, cut int) {
+		t.Helper()
+		out, err := f.at("2026-07-15T12:00:00-05:00").preShiftSummary(preShiftInput{})
+		must(t, err)
+		size, err := jsonSize(out)
+		must(t, err)
+		if size > maxSummary {
+			t.Errorf("the summary is %d characters", size)
+		}
+		if a := out.Attention; len(a) != 1 || a[0].Description != profile || a[0].TrainerNotes != profile {
+			t.Error("handling details are missing or cut")
+		}
+		if strings.Contains(out.Note, quarantineCutNote) {
+			t.Error("says that quarantine notes were cut")
+		}
+		full := 0
+		for _, ch := range out.Changes {
+			switch {
+			case ch.Animal != "Quarantined":
+				routine++
+				if ch.Truncated {
+					cut++
+				} else if cut > 0 {
+					t.Error("a newer change was cut before an older one")
+				}
+			case ch.Text == bite && ch.Session.BehaviorNotes == bite && !ch.Truncated:
+				full++
+			}
+		}
+		if full != 2 {
+			t.Errorf("got %d quarantine notes in full, want 2", full)
+		}
+		return out, routine, cut
+	}
+
+	long := strings.Repeat("ü", 2000)
+	f.sessions(f.rex, when, 10, "routine", models.SessionMetadata{SessionOutcome: long})
+	if out, routine, cut := summary(); routine != 10 || cut != 0 || out.ChangesTruncated {
+		t.Errorf("it fits, but got %d routine changes, %d cut, truncated %v", routine, cut, out.ChangesTruncated)
+	}
+	// Shortening is enough.
+	f.sessions(f.rex, when.Add(-time.Minute), 50, "routine", models.SessionMetadata{SessionOutcome: long})
+	if out, routine, cut := summary(); routine != 60 || cut == 0 || cut == 60 || out.ChangesTruncated {
+		t.Errorf("got %d routine changes, %d cut, truncated %v; want all 60, only the older ones cut", routine, cut, out.ChangesTruncated)
+	}
+	// Shortening isn't enough.
+	f.sessions(f.rex, when.Add(-2*time.Minute), 40, long, models.SessionMetadata{SessionOutcome: long, BehaviorNotes: long, OtherNotes: long})
+	if out, routine, cut := summary(); routine == 0 || routine == 100 || cut != routine || !out.ChangesTruncated {
+		t.Errorf("got %d routine changes, %d cut, truncated %v; want fewer than 100, all cut", routine, cut, out.ChangesTruncated)
+	}
+}
+
+// Quarantine notes that are too long by themselves are cut, never left out.
+func checkSummaryQuarantineBudget(t *testing.T, f *toolFixture) {
+	quarantined := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Quarantined", "Dog")
+	profile := strings.Repeat("ü", 2*longText) + " Two handlers."
+	must(t, f.db.Model(quarantined).Updates(map[string]any{"status": "bite_quarantine", "description": profile}).Error)
+	long := strings.Repeat("ü", 2*longText)
+	when := time.Date(2026, 7, 15, 15, 0, 0, 0, time.UTC)
+	f.sessions(f.rex, when, 1, "routine", models.SessionMetadata{})
+
+	for _, n := range []int{15, 60} { // 60 don't fit at shortText either
+		must(t, f.db.Where("animal_id = ?", quarantined.ID).Delete(&models.AnimalComment{}).Error)
+		f.sessions(quarantined, when, n, long, models.SessionMetadata{SessionOutcome: long, BehaviorNotes: long, OtherNotes: long})
+		out, err := f.at("2026-07-15T12:00:00-05:00").preShiftSummary(preShiftInput{})
+		must(t, err)
+		size, err := jsonSize(out)
+		must(t, err)
+		if size > maxSummary {
+			t.Errorf("%d notes: the summary is %d characters", n, size)
+		}
+		if len(out.Changes) != n || slices.ContainsFunc(out.Changes, func(ch clippedChange) bool { return ch.Animal != "Quarantined" }) {
+			t.Errorf("got %d changes, want the %d quarantine notes", len(out.Changes), n)
+		}
+		if last := out.Changes[len(out.Changes)-1]; !last.Truncated || !strings.HasPrefix(last.Text, strings.Repeat("ü", minText)) {
+			t.Errorf("%d notes: the oldest isn't marked as cut, or too little is left of it: %+v", n, last)
+		}
+		if !out.ChangesTruncated || !strings.HasSuffix(out.Note, quarantineCutNote) {
+			t.Errorf("%d notes: truncated %v, note %q", n, out.ChangesTruncated, out.Note)
+		}
+		if len(out.Attention) != 1 || out.Attention[0].Description != profile {
+			t.Error("handling details are missing or cut")
+		}
 	}
 }
 

@@ -30,10 +30,20 @@ can use it. For everyone else, and while the flag is off, every route is a 404.
   `list_animals`, it leaves out fostered and archived animals. Without a coming
   shift it covers all your groups, or the one you asked for.
 - `changes` has every note since your last shift about animals in bite
-  quarantine, in full, however many there are. Of all other changes it has the
-  newest 100; `changes_truncated` says when there are more. Texts about other
-  animals are cut off after 3,000 characters and the item has
-  `"truncated": true`. Read the remainder in the portal.
+  quarantine, however many there are, in full. Of all other changes it has at
+  most the newest 100; `changes_truncated` says when there are more. Their texts
+  are cut off after 3,000 characters. Any item with a cut text has
+  `"truncated": true`; read the remainder in the portal.
+
+Claude accepts about 150,000 characters per result, so a summary over 120,000
+is made smaller, older changes first:
+
+1. Texts that aren't about animals in bite quarantine are cut to 600 characters.
+2. Those changes are dropped, and `changes_truncated` is set.
+3. Only if that isn't enough, texts about animals in bite quarantine are cut
+   too, and `note` says so. Those notes are never dropped.
+
+`attention` and `animals` are never made smaller.
 
 `list_changes` cuts texts off after 600 characters, and `get_animal` cuts notes
 off after 3,000.

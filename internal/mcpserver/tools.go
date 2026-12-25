@@ -495,15 +495,23 @@ func (c *call) note(r models.AnimalComment, max int) (note, bool) {
 		n.Tags = append(n.Tags, t.Name)
 	}
 	if r.Metadata != nil {
-		m := *r.Metadata
-		for _, field := range []*string{&m.SessionGoal, &m.SessionOutcome, &m.BehaviorNotes, &m.MedicalNotes, &m.OtherNotes} {
-			var fieldCut bool
-			*field, fieldCut = clipped(*field, max)
-			cut = cut || fieldCut
-		}
-		n.Session = &m
+		var sessionCut bool
+		n.Session, sessionCut = clippedSession(*r.Metadata, max)
+		cut = cut || sessionCut
 	}
 	return n, cut
+}
+
+// clippedSession is a copy of m with each of its texts cut to max characters.
+// It reports whether any was.
+func clippedSession(m models.SessionMetadata, max int) (*models.SessionMetadata, bool) {
+	cut := false
+	for _, field := range []*string{&m.SessionGoal, &m.SessionOutcome, &m.BehaviorNotes, &m.MedicalNotes, &m.OtherNotes} {
+		var fieldCut bool
+		*field, fieldCut = clipped(*field, max)
+		cut = cut || fieldCut
+	}
+	return &m, cut
 }
 
 func (c *call) quarantine(a models.Animal, max int) *quarantine {

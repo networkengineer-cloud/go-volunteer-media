@@ -1,10 +1,12 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -22,6 +24,14 @@ const (
 	// How long a bite is worth pointing out after the quarantine ended.
 	recentBiteDays = 30
 	maxAttention   = 100
+
+	// How many characters of JSON a summary may be. Claude takes about 150,000
+	// per tool result: https://claude.com/docs/connectors/building
+	maxSummary = 120_000
+	// The least to keep of each text about an animal in bite quarantine.
+	minText = 100
+
+	quarantineCutNote = "There was too much to show in full: some older texts about animals in bite quarantine are cut off. The full texts are in the portal."
 )
 
 // today is the shelter's current calendar date, as UTC midnight.
@@ -234,8 +244,8 @@ type preShiftOutput struct {
 	LastShift            *shiftInfo        `json:"last_shift,omitempty" jsonschema:"your previous shift in that group, going by the current schedule"`
 	Groups               []string          `json:"groups" jsonschema:"the groups covered by changes, attention and animals"`
 	ChangesSince         string            `json:"changes_since"`
-	Changes              []clippedChange   `json:"changes" jsonschema:"every note about an animal in bite quarantine, in full, and the newest 100 other changes; longer texts of other animals are cut off and marked truncated"`
-	ChangesTruncated     bool              `json:"changes_truncated" jsonschema:"true when there are older changes, other than notes about animals in bite quarantine, which are all here; use list_changes with since set to changes_since for the rest, or get_animal for longer texts of one animal"`
+	Changes              []clippedChange   `json:"changes" jsonschema:"every note about an animal in bite quarantine, and at most the newest 100 other changes; texts that are cut off are marked truncated, and those about animals in bite quarantine are in full unless note says otherwise"`
+	ChangesTruncated     bool              `json:"changes_truncated" jsonschema:"true when there are older changes, other than notes about animals in bite quarantine, which are all here; use list_changes with since set to changes_since for the rest"`
 	Attention            []attention       `json:"attention"`
 	AttentionTruncated   bool              `json:"attention_truncated"`
 	Animals              []taggedAnimal    `json:"animals" jsonschema:"every animal at the shelter in these groups, changed or not; leaves out fostered and archived animals"`
@@ -360,7 +370,82 @@ func (c *call) preShiftSummary(in preShiftInput) (preShiftOutput, error) {
 			}
 		}
 	}
-	return out, nil
+	err = out.fit(quarantined)
+	return out, err
+}
+
+// fit makes out at most maxSummary characters of JSON by cutting its changes,
+// older ones first. Those about the quarantined animals are cut only when
+// shortening and then dropping the others isn't enough, and are never dropped.
+// Nothing else is cut, so out can stay too long if the rest alone is.
+func (out *preShiftOutput) fit(quarantined []uint) error {
+	size, err := jsonSize(out)
+	if err != nil || size <= maxSummary {
+		return err
+	}
+	aboutQuarantined := func(ch clippedChange) bool { return slices.Contains(quarantined, ch.AnimalID) }
+
+	// shorten cuts texts to maxText, oldest first, until size is at most target.
+	shorten := func(quarantine bool, maxText, target int) (cut bool, err error) {
+		for i := len(out.Changes) - 1; i >= 0 && size > target; i-- {
+			ch := out.Changes[i]
+			if aboutQuarantined(ch) != quarantine {
+				continue
+			}
+			before, err := jsonSize(ch)
+			if err != nil {
+				return cut, err
+			}
+			ch = ch.shortened(maxText)
+			after, err := jsonSize(ch)
+			if err != nil {
+				return cut, err
+			}
+			if after < before {
+				out.Changes[i], size, cut = ch, size-before+after, true
+			}
+		}
+		return cut, nil
+	}
+
+	if _, err := shorten(false, shortText, maxSummary); err != nil {
+		return err
+	}
+	for i := len(out.Changes) - 1; i >= 0 && size > maxSummary; i-- {
+		if aboutQuarantined(out.Changes[i]) {
+			continue
+		}
+		dropped, err := jsonSize(out.Changes[i])
+		if err != nil {
+			return err
+		}
+		out.Changes = slices.Delete(out.Changes, i, i+1)
+		out.ChangesTruncated = true
+		size -= dropped
+	}
+	if size <= maxSummary {
+		return nil
+	}
+
+	// Leave room for the note, its key and the punctuation around it.
+	target, anyCut := maxSummary-len(quarantineCutNote)-20, false
+	for _, maxText := range []int{longText, shortText, minText} {
+		cut, err := shorten(true, maxText, target)
+		if err != nil {
+			return err
+		}
+		anyCut = anyCut || cut
+	}
+	if anyCut {
+		out.Note = strings.TrimSpace(out.Note + " " + quarantineCutNote)
+	}
+	return nil
+}
+
+// jsonSize is how many characters v is as JSON.
+func jsonSize(v any) (int, error) {
+	b, err := json.Marshal(v)
+	return utf8.RuneCount(b), err
 }
 
 // taggedAnimals lists every animal at the shelter in groups with its tags.

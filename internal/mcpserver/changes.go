@@ -39,6 +39,18 @@ type clippedChange struct {
 	Truncated bool `json:"truncated,omitempty" jsonschema:"true when this item's text or a session field was cut off; the rest is on the animal's or group's page in the portal"`
 }
 
+// shortened is ch with each of its texts cut to max characters.
+func (ch clippedChange) shortened(max int) clippedChange {
+	var cut bool
+	ch.Text, cut = clipped(ch.Text, max)
+	ch.Truncated = ch.Truncated || cut
+	if ch.Session != nil {
+		ch.Session, cut = clippedSession(*ch.Session, max)
+		ch.Truncated = ch.Truncated || cut
+	}
+	return ch
+}
+
 type listChangesOutput struct {
 	TimeZone  string   `json:"time_zone"`
 	Since     string   `json:"since"`
