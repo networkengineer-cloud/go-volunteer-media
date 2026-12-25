@@ -122,6 +122,23 @@ func TestSPAFallback_StaticFilesAndShell(t *testing.T) {
 	}
 }
 
+// A browser that keeps an old index.html asks for /assets files the last deploy
+// removed, and shows a blank page.
+func TestFrontend_CacheHeaders(t *testing.T) {
+	router := newFrontendTestRouter(t)
+	for path, want := range map[string]string{
+		"/":                  "no-cache",
+		"/groups/1":          "no-cache",
+		"/assets/index.js":   "public, max-age=31536000, immutable",
+		"/assets/missing.js": "no-store",
+	} {
+		w := doRequest(router, http.MethodGet, path)
+		if got := w.Header().Values("Cache-Control"); len(got) != 1 || got[0] != want {
+			t.Errorf("GET %s: Cache-Control = %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestSPAFallback_ClientRoutesIgnoreCase(t *testing.T) {
 	router := newFrontendTestRouter(t)
 	for _, p := range []string{"/Login", "/DASHBOARD", "/Groups/1", "/Admin/Users"} {

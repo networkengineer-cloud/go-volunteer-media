@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { isModuleLoadError } from '../utils/moduleLoadError';
 
 interface Props {
   children: ReactNode;
@@ -36,6 +37,8 @@ class ProtocolViewerErrorBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (this.state.hasError) {
+      // Reloading is left to the user: it would discard a report being written.
+      const needsReload = isModuleLoadError(this.state.error);
       return (
         <div 
           style={{
@@ -67,11 +70,33 @@ class ProtocolViewerErrorBoundary extends Component<Props, State> {
             Unable to Display Protocol Document
           </h3>
           <p style={{ margin: '0 0 1rem 0', color: 'var(--text-secondary)' }}>
-            An unexpected error occurred while loading the document viewer.
+            {needsReload
+              ? 'The document viewer could not be loaded. The app may have been updated since you opened this page.'
+              : 'An unexpected error occurred while loading the document viewer.'}
           </p>
           <p style={{ margin: '0', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            Please try using the Download button to access the document directly.
+            {needsReload
+              ? 'Save anything you are writing, then reload the page.'
+              : 'Please try using the Download button to access the document directly.'}
           </p>
+          {needsReload && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                marginTop: '1rem',
+                padding: '0.75rem 1.5rem',
+                background: 'var(--brand)',
+                color: 'var(--brand-contrast)',
+                border: 'none',
+                borderRadius: '8px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Reload page
+            </button>
+          )}
           {import.meta.env.MODE === 'development' && this.state.error && (
             <details style={{ marginTop: '1rem', textAlign: 'left', width: '100%' }}>
               <summary style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>

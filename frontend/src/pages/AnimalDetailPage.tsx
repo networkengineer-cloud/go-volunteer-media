@@ -14,6 +14,7 @@ import ErrorState from '../components/ErrorState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import ProtocolViewerErrorBoundary from '../components/ProtocolViewerErrorBoundary';
+import { isModuleLoadError } from '../utils/moduleLoadError';
 import { ScriptViewer } from '../components/ScriptsList';
 import SessionReportForm from '../components/SessionReportForm';
 import SessionCommentDisplay from '../components/SessionCommentDisplay';
@@ -1291,7 +1292,11 @@ const AnimalDetailPage: React.FC = () => {
         {showProtocolModal && animal?.protocol_document_url && (
           <ProtocolViewerErrorBoundary onError={(error) => {
             console.error('Protocol viewer error:', error);
-            toast.showError('Failed to display protocol document. Please try downloading it.');
+            toast.showError(
+              isModuleLoadError(error)
+                ? 'The app may have been updated. Reload the page to open the protocol.'
+                : 'Failed to display protocol document. Please try downloading it.'
+            );
           }}>
             <Suspense fallback={
               <div style={{

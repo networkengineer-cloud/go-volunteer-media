@@ -34,12 +34,27 @@ var spaRoutePrefixes = map[string]bool{
 	"admin":          true,
 }
 
+// serveIndex answers with index.html. Browsers must check for a new one on every
+// load: it names the current build's /assets files, and a deploy removes the
+// previous build's.
+func serveIndex(c *gin.Context, indexBytes []byte) {
+	c.Header("Cache-Control", "no-cache")
+	c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
+}
+
+// cacheAssets lets browsers keep /assets files for good: their names contain a
+// hash of their content. A missing file ends in spaFallback, which replaces the
+// header.
+func cacheAssets(c *gin.Context) {
+	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+}
+
 // spaShell serves index.html. The approval page of the MCP server uses it from
 // a route of its own, /oauth/authorize: that path is left out of
 // spaRoutePrefixes because it must be a 404 while the feature is off.
 func spaShell(indexBytes []byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
+		serveIndex(c, indexBytes)
 	}
 }
 
@@ -71,7 +86,7 @@ func registerFrontendRoutes(router *gin.Engine, distFS fs.FS, indexBytes []byte,
 		c.FileFromFS("vite.svg", http.FS(distFS))
 	})
 	// Gin only turns off directory listings for a *gin.OnlyFilesFS.
-	router.StaticFS("/assets", &gin.OnlyFilesFS{FileSystem: http.FS(assetsFS)})
+	router.Group("/assets", cacheAssets).StaticFS("/", &gin.OnlyFilesFS{FileSystem: http.FS(assetsFS)})
 
 	// Serve index.html for client-side routes (SPA deep links); 404 for
 	// everything else, including unknown /api paths and scanner probes.
@@ -109,8 +124,15 @@ func spaFallback(indexBytes []byte) gin.HandlerFunc {
 			return
 		}
 		if (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) && isSPAPath(path) {
-			c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
+			serveIndex(c, indexBytes)
 			return
+		}
+		// While a deploy replaces replicas, a file can be missing on one and
+		// present on the next, so no cache may remember that it was missing.
+		// Only for /assets: other 404s must stay the same as those of the MCP
+		// server's routes while its flag is off.
+		if strings.HasPrefix(path, "/assets/") {
+			c.Header("Cache-Control", "no-store")
 		}
 		c.String(http.StatusNotFound, "404 page not found")
 	}
