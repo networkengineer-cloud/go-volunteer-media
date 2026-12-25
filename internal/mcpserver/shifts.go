@@ -234,8 +234,8 @@ type preShiftOutput struct {
 	LastShift            *shiftInfo        `json:"last_shift,omitempty" jsonschema:"your previous shift in that group, going by the current schedule"`
 	Groups               []string          `json:"groups" jsonschema:"the groups covered by changes, attention and animals"`
 	ChangesSince         string            `json:"changes_since"`
-	Changes              []clippedChange   `json:"changes" jsonschema:"in full for animals in bite quarantine; longer texts of others are cut off and marked truncated"`
-	ChangesTruncated     bool              `json:"changes_truncated" jsonschema:"true when there are older changes; use list_changes with since set to changes_since for the rest, or get_animal for longer texts of one animal"`
+	Changes              []clippedChange   `json:"changes" jsonschema:"every note about an animal in bite quarantine, in full, and the newest 100 other changes; longer texts of other animals are cut off and marked truncated"`
+	ChangesTruncated     bool              `json:"changes_truncated" jsonschema:"true when there are older changes, other than notes about animals in bite quarantine, which are all here; use list_changes with since set to changes_since for the rest, or get_animal for longer texts of one animal"`
 	Attention            []attention       `json:"attention"`
 	AttentionTruncated   bool              `json:"attention_truncated"`
 	Animals              []taggedAnimal    `json:"animals" jsonschema:"every animal at the shelter in these groups, changed or not; leaves out fostered and archived animals"`
@@ -328,17 +328,13 @@ func (c *call) preShiftSummary(in preShiftInput) (preShiftOutput, error) {
 	if out.Animals, err = c.taggedAnimals(groups); err != nil {
 		return out, err
 	}
-	quarantined := map[uint]bool{}
+	var quarantined []uint
 	for _, a := range out.Animals {
-		quarantined[a.AnimalID] = a.Status == "bite_quarantine"
-	}
-	maxText := func(animalID uint) int {
-		if quarantined[animalID] {
-			return fullText
+		if a.Status == "bite_quarantine" {
+			quarantined = append(quarantined, a.AnimalID)
 		}
-		return longText
 	}
-	if out.Changes, out.ChangesTruncated, err = c.changes(groups, since, c.now, maxLimit, 0, maxText); err != nil {
+	if out.Changes, out.ChangesTruncated, err = c.changes(groups, since, c.now, maxLimit, 0, longText, quarantined); err != nil {
 		return out, err
 	}
 	if out.Attention, out.AttentionTruncated, err = c.attention(groups); err != nil {

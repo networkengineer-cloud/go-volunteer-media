@@ -78,7 +78,7 @@ func (c *call) listChanges(in listChangesInput) (listChangesOutput, error) {
 	}
 	// To the nanosecond, so that passing it back as until reads the same list.
 	out.Since, out.Until = c.moment(since), until.In(c.loc).Format(time.RFC3339Nano)
-	changes, truncated, err := c.changes(groups, since, until, limit, offset, func(uint) int { return shortText })
+	changes, truncated, err := c.changes(groups, since, until, limit, offset, shortText, nil)
 	if err != nil {
 		return out, err
 	}
@@ -108,9 +108,10 @@ func (c *call) parseMoment(field, raw string) (t time.Time, wholeDay bool, err e
 }
 
 // changes returns what happened in groups from since up to, but not including,
-// until, newest first. maxText is how many characters of each text to return,
-// given the animal's ID (0 for a group update).
-func (c *call) changes(groups []models.Group, since, until time.Time, limit, offset int, maxText func(animalID uint) int) (_ []clippedChange, truncated bool, err error) {
+// until, newest first. Each text is cut to maxText characters, except those of
+// the animals in inFull. All notes about those animals are returned too, however
+// many there are: limit and offset apply only to the other changes.
+func (c *call) changes(groups []models.Group, since, until time.Time, limit, offset, maxText int, inFull []uint) (_ []clippedChange, truncated bool, err error) {
 	// One more than needed of each type is enough to fill this page and tell
 	// whether there is another, whatever the mix of types.
 	fetch := offset + limit + 1
@@ -126,7 +127,25 @@ func (c *call) changes(groups []models.Group, since, until time.Time, limit, off
 		return tx.Where("animal_id IN (?)", c.db.Model(&models.Animal{}).Select("id").Where("group_id IN ?", ids))
 	}
 
+	// Goes after inRange, to lift its limit.
+	onlyInFull := func(tx *gorm.DB) *gorm.DB {
+		return tx.Where("animal_id IN ?", inFull).Limit(-1)
+	}
+	notInFull := func(tx *gorm.DB) *gorm.DB {
+		if len(inFull) == 0 { // NOT IN with an empty list matches nothing
+			return tx
+		}
+		return tx.Where("animal_id NOT IN ?", inFull)
+	}
+	textLimit := func(animalID uint) int {
+		if slices.Contains(inFull, animalID) {
+			return fullText
+		}
+		return maxText
+	}
+
 	var (
+		fullNotes []models.AnimalComment
 		notes     []models.AnimalComment
 		images    []models.AnimalImage
 		videos    []models.AnimalVideo
@@ -136,7 +155,8 @@ func (c *call) changes(groups []models.Group, since, until time.Time, limit, off
 		incidents []models.AnimalBQIncident
 	)
 	for _, err := range []error{
-		c.db.Scopes(ofAnimals, inRange("created_at")).Preload("User").Preload("Tags").Find(&notes).Error,
+		c.db.Scopes(ofAnimals, inRange("created_at"), onlyInFull).Preload("User").Preload("Tags").Find(&fullNotes).Error,
+		c.db.Scopes(ofAnimals, inRange("created_at"), notInFull).Preload("User").Preload("Tags").Find(&notes).Error,
 		handlers.AnimalImagesQuery(c.db).Scopes(ofAnimals, inRange("created_at")).Find(&images).Error,
 		c.db.Scopes(ofAnimals, inRange("created_at")).Preload("User").Find(&videos).Error,
 		c.db.Where("group_id IN ?", ids).Scopes(inRange("created_at")).Preload("User").Find(&updates).Error,
@@ -159,22 +179,25 @@ func (c *call) changes(groups []models.Group, since, until time.Time, limit, off
 	add := func(at time.Time, animalID, groupID uint, ch change, cut bool) {
 		events = append(events, event{at, animalID, groupID, clippedChange{ch, cut}})
 	}
-	for _, r := range notes {
-		n, cut := c.note(r, maxText(r.AnimalID))
-		add(r.CreatedAt, r.AnimalID, 0, change{Type: "note", By: n.By, Text: n.Text, Tags: n.Tags, Session: n.Session, URL: n.Photo}, cut)
+	addNotes := func(notes []models.AnimalComment) {
+		for _, r := range notes {
+			n, cut := c.note(r, textLimit(r.AnimalID))
+			add(r.CreatedAt, r.AnimalID, 0, change{Type: "note", By: n.By, Text: n.Text, Tags: n.Tags, Session: n.Session, URL: n.Photo}, cut)
+		}
 	}
+	addNotes(notes)
 	for _, i := range images {
 		if i.AnimalID != nil {
-			text, cut := clipped(i.Caption, maxText(*i.AnimalID))
+			text, cut := clipped(i.Caption, textLimit(*i.AnimalID))
 			add(i.CreatedAt, *i.AnimalID, 0, change{Type: "photo", By: person(i.User), Text: text, URL: c.link(i.ImageURL)}, cut)
 		}
 	}
 	for _, v := range videos {
-		text, cut := clipped(v.Caption, maxText(v.AnimalID))
+		text, cut := clipped(v.Caption, textLimit(v.AnimalID))
 		add(v.CreatedAt, v.AnimalID, 0, change{Type: "video", By: person(v.User), Text: text, URL: c.link(v.VideoURL)}, cut)
 	}
 	for _, u := range updates {
-		text, cut := clipped(u.Title+": "+u.Content, maxText(0))
+		text, cut := clipped(u.Title+": "+u.Content, maxText)
 		add(u.CreatedAt, 0, u.GroupID, change{Type: "group_update", By: person(u.User), Text: text, URL: c.link(u.ImageURL)}, cut)
 	}
 	for _, h := range renames {
@@ -192,16 +215,19 @@ func (c *call) changes(groups []models.Group, since, until time.Time, limit, off
 		if b.IncidentDetails != "" {
 			text += ": " + b.IncidentDetails
 		}
-		text, cut := clipped(text, maxText(b.AnimalID))
+		text, cut := clipped(text, textLimit(b.AnimalID))
 		add(b.CreatedAt, b.AnimalID, 0, change{Type: "bite_incident", Text: text}, cut)
 	}
 
 	// Stable, so ties keep each query's order and pages don't overlap.
-	slices.SortStableFunc(events, func(a, b event) int {
+	newestFirst := func(a, b event) int {
 		return cmp.Or(b.at.Compare(a.at), cmp.Compare(a.Type, b.Type))
-	})
+	}
+	slices.SortStableFunc(events, newestFirst)
 	truncated = len(events) > offset+limit
 	events = events[min(offset, len(events)):min(offset+limit, len(events))]
+	addNotes(fullNotes)
+	slices.SortStableFunc(events, newestFirst)
 
 	var animalIDs []uint
 	for _, e := range events {

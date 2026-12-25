@@ -49,6 +49,7 @@ func runToolChecks(t *testing.T, db *gorm.DB) {
 		{"handling details in the summary", checkSummaryHandling},
 		{"tags in the summary", checkSummaryTags},
 		{"long notes in the summary", checkSummaryLongNotes},
+		{"quarantine notes in a busy summary", checkSummaryBusy},
 		{"bite incidents without an end date", checkOpenIncidents},
 		{"bulk edits in and out of quarantine", checkBulkQuarantine},
 		{"exact names", checkExactName},
@@ -543,6 +544,52 @@ func checkSummaryLongNotes(t *testing.T, f *toolFixture) {
 	must(t, err)
 	if got := list.Changes[0].Text; got != strings.Repeat("ü", shortText)+"… [cut off]" {
 		t.Errorf("list_changes returned %d characters", len([]rune(got)))
+	}
+}
+
+// However much else happened since, no note about a quarantined animal is left out.
+func checkSummaryBusy(t *testing.T, f *toolFixture) {
+	quarantined := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Quarantined", "Dog")
+	must(t, f.db.Model(quarantined).Update("status", "bite_quarantine").Error)
+	long := strings.Repeat("ü", 3*longText) + " then grabbed a hand"
+	when := time.Date(2026, 7, 15, 15, 0, 0, 0, time.UTC)
+	add := func(a *models.Animal, content string, n int) {
+		t.Helper()
+		for range n {
+			must(t, f.db.Create(&models.AnimalComment{AnimalID: a.ID, UserID: f.colleague.ID, Content: content, CreatedAt: when}).Error)
+			when = when.Add(-time.Second)
+		}
+	}
+	summary := func(wantQuarantined, wantOther int, wantTruncated bool) preShiftOutput {
+		t.Helper()
+		out, err := f.at("2026-07-15T12:00:00-05:00").preShiftSummary(preShiftInput{})
+		must(t, err)
+		got := map[string]int{}
+		for _, ch := range out.Changes {
+			got[ch.Animal]++
+			if ch.Animal == "Quarantined" && (ch.Text != long || ch.Truncated) {
+				t.Errorf("a quarantine note was cut to %d characters", len([]rune(ch.Text)))
+			}
+		}
+		if got["Quarantined"] != wantQuarantined || got["Rex"] != wantOther || out.ChangesTruncated != wantTruncated {
+			t.Errorf("got %v, truncated %v; want %d quarantine notes, %d others, truncated %v",
+				got, out.ChangesTruncated, wantQuarantined, wantOther, wantTruncated)
+		}
+		if !slices.IsSortedFunc(out.Changes, func(a, b clippedChange) int { return strings.Compare(b.At, a.At) }) {
+			t.Error("changes are not newest first")
+		}
+		return out
+	}
+
+	// Quarantine notes don't use up the limit for the others either.
+	add(quarantined, long, maxLimit+1)
+	add(f.rex, "routine", maxLimit)
+	summary(maxLimit+1, maxLimit, false)
+	add(f.rex, "routine", 1)
+	add(quarantined, long, 1) // older than everything else
+	out := summary(maxLimit+2, maxLimit, true)
+	if last := out.Changes[len(out.Changes)-1]; last.Animal != "Quarantined" {
+		t.Errorf("the oldest change is %+v, want the quarantine note", last)
 	}
 }
 

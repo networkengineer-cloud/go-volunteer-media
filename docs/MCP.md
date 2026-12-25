@@ -23,16 +23,17 @@ can use it. For everyone else, and while the flag is off, every route is a 404.
 
 - `attention` has the animals in bite quarantine, vet care or behavior
   modification, or with a bite in the last 30 days. Each comes with its
-  `description`, `trainer_notes`, `tags` and bite details, never cut off.
+  `description`, `trainer_notes`, `tags` and bite details, never cut off. At
+  most 100 animals are listed; `attention_truncated` says when there are more.
 - `animals` has every animal at the shelter in the shift's group with its
   `tags` (an empty list if it has none), whether or not anything changed. Like
   `list_animals`, it leaves out fostered and archived animals. Without a coming
   shift it covers all your groups, or the one you asked for.
-- `changes` has notes and other texts in full for animals in bite quarantine.
-  For the rest, each text is cut off after 3,000 characters and the item has
-  `"truncated": true`. Read the remainder in the portal. Only the newest 100
-  changes since your last shift are returned; `changes_truncated` says when
-  there are more.
+- `changes` has every note since your last shift about animals in bite
+  quarantine, in full, however many there are. Of all other changes it has the
+  newest 100; `changes_truncated` says when there are more. Texts about other
+  animals are cut off after 3,000 characters and the item has
+  `"truncated": true`. Read the remainder in the portal.
 
 `list_changes` cuts texts off after 600 characters, and `get_animal` cuts notes
 off after 3,000.
