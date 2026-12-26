@@ -4,6 +4,7 @@ import { authApi } from '../api/client';
 import type { User } from '../api/client';
 import { clearPreviewRoleState } from '../utils/previewRole';
 import { isSamePerson } from '../utils/sessionToken';
+import LoadingSpinner from '../components/LoadingSpinner';
 
 interface AuthContextType {
   user: User | null;
@@ -35,6 +36,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // The token this tab is signed in with, current even before a re-render, so a
   // slow /me response for an earlier login can be told apart and ignored.
   const currentToken = useRef(token);
+  const [isReloading, setIsReloading] = useState(false);
 
   const startSession = (newToken: string) => {
     currentToken.current = newToken;
@@ -52,6 +54,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setToken(null);
     setUser(null);
     clearPreviewRoleState();
+  };
+
+  // Reloads as whoever now holds the shared token. The page stays usable until
+  // the new one arrives, so take the previous person's off the screen first.
+  const reloadAs = (newToken: string) => {
+    // Reloading can cancel a pending /me; it must not count as a failed login.
+    currentToken.current = newToken;
+    clearPreviewRoleState();
+    setIsReloading(true);
+    window.location.reload();
   };
 
   // Tabs share the token in localStorage, and every request uses it. When it
@@ -72,8 +84,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         endSession();
       } else if (currentToken.current || window.location.pathname === '/login') {
         // Other signed-out pages (resetting a password) are left alone.
-        clearPreviewRoleState();
-        window.location.reload();
+        reloadAs(stored);
       }
     };
     window.addEventListener('storage', followOtherTabs);
@@ -109,12 +120,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       })
       .catch(() => {
         if (currentToken.current !== token) return;
-        endSession();
         try {
+          const stored = localStorage.getItem('token');
+          if (stored && stored !== token) {
+            // Another tab has logged in since, so that login isn't the one that failed.
+            reloadAs(stored);
+            return;
+          }
           localStorage.removeItem('token');
         } catch {
           // ignore storage errors
         }
+        endSession();
       })
       .finally(() => {
         if (currentToken.current === token) setIsLoading(false);
@@ -164,7 +181,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isGroupAdmin: user?.is_group_admin || false,
       }}
     >
-      {children}
+      {isReloading ? <LoadingSpinner /> : children}
     </AuthContext.Provider>
   );
 };

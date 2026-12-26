@@ -42,3 +42,70 @@ test('a tab that missed the logout reloads as the new person', async ({ page: an
   await expect(email).toHaveValue(/@/);
   await expect(annsTab).toHaveURL(/\/settings/);
 });
+
+test("the previous person's page is gone while the tab reloads", async ({ page: annsTab, context, request }) => {
+  await login(annsTab, testUsers.volunteer);
+  await annsTab.goto('/settings');
+  const email = annsTab.locator('#email');
+  await expect(email).toHaveValue(/@/);
+
+  const response = await request.post('/api/login', { data: testUsers.groupAdmin });
+  const { token } = await response.json();
+  const bensTab = await context.newPage();
+  await bensTab.goto('/');
+
+  // Hold the reload, as a slow connection would.
+  let finishReload = () => {};
+  const held = new Promise<void>((resolve) => { finishReload = resolve; });
+  await annsTab.route('**/settings', async (route) => {
+    if (route.request().isNavigationRequest()) await held;
+    await route.continue();
+  });
+  // Playwright can't look inside a page that is navigating, so Ann's tab tells Ben's what it shows.
+  await bensTab.evaluate(() => {
+    new BroadcastChannel('shown').onmessage = (e) => { document.title = e.data; };
+  });
+  await annsTab.evaluate(() => {
+    const channel = new BroadcastChannel('shown');
+    setInterval(() => channel.postMessage(
+      document.querySelector('#email') ? 'form' : document.querySelector('.loading-spinner') ? 'loading' : 'other'
+    ), 50);
+  });
+  await expect(bensTab).toHaveTitle('form');
+
+  const reloading = annsTab.waitForRequest((r) => r.isNavigationRequest());
+  await bensTab.evaluate((t) => localStorage.setItem('token', t), token);
+  await reloading;
+  await expect(bensTab).toHaveTitle('loading');
+
+  finishReload();
+  await expect(email).toHaveValue(/@/);
+  expect(await annsTab.evaluate(() => localStorage.getItem('token'))).toBe(token);
+});
+
+test('a reload that cancels /me leaves the new person signed in', async ({ page: annsTab, context, request }) => {
+  await login(annsTab, testUsers.volunteer);
+  const response = await request.post('/api/login', { data: testUsers.groupAdmin });
+  const { token } = await response.json();
+  const bensTab = await context.newPage();
+  await bensTab.goto('/');
+
+  // Ann's tab is still waiting to hear who it is signed in as.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await annsTab.route('**/api/me', async (route) => {
+    await held;
+    await route.continue().catch(() => {}); // cancelled by the reload
+  });
+  const pending = annsTab.waitForRequest('**/api/me');
+  await annsTab.goto('/settings');
+  await pending;
+
+  const reloaded = annsTab.waitForEvent('domcontentloaded');
+  await bensTab.evaluate((t) => localStorage.setItem('token', t), token);
+  await reloaded;
+  release();
+  await expect(annsTab.locator('#email')).toHaveValue(/@/);
+  await expect(annsTab).toHaveURL(/\/settings/);
+  expect(await annsTab.evaluate(() => localStorage.getItem('token'))).toBe(token);
+});

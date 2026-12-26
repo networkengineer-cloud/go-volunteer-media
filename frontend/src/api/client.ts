@@ -80,6 +80,12 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
+      // The refused token may have been replaced while this request was pending
+      // (another tab logged in, or the password changed). Keep the new one.
+      const stored = localStorage.getItem('token');
+      const sent = error.config?.headers?.Authorization;
+      if (stored && sent && sent !== 'Bearer ' + stored) return Promise.reject(error);
+
       // Clear invalid token
       localStorage.removeItem('token');
       clearPreviewRoleState();

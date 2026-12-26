@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, act, waitFor } from '@testing-library/react';
 import { AuthProvider } from './AuthContext';
 import { useAuth } from '../hooks/useAuth';
 import { authApi } from '../api/client';
@@ -347,6 +347,40 @@ describe('AuthContext', () => {
       expect(reload).toHaveBeenCalledTimes(1);
       expect(sessionStorage.getItem('previewRole:1')).toBeNull();
       expect(localStorage.getItem('token')).toBe(tokenFor(2));
+    });
+
+    it("takes the previous person's page away while it reloads", async () => {
+      localStorage.setItem('token', tokenFor(1));
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue(person(1));
+      const Page = () => <p>{useAuth().user?.username}</p>;
+      render(<AuthProvider><Page /></AuthProvider>);
+      await screen.findByText('user1');
+
+      localStorage.setItem('token', tokenFor(2));
+      tell(window, 'storage');
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('user1')).not.toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+
+      // Later events must not restart a reload that is already under way.
+      tell(window, 'focus');
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['after the reload starts', true],
+      ['before this tab hears of the login', false],
+    ])("keeps the new person's login when the old /me fails %s", async (_, told) => {
+      let fail!: (e: Error) => void;
+      vi.mocked(authApi.getCurrentUser).mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+      localStorage.setItem('token', tokenFor(1));
+      renderHook(() => useAuth(), { wrapper: AuthProvider });
+
+      localStorage.setItem('token', tokenFor(2));
+      if (told) tell(window, 'storage');
+      await act(async () => fail(new Error('Request aborted')));
+      expect(localStorage.getItem('token')).toBe(tokenFor(2));
+      expect(reload).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the page when the same person gets a new token, as after a password change', async () => {
