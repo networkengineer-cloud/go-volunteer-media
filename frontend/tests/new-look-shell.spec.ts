@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { loginAsAdmin, loginAsGroupAdmin, loginAsVolunteer } from './helpers/auth';
+import { busiestGroup } from './helpers/groups';
 
 /**
  * The new look's shell: the header, bottom nav, More page and desktop bar that
@@ -183,7 +184,7 @@ test.describe('new look on a phone', () => {
   });
 
   test('shows the name of the dog, and Back goes to where you were', async ({ page }) => {
-    await openGroup(page);
+    await page.goto(`/groups/${await busiestGroup(page)}`);
     await nav(page).getByRole('link', { name: 'Animals' }).click();
     const card = page.locator('#animals-panel .animal-card').first();
     const name = (await card.getByRole('heading').first().innerText()).trim();
