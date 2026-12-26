@@ -204,8 +204,18 @@ when unset; a configured API key alone is not enough. When a feature
 the frontend — that class of bug cost a prod debugging session in #315.
 
 Per-user rollouts use LaunchDarkly through `internal/featureflag`
-(`LAUNCHDARKLY_SDK_KEY`, unset means off). The only flag is `mcp-pilot`: while
-it is off, every route in `internal/mcpserver` must be a 404.
+(`LAUNCHDARKLY_SDK_KEY`, unset means off). The browser never contacts
+LaunchDarkly: there is no React SDK, client-side ID or CSP entry, so report a
+flag the frontend needs through an API response. The flags:
+
+- `mcp-pilot`: while it is off, every route in `internal/mcpserver` must be a 404.
+- `new-look-toggle`: `GET /api/me` returns it as `new_look_available`, which
+  shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
+  gate. The switch is stored per device under the user's `public_id`
+  (`frontend/src/utils/newLook.ts`) and changes nothing yet. Whatever renders
+  the new look must ask `newLookChosen(user)`, which checks the flag as well as
+  the choice, so turning the flag off also ends it for people who opted in.
+  Flag changes show when someone opens Settings or reloads, not live.
 
 Optional integrations degrade rather than fail: no `VOYAGE_API_KEY` → search is
 keyword-only; no email config → password reset and notifications are disabled;

@@ -511,7 +511,7 @@ func TestGetCurrentUser(t *testing.T) {
 				tt.setupContext(c)
 			}
 
-			handler := GetCurrentUser(db)
+			handler := GetCurrentUser(db, noFlags)
 			handler(c)
 
 			if w.Code != tt.expectedStatus {
@@ -559,7 +559,7 @@ func TestGetCurrentUserSoftDeletedGroups(t *testing.T) {
 	c.Request = httptest.NewRequest("GET", "/api/v1/auth/me", nil)
 	c.Set("user_id", user.ID) // Simulate middleware setting user context
 
-	handler := GetCurrentUser(db)
+	handler := GetCurrentUser(db, noFlags)
 	handler(c)
 
 	if w.Code != http.StatusOK {

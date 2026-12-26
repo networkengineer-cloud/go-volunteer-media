@@ -134,6 +134,8 @@ export interface User {
   deleted_at?: string | null;
   requires_password_setup?: boolean; // True if user hasn't completed initial password setup
   last_login?: string;
+  // Only on GET /me: whether to offer the "Try the new look" switch (see utils/newLook)
+  new_look_available?: boolean;
   // Lockout fields — only present in admin-scoped responses
   locked_until?: string | null;
   failed_login_attempts?: number;

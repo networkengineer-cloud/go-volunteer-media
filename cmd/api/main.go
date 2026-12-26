@@ -325,7 +325,7 @@ func main() {
 		protected.GET("/environment", handlers.GetEnvironment())
 
 		// User routes
-		protected.GET("/me", handlers.GetCurrentUser(db))
+		protected.GET("/me", handlers.GetCurrentUser(db, flags))
 		protected.GET("/users/:id/profile", handlers.GetUserProfile(db))
 		protected.PUT("/me/profile", handlers.UpdateCurrentUserProfile(db))
 		protected.GET("/email-preferences", handlers.GetEmailPreferences(db))

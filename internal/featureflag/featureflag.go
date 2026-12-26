@@ -27,6 +27,10 @@ import (
 // MCPPilot is the flag that lets a user connect Claude through internal/mcpserver.
 const MCPPilot = "mcp-pilot"
 
+// NewLook is the flag that offers a user the "Try the new look" switch in
+// their settings. GET /api/me reports it as new_look_available.
+const NewLook = "new-look-toggle"
+
 // maxOutage is how long the last known flag values are trusted after the
 // connection to LaunchDarkly drops. The SDK reconnects its stream routinely,
 // so a short gap must not switch a feature off, but during a longer one a flag
