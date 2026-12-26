@@ -84,7 +84,7 @@ const SchedulePage: React.FC<SchedulePageProps> = ({ groupId, userId, canManage,
     <div className="nl-page nl-schedule">
       {viewingAs}
       <div className="nl-schedule__top">
-        <h1 className="nl-schedule__title">
+        <h1 className="nl-schedule__title" aria-live="polite">
           {TITLES[tab]}
           {tab === 'on' && ` · ${weekRange(weekStart)}`}
         </h1>
@@ -98,7 +98,7 @@ const SchedulePage: React.FC<SchedulePageProps> = ({ groupId, userId, canManage,
             <button type="button" className="nl-weeknav__button" aria-label="Previous week" onClick={() => setDate(addDays(date, -7))}>
               <BackIcon /><span>Prev</span>
             </button>
-            <strong className="nl-weeknav__range" aria-live="polite">{weekRange(weekStart)}</strong>
+            <strong className="nl-weeknav__range" aria-hidden="true">{weekRange(weekStart)}</strong>
             <button type="button" className="nl-weeknav__button" aria-label="Next week" onClick={() => setDate(addDays(date, 7))}>
               <span>Next</span><ForwardIcon />
             </button>

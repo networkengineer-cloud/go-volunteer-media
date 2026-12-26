@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScheduleOverviewSlot, ScheduleSlot } from '../../../api/client';
-import { hoursLong, isIsoDate, isOn, regularHours, shiftBlocks, weekLabel, weekRange, weekShifts } from './shifts';
+import { hoursLong, isIsoDate, isOn, regularHours, shiftBlocks, shiftNote, weekLabel, weekRange, weekShifts } from './shifts';
 
 const sam = { id: 2, username: 'sam', first_name: 'Sam', last_name: 'Reed' };
 const slot = (hour: number, ...members: object[]) =>
@@ -17,6 +17,12 @@ describe('weekShifts', () => {
     expect(shifts.filter(isOn)).toHaveLength(1);
   });
 
+  it('leaves out hours that no longer exist, and deleted accounts', () => {
+    const saturday = { ...slot(16, member(3)), date: '2027-01-02' };
+    const deleted = slot(9, { ...member(4), username: '' }, member(3));
+    expect(weekShifts([saturday, deleted]).map(({ person, hour }) => [person.id, hour])).toEqual([[3, 9]]);
+  });
+
   it('does not count someone who asked for cover', () => {
     expect(weekShifts([slot(9, member(2, 'needs_coverage'), member(3))]).filter(isOn).map(({ person }) => person.id)).toEqual([3]);
   });
@@ -31,6 +37,14 @@ describe('shiftBlocks', () => {
       '3 regular 9,10', '2 regular 10', '3 covering 11', '2 away 11',
     ]);
   });
+});
+
+it('says when cover is optional for only some hours', () => {
+  const asked = (...priorities: string[]) =>
+    weekShifts(priorities.map((priority, i) => slot(9 + i, member(3, 'needs_coverage', { priority }))));
+  expect(shiftNote(asked('optional', 'optional'), false)).toBe('Needs cover (optional)');
+  expect(shiftNote(asked('optional', 'normal'), false)).toBe('Needs cover (partly optional)');
+  expect(shiftNote(asked('normal', 'normal'), true)).toBe('You asked for cover');
 });
 
 it('counts the longer last hour of a day', () => {

@@ -35,10 +35,15 @@ const personOf = ({ id, username, first_name = '', last_name = '' }: Pick<Author
 
 const STATUS = { normal: 'regular', needs_coverage: 'needsCover', covering: 'covering', covered: 'away' } as const;
 
+// Regular hours saved before weekends got shorter are still there, but the API
+// takes nothing for them any more.
+const exists = ({ date, hour }: ShiftHour) => hour <= maxHourFor(dayOfWeekFromIso(date));
+
 // Everyone's hours in a week, with those away beside whoever covers for them.
 export const weekShifts = (slots: ScheduleOverviewSlot[]): PersonShift[] =>
-  slots.flatMap(({ date, hour, members }) =>
-    members.flatMap((member) => {
+  slots.filter(exists).flatMap(({ date, hour, members }) =>
+    // A deleted account keeps its regular hours, without a name.
+    members.filter(({ username }) => username).flatMap((member) => {
       const person = personOf({ ...member, id: member.user_id });
       const other = member.covering_for && personOf(member.covering_for);
       const shift: PersonShift = {
@@ -58,7 +63,7 @@ export const weekShifts = (slots: ScheduleOverviewSlot[]): PersonShift[] =>
   );
 
 export const myShifts = (shifts: UpcomingShift[], me: Person): PersonShift[] =>
-  shifts.map((shift) => {
+  shifts.filter(exists).map((shift) => {
     const other = shift.covering_for ?? shift.covered_by;
     return {
       date: shift.date,
@@ -107,15 +112,23 @@ export function weekLabel(shifts: PersonShift[]): string | undefined {
   return first.cadence === 'biweekly_a' ? 'Week A' : 'Week B';
 }
 
+// Cover can be optional for some hours of a block and not for others.
+export function optionalNote(block: PersonShift[]): string | undefined {
+  if (!block.some(({ optional }) => optional)) return undefined;
+  return block.every(({ optional }) => optional) ? 'optional' : 'partly optional';
+}
+
 // What stands under a person's name or a shift's time.
-export function shiftNote(shift: PersonShift, isMine: boolean): string {
+export function shiftNote(block: PersonShift[], isMine: boolean): string {
+  const [shift] = block;
+  const optional = optionalNote(block);
   switch (shift.status) {
     case 'covering':
       return shift.other ? `Covering for ${shift.other.name}` : 'Covering';
     case 'away':
       return shift.other ? `${shift.other.name} covers` : 'Away';
     case 'needsCover':
-      return `${isMine ? 'You asked for cover' : 'Needs cover'}${shift.optional ? ' (optional)' : ''}`;
+      return `${isMine ? 'You asked for cover' : 'Needs cover'}${optional ? ` (${optional})` : ''}`;
     default:
       return '';
   }
@@ -129,10 +142,9 @@ const A_SUNDAY = '2024-01-07';
 export const regularHours = (slots: ScheduleSlot[]) =>
   toBlocks(
     slots
-      // Saved before weekends got shorter. The server no longer takes them.
-      .filter(({ day_of_week, hour }) => hour <= maxHourFor(day_of_week))
       // Any week does: a block is about a day, and these have only a weekday.
-      .map(({ day_of_week, hour, cadence }) => ({ date: addDays(A_SUNDAY, day_of_week), hour, cadence: cadence || 'weekly' as const })),
+      .map(({ day_of_week, hour, cadence }) => ({ date: addDays(A_SUNDAY, day_of_week), hour, cadence: cadence || 'weekly' as const }))
+      .filter(exists),
     ({ cadence }) => cadence,
   ).map((block) => ({
     day: DAY_NAMES[dayOfWeekFromIso(block[0].date)],

@@ -1,18 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { scheduleApi } from '../../../api/client';
-import { dayOfWeekFromIso, slotDurationMinutes, weekParity } from '../../../pages/group/scheduleGrid';
+import type { ScheduleSlot } from '../../../api/client';
+import { weekParity } from '../../../pages/group/scheduleGrid';
 import RequestCoverageRangeForm from '../../../pages/group/RequestCoverageRangeForm';
 import { blockTime } from '../../../pages/group/shiftBlocks';
 import { scheduleTabPath } from '../../../utils/groupView';
-import { timeInZone } from '../../../utils/shelterTime';
-import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import Modal from '../../Modal';
 import SkeletonLoader from '../../SkeletonLoader';
 import HourSheet from './HourSheet';
 import type { HourAction } from './HourSheet';
-import { dayLabel, hoursLong, myShifts, regularHours, shiftBlocks } from './shifts';
+import { dayLabel, hoursLong, myShifts, optionalNote, regularHours, shiftBlocks } from './shifts';
 import type { PersonShift } from './shifts';
+import { useIsOver } from './useIsOver';
 import { useLoad } from './useLoad';
 
 const WEEKS = 4;
@@ -32,10 +32,11 @@ const BADGES = {
   away: { text: 'Covered', tone: 'plain' },
 };
 
-const noteOf = ([first]: PersonShift[]): string => {
-  if (first.status === 'covering') return first.other ? `For ${first.other.name}` : 'For someone else';
-  if (first.status === 'away') return first.other ? `By ${first.other.name}` : 'By someone else';
-  return `Your regular shift${first.optional ? ' · optional' : ''}`;
+const noteOf = (block: PersonShift[]): string => {
+  const [first] = block;
+  if (first.status === 'covering') return first.other ? `For ${first.other.name}` : 'For someone who is no longer in the portal';
+  if (first.status === 'away') return first.other ? `By ${first.other.name}` : 'By someone who is no longer in the portal';
+  return ['Your regular shift', optionalNote(block)].filter(Boolean).join(' · ');
 };
 
 interface MyShiftsProps {
@@ -47,7 +48,6 @@ interface MyShiftsProps {
 }
 
 const MyShifts: React.FC<MyShiftsProps> = ({ groupId, userId, today, version, onChanged }) => {
-  const timeZone = useShelterTimeZone();
   const [weeks, setWeeks] = useState(WEEKS);
   const fetchShifts = useCallback(
     (signal: AbortSignal) =>
@@ -75,11 +75,11 @@ const MyShifts: React.FC<MyShiftsProps> = ({ groupId, userId, today, version, on
   const { data: changes } = useLoad(fetchChanges, version);
 
   const [sheet, setSheet] = useState<{ action: HourAction; hours: PersonShift[] } | null>(null);
-  const [askingForDays, setAskingForDays] = useState(false);
+  // The regular hours when that form was opened: it starts over with new ones,
+  // and a refresh must not undo what someone has ticked.
+  const [askingForDays, setAskingForDays] = useState<ScheduleSlot[] | null>(null);
 
-  const [nowHour, nowMinute] = timeInZone(timeZone).split(':').map(Number);
-  const isOver = ({ date, hour }: PersonShift) =>
-    date < today || (date === today && hour * 60 + slotDurationMinutes(dayOfWeekFromIso(date), hour) <= nowHour * 60 + nowMinute);
+  const isOver = useIsOver();
   const blocks = shown && shiftBlocks(shown.shifts).filter((block) => !isOver(block[block.length - 1]));
   const regular = slots && regularHours(slots);
 
@@ -161,7 +161,7 @@ const MyShifts: React.FC<MyShiftsProps> = ({ groupId, userId, today, version, on
         <Link to={scheduleTabPath(groupId, 'hours')} className="nl-button">Change regular hours</Link>
         <span className="nl-card__meta">Changes start on a date you pick.</span>
         {slots && slots.length > 0 && (
-          <button type="button" className="nl-text-button" onClick={() => setAskingForDays(true)}>
+          <button type="button" className="nl-text-button" onClick={() => setAskingForDays(slots)}>
             Away for longer? Ask for cover for several days
           </button>
         )}
@@ -179,12 +179,12 @@ const MyShifts: React.FC<MyShiftsProps> = ({ groupId, userId, today, version, on
           }}
         />
       )}
-      <Modal isOpen={askingForDays} onClose={() => setAskingForDays(false)} title="Ask for cover for several days">
+      <Modal isOpen={askingForDays !== null} onClose={() => setAskingForDays(null)} title="Ask for cover for several days">
         <RequestCoverageRangeForm
           groupId={groupId}
-          slots={slots ?? []}
+          slots={askingForDays ?? []}
           onSuccess={onChanged}
-          onCancel={() => setAskingForDays(false)}
+          onCancel={() => setAskingForDays(null)}
         />
       </Modal>
     </div>

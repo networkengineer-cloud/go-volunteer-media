@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -34,7 +35,8 @@ type upcomingShift struct {
 	Priority          string         `json:"priority,omitempty"`
 	CoverageRequestID *uint          `json:"coverage_request_id,omitempty"`
 	CoveringFor       *models.Author `json:"covering_for,omitempty"`
-	CoveredBy         *models.Author `json:"covered_by,omitempty"`
+	// Absent for a covered shift if that account was deleted.
+	CoveredBy *models.Author `json:"covered_by,omitempty"`
 }
 
 // GetMyUpcomingShifts returns the caller's own hours in the group by date, from
@@ -100,6 +102,29 @@ func GetMyUpcomingShifts(db *gorm.DB) gin.HandlerFunc {
 				shifts = append(shifts, shift)
 			}
 		}
+
+		// The roster has nobody for a shift whose claimant's account was
+		// deleted. It is still the caller's, who should know to look into it.
+		var claimed []models.ShiftCoverageRequest
+		if err := db.Preload("ClaimedByUser").
+			Where("group_id = ? AND requested_by_user_id = ? AND date >= ? AND date <= ? AND status = ?",
+				groupID, userID, from, through, models.CoverageRequestClaimed).
+			Find(&claimed).Error; err != nil {
+			middleware.GetLogger(c).Error("Failed to fetch covered shifts", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch upcoming shifts"})
+			return
+		}
+		for _, r := range claimed {
+			if r.ClaimedByUser == nil {
+				shifts = append(shifts, upcomingShift{
+					Date: r.Date.Format("2006-01-02"), Hour: r.Hour, Status: shiftCovered,
+					Priority: r.Priority, CoverageRequestID: &r.ID,
+				})
+			}
+		}
+		sort.SliceStable(shifts, func(i, j int) bool {
+			return shifts[i].Date < shifts[j].Date || (shifts[i].Date == shifts[j].Date && shifts[i].Hour < shifts[j].Hour)
+		})
 
 		c.JSON(http.StatusOK, gin.H{"through": through.Format("2006-01-02"), "shifts": shifts})
 	}

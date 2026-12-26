@@ -98,7 +98,6 @@ const WhosOn: React.FC<WhosOnProps> = ({ groupId, userId, canManage, today, date
           shifts={sheet.shifts}
           userId={userId}
           canManage={canManage}
-          isPast={sheet.date < today}
           onAction={(type, hours) => setSheet({ type, hours })}
           onClose={close}
         />

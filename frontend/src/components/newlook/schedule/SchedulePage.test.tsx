@@ -125,7 +125,7 @@ describe("who's on", () => {
     await personRow(/^Kai M\./);
     const rows = document.querySelectorAll('.nl-day__person');
     expect([...rows].map((row) => row.getAttribute('aria-label'))).toEqual([
-      'You, 1 – 3 PM', 'Kai M., 1 – 2 PM', 'Sam R., 2 – 6:30 PM, Needs cover',
+      'You, 1 – 3 PM', 'Kai M., 1 – 2 PM', 'Sam R., 2 – 6:30 PM, Needs cover (partly optional)',
     ]);
     const counts = [...document.querySelectorAll('.nl-day__count')].map((count) => count.lastChild?.textContent);
     expect(counts).toEqual(['0', '0', '0', '0', '0', '2', '1', '0', '0', '0']);
@@ -173,6 +173,25 @@ describe("who's on", () => {
     renderPage('&date=2026-12-29');
     await userEvent.click(await personRow(/^Sam R\./));
     expect(within(screen.getByRole('dialog')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Close']);
+  });
+
+  it('leaves out hours that are over', async () => {
+    week = [11, 12, 13].map((hour) => slot(WED, hour, member(me))).concat(slot(WED, 9, member(sam, 'needs_coverage', { coverage_request_id: 9, claimable: true })));
+    renderPage();
+    await userEvent.click(await personRow(/^Sam R\./));
+    expect(screen.queryByRole('button', { name: /^Cover/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(await personRow(/^You, 11 AM – 2 PM/));
+    await userEvent.click(screen.getByRole('button', { name: /^Ask for cover:/ }));
+    // It is 1:30 PM.
+    expect(screen.getByRole('button', { name: 'Ask for 1 – 2 PM' })).toBeInTheDocument();
+  });
+
+  it('lets admins reassign their own shift too', async () => {
+    renderPage('', true);
+    await userEvent.click(await personRow(/^You/));
+    const actions = within(within(screen.getByRole('dialog')).getByRole('listitem')).getAllByRole('button').map((button) => button.textContent);
+    expect(actions).toEqual(['Ask for cover', 'Reassign']);
   });
 
   it('lets only admins reassign a shift', async () => {
@@ -227,6 +246,23 @@ describe('my shifts', () => {
     await userEvent.click(sheet.getByRole('button', { name: 'Ask for 2 – 3 PM' }));
     expect(api.createCoverageRequestsBatch).toHaveBeenCalledWith(7, [{ date: WED, hour: 14 }], 'optional');
     expect(await screen.findByText('You asked for cover for Wed, Dec 30, 2 – 3 PM')).toBeInTheDocument();
+  });
+
+  it('keeps what is ticked for several days when someone comes back to the page', async () => {
+    renderPage('&tab=mine');
+    await userEvent.click(await screen.findByRole('button', { name: /^Away for longer/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: /date range/i }));
+    const days = () => document.querySelectorAll<HTMLElement>('.date-range-picker__day:not(:disabled)');
+    await userEvent.click(days()[0]);
+    await userEvent.click(days()[days().length - 1]);
+    const boxes = () => document.querySelectorAll<HTMLInputElement>('.request-coverage-range-form__list input');
+    await userEvent.click(boxes()[0]);
+    expect(boxes()[0]).not.toBeChecked();
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(api.getMine).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(boxes()[0]).not.toBeChecked();
   });
 
   it('cancels an ask', async () => {

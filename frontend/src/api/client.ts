@@ -753,7 +753,8 @@ export interface ScheduleOverviewResponse {
   slots: ScheduleOverviewSlot[];
 }
 
-// One dated hour of your own. 'covered' is one that someone else has taken.
+// One dated hour of your own. 'covered' is one that someone else has taken,
+// without covered_by if that account is gone.
 export interface UpcomingShift {
   date: string;
   hour: number;

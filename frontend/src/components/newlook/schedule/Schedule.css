@@ -369,6 +369,13 @@
   flex: none;
 }
 
+.nl-people__actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .nl-shift__what,
 .nl-people__what {
   display: flex;

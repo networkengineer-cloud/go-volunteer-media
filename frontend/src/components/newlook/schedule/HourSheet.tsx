@@ -10,6 +10,7 @@ import BottomSheet from '../BottomSheet';
 import { CheckIcon, WarningIcon } from '../icons';
 import { dayLabel, hoursLong } from './shifts';
 import type { PersonShift } from './shifts';
+import { useIsOver } from './useIsOver';
 import './HourSheet.css';
 
 export type HourAction = 'cover' | 'ask' | 'cancelAsk' | 'giveBack';
@@ -38,9 +39,15 @@ const errorText = (error: unknown): string | undefined =>
 const idsOf = (hours: PersonShift[]) => hours.map((hour) => hour.requestId!);
 
 // Every action on some hours of a shift: which hours, and then one button.
-const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours, onClose, onDone }) => {
+const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours, onClose, onDone }) => {
   const toast = useToast();
   const { user } = useAuth();
+  const isOver = useIsOver();
+  // As it was on opening: an hour doesn't go away while someone is choosing.
+  const [hours] = useState(() => {
+    const left = allHours.filter((hour) => !isOver(hour));
+    return left.length > 0 ? left : allHours;
+  });
   const isMine = hours[0].person.id === user?.id;
   // Hours the person already has can't be covered.
   const free = action === 'cover' ? hours.filter((hour) => !hour.viewerIsBusy) : hours;
@@ -225,7 +232,7 @@ const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours, onClose, 
           </span>
         </label>
       )}
-      {action === 'ask' && <p className="nl-hours__hint">You stay on the shift until someone covers it.</p>}
+      {action === 'ask' && <p className="nl-hours__hint">It's still your shift until someone covers it.</p>}
 
       {action === 'giveBack' && other && (
         <fieldset className="nl-hours nl-hours--who" disabled={busy}>

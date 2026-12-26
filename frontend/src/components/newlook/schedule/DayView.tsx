@@ -71,7 +71,7 @@ const DayView: React.FC<DayViewProps> = ({ date, shifts, userId, onOpen }) => {
           const isMine = own[0].person.id === userId;
           const name = isMine ? 'You' : own[0].person.name;
           const blocks = shiftBlocks(own);
-          const notes = [...new Set([...blocks.map(([first]) => shiftNote(first, isMine)), weekLabel(own)])].filter(Boolean);
+          const notes = [...new Set([...blocks.map((block) => shiftNote(block, isMine)), weekLabel(own)])].filter(Boolean);
           // A short bar has no room for its time, which then stands under the name.
           const fits = blocks.every((block) => textWidth(blockTime(block)) <= (minutesOf(block) / minutes) * DAY_WIDTH);
           return (

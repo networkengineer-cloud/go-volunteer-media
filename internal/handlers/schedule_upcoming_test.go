@@ -97,6 +97,28 @@ func TestGetMyUpcomingShifts(t *testing.T) {
 	}
 }
 
+func TestGetMyUpcomingShifts_DeletedClaimant(t *testing.T) {
+	db := SetupTestDB(t)
+	me, other, group := setupCoverageTestGroup(t, db) // me: Tuesdays at 10
+	today := testToday()
+	tuesday := today.AddDate(0, 0, (int(time.Tuesday)-int(today.Weekday())+7)%7)
+	claimed := models.ShiftCoverageRequest{GroupID: group.ID, RequestedByUserID: me.ID, Date: tuesday, Hour: 10, Status: models.CoverageRequestClaimed, ClaimedByUserID: &other.ID}
+	if err := db.Create(&claimed).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Delete(other).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	_, shifts := upcomingShifts(t, getMyUpcomingShifts(db, me.ID, group.ID, ""))
+	if len(shifts) != 4 {
+		t.Fatalf("got %d shifts, want four Tuesdays: %+v", len(shifts), shifts)
+	}
+	if s := shifts[0]; s.Date != tuesday.Format("2006-01-02") || s.Status != "covered" || s.CoveredBy != nil {
+		t.Errorf("shift taken by a deleted account = %+v", s)
+	}
+}
+
 func TestGetMyUpcomingShifts_Refuses(t *testing.T) {
 	db := SetupTestDB(t)
 	me, _, group := setupCoverageTestGroup(t, db)
