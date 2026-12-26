@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
+import { useAuth } from '../hooks/useAuth';
+import { clearSessionDraft, loadSessionDraft, saveSessionDraft, sessionDraftKey } from '../utils/sessionDraft';
 import './SessionReportForm.css';
 
 interface SessionReportFormProps {
@@ -39,6 +41,8 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   editingComment,
   onCancelEdit,
 }) => {
+  const { user } = useAuth();
+  const draftKey = sessionDraftKey(user?.public_id, animalId);
   const isEditMode = !!editingComment;
   const [mode, setMode] = useState<FormMode>('structured');
   const [commentText, setCommentText] = useState('');
@@ -114,8 +118,6 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   }, [mode, sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
 
   // Draft management helper functions
-  const getDraftKey = () => `session_draft_${animalId}`;
-
   const saveDraft = () => {
     const state = stateRef.current;
     if (state.mode !== 'structured') return; // Only save drafts for structured mode
@@ -137,37 +139,18 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     const hasContent = state.sessionGoal || state.sessionOutcome || state.behaviorNotes || 
                        state.medicalNotes || state.sessionRating > 0 || state.otherNotes ||
                        state.sessionStartTime || state.sessionEndTime;
-    if (hasContent) {
-      localStorage.setItem(getDraftKey(), JSON.stringify(draft));
+    if (hasContent && saveSessionDraft(draftKey, draft)) {
       setDraftSaved(true);
       setTimeout(() => setDraftSaved(false), 2000); // Hide indicator after 2s
     }
-  };
-
-  const restoreDraft = () => {
-    const saved = localStorage.getItem(getDraftKey());
-    if (!saved) return null;
-    
-    try {
-      return JSON.parse(saved);
-    } catch {
-      return null;
-    }
-  };
-
-  const clearDraft = () => {
-    localStorage.removeItem(getDraftKey());
   };
 
   // On mount, check for existing draft (but skip in edit mode)
   useEffect(() => {
     if (isEditMode) return; // Don't restore drafts when editing
     
-    const draft = restoreDraft();
-    if (draft) {
-      setShowRestoreDraft(true);
-    }
-  }, [isEditMode]);
+    setShowRestoreDraft(!!loadSessionDraft(draftKey));
+  }, [isEditMode, draftKey]);
 
   // Pre-fill form when editingComment changes
   useEffect(() => {
@@ -216,10 +199,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     }, 30000); // 30 seconds
     
     return () => clearInterval(interval);
-  }, [mode, isEditMode]); // Only depend on mode and isEditMode, saveDraft uses ref for current values
+  }, [mode, isEditMode, draftKey]); // saveDraft uses ref for the other current values
 
   const handleRestoreDraft = () => {
-    const draft = restoreDraft();
+    const draft = loadSessionDraft(draftKey);
     if (draft) {
       setMode('structured');
       setSessionGoal(draft.sessionGoal || '');
@@ -236,7 +219,7 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   };
 
   const handleDismissDraft = () => {
-    clearDraft();
+    clearSessionDraft(draftKey);
     setShowRestoreDraft(false);
   };
 
@@ -369,7 +352,7 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     
     // Clear draft on successful submission (but only if not editing)
     if (!isEditMode) {
-      clearDraft();
+      clearSessionDraft(draftKey);
     }
     
     // Reset form (but only if not editing - parent will handle state cleanup)
