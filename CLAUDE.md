@@ -118,8 +118,10 @@ before touching authorization.
   bottom nav below 900px, one bar from there up. A new signed-in page needs its
   title in `PAGE_TITLES` there, or `useShellTitle` when the title is loaded. Its
   main action goes in `HeaderAction`; there is no Quick Actions bar in this look.
-  `NoteCard` and `BottomSheet` are ready for the page redesigns; nothing uses
-  them yet. Colors are the `--nl-*` tokens in `src/newLook.css`.
+  `home/HomePage` is the group page's Home there, instead of `GroupPage`'s inline
+  feed. Its filter is in the address (`utils/feedFilters.ts`), and a note is
+  written in a `BottomSheet` on top, with today's `SessionReportForm`.
+  Colors are the `--nl-*` tokens in `src/newLook.css`.
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),
   `ToastContext`. Consume via the `hooks/` wrappers (`useAuth`, `useToast`…).
   Tabs share one login, so `AuthContext` watches the stored token: when another
@@ -225,10 +227,11 @@ flag the frontend needs through an API response. The flags:
 - `new-look-toggle`: `GET /api/me` returns it as `new_look_available`, which
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
-  (`frontend/src/utils/newLook.ts`). So far it changes the navigation, not the
-  pages. Whatever renders the new look must ask `useNewLook()`, which checks the
-  flag as well as the choice, so turning the flag off also ends it for people
-  who opted in, and which re-renders when the switch changes.
+  (`frontend/src/utils/newLook.ts`). So far it changes the navigation and a
+  group's Home; the other pages are today's. Whatever renders the new look must
+  ask `useNewLook()`, which checks the flag as well as the choice, so turning
+  the flag off also ends it for people who opted in, and which re-renders when
+  the switch changes.
   Flag changes are not live. The switch picks them up when someone opens
   Settings, which fetches `/api/me` itself. `useAuth()`'s `user` is not
   refetched then, so `useNewLook()` picks them up only on a page reload or the
@@ -243,7 +246,8 @@ no OTLP endpoint → telemetry is a no-op.
 - `frontend/src/pages/GroupPage.tsx` is ~1,900 lines and renders the group
   activity feed **inline**. Cards for a new activity type are added there, in
   the `activity.type` switch — not in a component. An unrendered type silently
-  falls through to `<p>{activity.content}</p>`, which is empty (#318).
+  falls through to `<p>{activity.content}</p>`, which is empty (#318). The new
+  look's Home has its own switch: `card` in `components/newlook/home/HomePage.tsx`.
 - The group page's tab is its `?view=` address (`utils/groupView.ts`), not state:
   link with `groupViewPath`, and add a tab to `resolveGroupView`. A tab the
   person or group doesn't have shows Home.

@@ -26,7 +26,8 @@ import { previewRoleKey } from '../utils/previewRole';
 import { resolveGroupView } from '../utils/groupView';
 import type { GroupView } from '../utils/groupView';
 import HeaderAction from '../components/newlook/HeaderAction';
-import { AnnouncementIcon, PlusIcon } from '../components/newlook/icons';
+import { PlusIcon } from '../components/newlook/icons';
+import HomePage from '../components/newlook/home/HomePage';
 import MorePage from '../components/newlook/MorePage';
 import ScheduleTab from './group/ScheduleTab';
 import './GroupPage.css';
@@ -217,22 +218,27 @@ const GroupPage: React.FC = () => {
   const [filterDateFrom, setFilterDateFrom] = useState<string>('');
   const [filterDateTo, setFilterDateTo] = useState<string>('');
 
-  // Load group data and membership info
+  // Load group data and membership info. An answer that comes after a switch to
+  // another group is ignored: it would put the last group on this one's page.
+  const latestGroupRef = useRef<number | null>(null);
   const loadGroupData = async (groupId: number) => {
+    latestGroupRef.current = groupId;
     try {
       setError('');
       const [groupRes, membershipRes] = await Promise.all([
         groupsApi.getById(groupId),
         groupsApi.getMembership(groupId)
       ]);
+      if (latestGroupRef.current !== groupId) return;
       setGroup(groupRes.data);
       setMembership(membershipRes.data);
     } catch (error) {
+      if (latestGroupRef.current !== groupId) return;
       console.error('Failed to load group data:', error);
       const err = error as { response?: { data?: { error?: string } } };
       setError(err.response?.data?.error || 'Failed to load group information. Please try again.');
     } finally {
-      setLoading(false);
+      if (latestGroupRef.current === groupId) setLoading(false);
     }
   };
 
@@ -545,12 +551,13 @@ const GroupPage: React.FC = () => {
     }
   }, [id, newSkillTagName, newSkillTagColor, creatingSkillTag]);
 
-  // Load activity feed when filters change or view mode switches to activity
+  // Load activity feed when filters change or view mode switches to activity.
+  // The new look's HomePage loads its own.
   useEffect(() => {
-    if (id && viewMode === 'activity') {
+    if (id && viewMode === 'activity' && !newLook) {
       loadActivityFeed(Number(id), true);
     }
-  }, [id, viewMode, filterType, filterAnimal, filterTags, filterRating, filterDateFrom, filterDateTo]);
+  }, [id, viewMode, newLook, filterType, filterAnimal, filterTags, filterRating, filterDateFrom, filterDateTo]);
 
   // Track whether the tab bar has hidden tabs to the right. `group` is null
   // while the page is still loading, so tabsRef isn't attached to a DOM node
@@ -661,6 +668,59 @@ const GroupPage: React.FC = () => {
     );
   }
 
+  // Preview-as-role control. Gated on the raw membership (never
+  // displayMembership) so it stays visible while a preview is active -
+  // otherwise switching to "Member" would immediately hide the control that
+  // switched you there.
+  const viewingAs = membership?.is_site_admin && (
+    <div className="preview-as-role">
+      <label htmlFor="preview-as-role-select" className="sr-only">Viewing as:</label>
+      <select
+        id="preview-as-role-select"
+        value={previewRole ?? 'site_admin'}
+        onChange={(e) => {
+          const value = e.target.value;
+          setPreviewRole(value === 'group_admin' || value === 'member' ? value : null);
+        }}
+        className="group-select preview-as-role-select"
+        aria-label="Viewing as"
+      >
+        <option value="site_admin">Viewing as: Site Admin</option>
+        <option value="group_admin">Viewing as: Group Admin</option>
+        <option value="member">Viewing as: Member</option>
+      </select>
+    </div>
+  );
+  const viewingAsBanner = previewRole && membership?.is_site_admin && (
+    <div className="preview-as-role-banner" role="status">
+      <span>
+        Previewing as {previewRole === 'group_admin' ? 'Group Admin' : 'Member'} - you're still really a
+        site admin, this only changes what's shown.
+      </span>
+      <button
+        type="button"
+        className="preview-as-role-banner__exit"
+        onClick={() => setPreviewRole(null)}
+      >
+        Exit preview
+      </button>
+    </div>
+  );
+
+  if (newLook && viewMode === 'activity') {
+    // Until the group after a switch has loaded, `group` is still the last one.
+    if (group.id !== Number(id)) return <SkeletonLoader variant="comment" count={5} />;
+    return (
+      <HomePage
+        key={group.id}
+        group={group}
+        canManage={canManage}
+        isMember={Boolean(displayMembership?.is_member || displayMembership?.is_site_admin)}
+        viewingAs={viewingAs && <div className="nl-home__viewing-as">{viewingAs}{viewingAsBanner}</div>}
+      />
+    );
+  }
+
   // Without the tab strip a view is no longer a tab's panel.
   const panelProps = (view: GroupView) => ({
     id: `${view}-panel`,
@@ -702,52 +762,13 @@ const GroupPage: React.FC = () => {
               </select>
             </div>
           )}
-          {/* Preview-as-role control. Gated on the raw membership (never
-              displayMembership) so it stays visible while a preview is
-              active - otherwise switching to "Member" would immediately
-              hide the control that switched you there. */}
-          {membership?.is_site_admin && (
-            <div className="preview-as-role">
-              <label htmlFor="preview-as-role-select" className="sr-only">Viewing as:</label>
-              <select
-                id="preview-as-role-select"
-                value={previewRole ?? 'site_admin'}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setPreviewRole(value === 'group_admin' || value === 'member' ? value : null);
-                }}
-                className="group-select preview-as-role-select"
-                aria-label="Viewing as"
-              >
-                <option value="site_admin">Viewing as: Site Admin</option>
-                <option value="group_admin">Viewing as: Group Admin</option>
-                <option value="member">Viewing as: Member</option>
-              </select>
-            </div>
-          )}
-          {newLook && canManage && viewMode === 'activity' && (
-            <HeaderAction label="Announcement" icon={<AnnouncementIcon />} onClick={() => setShowAnnouncementForm(true)} />
-          )}
+          {viewingAs}
           {newLook && canManage && viewMode === 'animals' && (
             <HeaderAction label="Add animal" icon={<PlusIcon />} to={`/groups/${id}/animals/new`} />
           )}
         </div>
         <p className="group-description">{group.description}</p>
-        {previewRole && membership?.is_site_admin && (
-          <div className="preview-as-role-banner" role="status">
-            <span>
-              Previewing as {previewRole === 'group_admin' ? 'Group Admin' : 'Member'} - you're still really a
-              site admin, this only changes what's shown.
-            </span>
-            <button
-              type="button"
-              className="preview-as-role-banner__exit"
-              onClick={() => setPreviewRole(null)}
-            >
-              Exit preview
-            </button>
-          </div>
-        )}
+        {viewingAsBanner}
       </div>
 
       {/* View Mode Tabs. With the new look, NewLookShell has them instead. */}
@@ -865,8 +886,8 @@ const GroupPage: React.FC = () => {
       </div>}
 
       {/* Group Admin Quick Links. With the new look each action is on the page it
-          belongs to instead: HeaderAction above, Upload Script in ScriptsList,
-          Manage tags in MorePage. */}
+          belongs to instead: Announcement on HomePage, HeaderAction above, Upload
+          Script in ScriptsList, Manage tags in MorePage. */}
       {!newLook && canManage && (
         <div className="group-admin-links" role="navigation" aria-label="Group administration links">
           <span className="group-admin-links__title">Quick Actions:</span>

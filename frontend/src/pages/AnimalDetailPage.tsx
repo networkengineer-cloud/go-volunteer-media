@@ -971,6 +971,7 @@ const AnimalDetailPage: React.FC = () => {
 
           {showCommentForm && (
             <SessionReportForm
+              key={id} // a note isn't taken along to another animal's page
               animalId={Number(id)}
               availableTags={availableTags}
               onSubmit={handleSubmitComment}

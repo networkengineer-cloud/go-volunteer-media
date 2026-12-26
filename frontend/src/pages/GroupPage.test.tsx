@@ -36,11 +36,12 @@ vi.mock('../api/client', () => ({
 // 'animals' view, while the 'activity' view tests further below can switch it
 // to 'view=activity' without needing a real navigation.
 const mockUseSearchParams = vi.fn();
+let mockGroupId = '1';
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return {
     ...actual,
-    useParams: () => ({ id: '1' }),
+    useParams: () => ({ id: mockGroupId }),
     useSearchParams: () => mockUseSearchParams(),
   };
 });
@@ -155,6 +156,36 @@ describe('GroupPage', () => {
   // fetch itself. Fixed by debouncing the search value and splitting the
   // once-per-visit fetches (preferences/group data/groups list, keyed only
   // on the group id) from the one place that triggers loadAnimals.
+  it('ignores an answer for the group that was left', async () => {
+    let answerFirst = () => {};
+    vi.mocked(groupsApi.getById).mockImplementation((groupId) =>
+      groupId === 1
+        ? new Promise((resolve) => {
+            answerFirst = () => resolve({ data: mockGroup } as AxiosResponse<Group>);
+          })
+        : Promise.resolve({ data: { ...mockGroup, id: 2, name: 'Second Group' } } as AxiosResponse<Group>),
+    );
+    const page = () => (
+      <BrowserRouter>
+        <AuthProvider>
+          <ToastProvider>
+            <GroupPage />
+          </ToastProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    );
+    const { rerender } = render(page());
+    try {
+      mockGroupId = '2';
+      rerender(page());
+      expect(await screen.findByRole('heading', { name: 'Second Group' })).toBeInTheDocument();
+      await act(async () => answerFirst());
+      expect(screen.getByRole('heading', { name: 'Second Group' })).toBeInTheDocument();
+    } finally {
+      mockGroupId = '1';
+    }
+  });
+
   describe('debounced search and one-time-per-visit data loading', () => {
     const DEBOUNCE_MS = 400; // must match GroupPage.tsx's NAME_SEARCH_DEBOUNCE_MS
 

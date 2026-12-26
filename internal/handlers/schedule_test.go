@@ -1315,6 +1315,9 @@ func TestGetGroupScheduleOverview_EffectiveRoster(t *testing.T) {
 				}
 				if m.UserID == claimant.ID && m.Status == "covering" {
 					claimantPresent = true
+					if m.CoveringFor == nil || m.CoveringFor.ID != requester.ID {
+						t.Errorf("covering_for = %+v, want the requester", m.CoveringFor)
+					}
 					claimantCoverageRequestID = m.CoverageRequestID
 				}
 			}

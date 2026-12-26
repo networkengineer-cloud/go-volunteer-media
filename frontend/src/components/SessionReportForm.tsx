@@ -1,5 +1,10 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useImperativeHandle, useRef, useMemo } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
+import { useAuth } from '../hooks/useAuth';
+import {
+  latestSessionDraft, moveSessionDraft, newSessionDraftKey, readSessionDraft, removeUnownedSessionDrafts,
+  sessionDraftPrefix, storeSessionDraft,
+} from '../utils/sessionDraft';
 import './SessionReportForm.css';
 
 interface SessionReportFormProps {
@@ -9,9 +14,33 @@ interface SessionReportFormProps {
   submitting: boolean;
   editingComment?: AnimalComment | null;
   onCancelEdit?: () => void;
+  // What it opens as. The form has its own switch between the two.
+  initialMode?: FormMode;
+  ref?: React.Ref<SessionReportFormHandle>;
+}
+
+// For a parent that can be closed, or changes the animal, with the form open.
+export interface SessionReportFormHandle {
+  // Whether closing it now would lose something.
+  isDirty: () => boolean;
+  // Forgets the draft of what is in the form. One from earlier that is still
+  // being offered stays.
+  discardDraft: () => void;
 }
 
 type FormMode = 'quick' | 'structured';
+
+interface SessionFields {
+  sessionGoal: string;
+  sessionOutcome: string;
+  behaviorNotes: string;
+  medicalNotes: string;
+  sessionRating: number;
+  otherNotes: string;
+  sessionDate: string;
+  sessionStartTime: string;
+  sessionEndTime: string;
+}
 
 const FIELD_LIMITS = {
   session_goal: 200,
@@ -31,16 +60,19 @@ const getCurrentTime = (): string => {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 };
 
-const SessionReportForm: React.FC<SessionReportFormProps> = ({
+const OnePersonsForm: React.FC<SessionReportFormProps> = ({
   animalId,
   availableTags,
   onSubmit,
   submitting,
   editingComment,
   onCancelEdit,
+  initialMode = 'structured',
+  ref,
 }) => {
+  const publicId = useAuth().user?.public_id;
   const isEditMode = !!editingComment;
-  const [mode, setMode] = useState<FormMode>('structured');
+  const [mode, setMode] = useState<FormMode>(initialMode);
   const [commentText, setCommentText] = useState('');
   const [commentImage, setCommentImage] = useState('');
   const [selectedTags, setSelectedTags] = useState<number[]>([]);
@@ -56,7 +88,23 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   const [sessionStartTime, setSessionStartTime] = useState('');
   const [sessionEndTime, setSessionEndTime] = useState('');
   const [draftSaved, setDraftSaved] = useState(false);
-  const [showRestoreDraft, setShowRestoreDraft] = useState(false);
+  // The key of an earlier draft for this animal that nobody restored or dismissed yet
+  const [offeredDraft, setOfferedDraft] = useState<string | null>(null);
+  // The session as the form was opened with, or as a draft was restored.
+  const [unchanged, setUnchanged] = useState<SessionFields>(() => {
+    const session = editingComment?.metadata;
+    return {
+      sessionGoal: session?.session_goal || '',
+      sessionOutcome: session?.session_outcome || '',
+      behaviorNotes: session?.behavior_notes || '',
+      medicalNotes: session?.medical_notes || '',
+      sessionRating: session?.session_rating || 0,
+      otherNotes: session?.other_notes || '',
+      sessionDate: session ? session.session_date || '' : sessionDate,
+      sessionStartTime: session?.session_start_time || '',
+      sessionEndTime: session?.session_end_time || '',
+    };
+  });
   
   // Track which tags were auto-applied vs manually selected
   const [autoAppliedTags, setAutoAppliedTags] = useState<number[]>([]);
@@ -114,11 +162,25 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   }, [mode, sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
 
   // Draft management helper functions
-  const getDraftKey = () => `session_draft_${animalId}`;
+  const draftPrefix = publicId ? sessionDraftPrefix(publicId, animalId) : null;
+  // The autosave below outlives a render, and the animal can change meanwhile.
+  const draftPrefixRef = useRef(draftPrefix);
+  useEffect(() => {
+    draftPrefixRef.current = draftPrefix;
+  }, [draftPrefix]);
+  // The key of the draft that holds what is in this form, if there is one.
+  const ownDraftRef = useRef<string | null>(null);
+
+  // What is in the form moves along to another animal, and so does its draft.
+  const moveOwnDraft = (prefix: string) => {
+    const own = ownDraftRef.current;
+    if (own && !own.startsWith(prefix)) ownDraftRef.current = moveSessionDraft(own, prefix);
+  };
 
   const saveDraft = () => {
     const state = stateRef.current;
-    if (state.mode !== 'structured') return; // Only save drafts for structured mode
+    const prefix = draftPrefixRef.current;
+    if (state.mode !== 'structured' || !prefix) return; // Only save drafts for structured mode
     
     const draft = {
       sessionGoal: state.sessionGoal,
@@ -138,36 +200,38 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
                        state.medicalNotes || state.sessionRating > 0 || state.otherNotes ||
                        state.sessionStartTime || state.sessionEndTime;
     if (hasContent) {
-      localStorage.setItem(getDraftKey(), JSON.stringify(draft));
+      moveOwnDraft(prefix);
+      ownDraftRef.current ??= newSessionDraftKey(prefix);
+      // No room to move it: keep the copy there is, not this animal's notes at the last one.
+      if (!ownDraftRef.current.startsWith(prefix)) return;
+      if (!storeSessionDraft(ownDraftRef.current, JSON.stringify(draft))) return;
       setDraftSaved(true);
       setTimeout(() => setDraftSaved(false), 2000); // Hide indicator after 2s
     }
   };
 
-  const restoreDraft = () => {
-    const saved = localStorage.getItem(getDraftKey());
-    if (!saved) return null;
-    
-    try {
-      return JSON.parse(saved);
-    } catch {
-      return null;
-    }
+  const discardDraft = () => {
+    if (!ownDraftRef.current) return;
+    localStorage.removeItem(ownDraftRef.current);
+    ownDraftRef.current = null;
   };
 
-  const clearDraft = () => {
-    localStorage.removeItem(getDraftKey());
-  };
+  // What was typed, saved and then erased must not come back.
+  const isSessionEmpty = !(sessionGoal || sessionOutcome || behaviorNotes || medicalNotes || sessionRating > 0 ||
+    otherNotes || sessionStartTime || sessionEndTime);
+  useEffect(() => {
+    if (isSessionEmpty) discardDraft();
+  }, [isSessionEmpty]);
 
-  // On mount, check for existing draft (but skip in edit mode)
+  useEffect(removeUnownedSessionDrafts, []);
+
+  // Offer the animal's existing draft (but skip in edit mode)
   useEffect(() => {
     if (isEditMode) return; // Don't restore drafts when editing
     
-    const draft = restoreDraft();
-    if (draft) {
-      setShowRestoreDraft(true);
-    }
-  }, [isEditMode]);
+    if (draftPrefix) moveOwnDraft(draftPrefix);
+    setOfferedDraft(draftPrefix && latestSessionDraft(draftPrefix, ownDraftRef.current));
+  }, [isEditMode, draftPrefix]);
 
   // Pre-fill form when editingComment changes
   useEffect(() => {
@@ -219,25 +283,40 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   }, [mode, isEditMode]); // Only depend on mode and isEditMode, saveDraft uses ref for current values
 
   const handleRestoreDraft = () => {
-    const draft = restoreDraft();
+    setOfferedDraft(null);
+    // As it is now: another tab may have written more, or posted it.
+    const draft = offeredDraft && readSessionDraft(offeredDraft);
     if (draft) {
+      const restored: SessionFields = {
+        sessionGoal: draft.sessionGoal || '',
+        sessionOutcome: draft.sessionOutcome || '',
+        behaviorNotes: draft.behaviorNotes || '',
+        medicalNotes: draft.medicalNotes || '',
+        sessionRating: draft.sessionRating || 0,
+        otherNotes: draft.otherNotes || '',
+        sessionDate: draft.sessionDate || getTodayDate(),
+        sessionStartTime: draft.sessionStartTime || '',
+        sessionEndTime: draft.sessionEndTime || '',
+      };
       setMode('structured');
-      setSessionGoal(draft.sessionGoal || '');
-      setSessionOutcome(draft.sessionOutcome || '');
-      setBehaviorNotes(draft.behaviorNotes || '');
-      setMedicalNotes(draft.medicalNotes || '');
-      setSessionRating(draft.sessionRating || 0);
-      setOtherNotes(draft.otherNotes || '');
-      setSessionDate(draft.sessionDate || getTodayDate());
-      setSessionStartTime(draft.sessionStartTime || '');
-      setSessionEndTime(draft.sessionEndTime || '');
-      setShowRestoreDraft(false);
+      setSessionGoal(restored.sessionGoal);
+      setSessionOutcome(restored.sessionOutcome);
+      setBehaviorNotes(restored.behaviorNotes);
+      setMedicalNotes(restored.medicalNotes);
+      setSessionRating(restored.sessionRating);
+      setOtherNotes(restored.otherNotes);
+      setSessionDate(restored.sessionDate);
+      setSessionStartTime(restored.sessionStartTime);
+      setSessionEndTime(restored.sessionEndTime);
+      setUnchanged(restored);
+      discardDraft();
+      ownDraftRef.current = offeredDraft;
     }
   };
 
   const handleDismissDraft = () => {
-    clearDraft();
-    setShowRestoreDraft(false);
+    if (offeredDraft) localStorage.removeItem(offeredDraft);
+    setOfferedDraft(null);
   };
 
   // Auto-tag logic
@@ -369,7 +448,7 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     
     // Clear draft on successful submission (but only if not editing)
     if (!isEditMode) {
-      clearDraft();
+      discardDraft();
     }
     
     // Reset form (but only if not editing - parent will handle state cleanup)
@@ -438,14 +517,38 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     [selectedTags, autoAppliedTags],
   );
 
+  const isDirty = () => {
+    const textBefore = editingComment && !editingComment.metadata ? editingComment.content || '' : '';
+    const same =
+      commentText === textBefore &&
+      commentImage === (editingComment?.image_url || '') &&
+      sessionGoal === unchanged.sessionGoal &&
+      sessionOutcome === unchanged.sessionOutcome &&
+      behaviorNotes === unchanged.behaviorNotes &&
+      medicalNotes === unchanged.medicalNotes &&
+      sessionRating === unchanged.sessionRating &&
+      otherNotes === unchanged.otherNotes &&
+      sessionDate === unchanged.sessionDate &&
+      sessionStartTime === unchanged.sessionStartTime &&
+      sessionEndTime === unchanged.sessionEndTime;
+    // The form itself drops tags that no longer exist, and adds some.
+    const tagsBefore = (editingComment?.tags ?? []).map(t => t.id).filter(id => availableTags.some(t => t.id === id));
+    const tagsNow = selectedTags.filter(id => tagsBefore.includes(id) || !autoAppliedTags.includes(id));
+    return !same || tagsNow.length !== tagsBefore.length || tagsNow.some(id => !tagsBefore.includes(id));
+  };
+  useImperativeHandle(ref, () => ({ isDirty, discardDraft }));
+
   return (
     <form onSubmit={handleSubmit} className="session-report-form">
       {/* Draft Restore Prompt */}
-      {showRestoreDraft && (
+      {offeredDraft && (
         <div className="draft-restore-prompt" role="alert">
           <div className="draft-prompt-content">
             <span className="draft-icon">📝</span>
-            <span className="draft-text">You have an unsaved draft from a previous session.</span>
+            <span className="draft-text">
+              You have an unsaved draft from a previous session.
+              {isDirty() && ' Restoring it replaces what you entered now.'}
+            </span>
           </div>
           <div className="draft-prompt-actions">
             <button
@@ -1120,5 +1223,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     </form>
   );
 };
+
+// Starts over for another account, so that nobody goes on with someone else's notes.
+const SessionReportForm: React.FC<SessionReportFormProps> = (props) => (
+  <OnePersonsForm key={useAuth().user?.public_id} {...props} />
+);
 
 export default SessionReportForm;

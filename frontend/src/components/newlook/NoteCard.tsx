@@ -4,11 +4,12 @@ import type { AnimalComment, SessionMetadata } from '../../api/client';
 import { useShelterTimeZone } from '../../hooks/useShelterTimeZone';
 import { formatDisplayName } from '../../utils/formatName';
 import { noteTime } from './noteTime';
+import { RATINGS } from './ratings';
 import './NoteCard.css';
 
 interface NoteCardProps {
   // A comment, or a comment from the activity feed.
-  note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user'>;
+  note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user' | 'tags'> & { image_url?: string };
   // In the feed, whose note it is: the card is headed by the animal, and a long
   // note is cut. Left out on the animal's own page, where the author heads it.
   animal?: { name: string; image_url?: string; href: string };
@@ -17,14 +18,8 @@ interface NoteCardProps {
   onEdit?: () => void;
 }
 
-const RATINGS: Record<number, { label: string; tone: 'good' | 'okay' | 'poor' }> = {
-  1: { label: 'Poor', tone: 'poor' },
-  2: { label: 'Fair', tone: 'okay' },
-  3: { label: 'Okay', tone: 'okay' },
-  4: { label: 'Good', tone: 'good' },
-  5: { label: 'Great', tone: 'good' },
-};
-
+// The feed's "sessions" filter goes by the same fields: isSessionSQL in
+// internal/handlers/activity_feed.go.
 const hasSessionFields = (m: SessionMetadata) =>
   Boolean(
     m.session_goal || m.session_outcome || m.behavior_notes || m.medical_notes ||
@@ -91,6 +86,9 @@ const NoteCard: React.FC<NoteCardProps> = ({ note, animal, isOwn = false, onEdit
   const time = noteTime(note.created_at, session, timeZone);
   const Outcome = animal ? LongText : Labelled;
   const canEdit = isOwn && onEdit;
+  // The form adds these two by itself to a note with that escalation, which says it already.
+  const shownAsEscalation = [session?.behavior_notes && 'behavior', session?.medical_notes && 'medical'];
+  const tags = (note.tags ?? []).filter((tag) => !shownAsEscalation.includes(tag.name.toLowerCase()));
 
   return (
     <article className="nl-note">
@@ -116,7 +114,13 @@ const NoteCard: React.FC<NoteCardProps> = ({ note, animal, isOwn = false, onEdit
           {session.other_notes && <Labelled label="Other notes">{session.other_notes}</Labelled>}
         </>
       ) : (
-        <p className="nl-note__text">{note.content}</p>
+        note.content && <p className="nl-note__text">{note.content}</p>
+      )}
+      {note.image_url && <img className="nl-note__image" src={note.image_url} alt="" loading="lazy" />}
+      {tags.length > 0 && (
+        <ul className="nl-note__tags" aria-label="Tags">
+          {tags.map((tag) => <li key={tag.id}>{tag.name}</li>)}
+        </ul>
       )}
 
       {(session?.behavior_notes || session?.medical_notes || canEdit) && (
