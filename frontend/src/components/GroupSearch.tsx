@@ -17,6 +17,7 @@ type SearchType = 'all' | 'animals' | 'comments' | 'updates';
 
 interface GroupSearchProps {
   groupId: number;
+  placeholder?: string;
 }
 
 function snippet(text: string, length = SNIPPET_LENGTH): string {
@@ -60,7 +61,10 @@ const emptyResults: SearchResults = {
   totalUpdates: 0,
 };
 
-const GroupSearch: React.FC<GroupSearchProps> = ({ groupId }) => {
+const GroupSearch: React.FC<GroupSearchProps> = ({
+  groupId,
+  placeholder = 'Search animals, comments, and updates (e.g. "resource guarding", "playgroup")...',
+}) => {
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query.trim(), DEBOUNCE_MS);
   const [type, setType] = useState<SearchType>('all');
@@ -190,7 +194,7 @@ const GroupSearch: React.FC<GroupSearchProps> = ({ groupId }) => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search animals, comments, and updates (e.g. &quot;resource guarding&quot;, &quot;playgroup&quot;)..."
+            placeholder={placeholder}
             aria-label="Search animals, comments, and updates"
             className="group-search__input"
           />

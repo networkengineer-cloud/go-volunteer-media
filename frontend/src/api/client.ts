@@ -465,6 +465,8 @@ export interface ActivityFeedResponse {
   limit: number;
   offset: number;
   hasMore: boolean;
+  // Whether this server puts coverage requests in the feed at all.
+  includes_coverage_requests?: boolean;
   summary?: {
     behavior_concerns_count: number;
     medical_concerns_count: number;
@@ -639,10 +641,12 @@ export const groupsApi = {
   getActivityFeed: (id: number, options?: {
     limit?: number;
     offset?: number;
-    type?: 'all' | 'comments' | 'announcements' | 'coverage_requests';
+    // Sessions and quick notes are the two kinds of comments.
+    type?: 'all' | 'comments' | 'sessions' | 'quick_notes' | 'announcements' | 'coverage_requests';
     animal?: number;
     tags?: string;
     rating?: string;
+    // An instant, or a YYYY-MM-DD for that whole day at the shelter.
     from?: string;
     to?: string;
     signal?: AbortSignal;
@@ -733,6 +737,8 @@ export interface ScheduleOverviewMember {
   coverage_request_id?: number;
   claimable?: boolean;
   conflict?: boolean;
+  // Whose shift it was, when status is 'covering'.
+  covering_for?: Author;
 }
 
 export interface ScheduleOverviewSlot {

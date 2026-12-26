@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { loginAsAdmin, loginAsGroupAdmin, loginAsVolunteer } from './helpers/auth';
+import { busiestGroup } from './helpers/groups';
 
 /**
  * The new look's shell: the header, bottom nav, More page and desktop bar that
@@ -108,7 +109,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 
 // Each tab, by what is on the page once it is open.
 const PANELS = {
-  activity: '#activity-panel',
+  activity: '.nl-home',
   animals: '#animals-panel',
   schedule: '#schedule-panel',
   protocols: '#protocols-panel',
@@ -183,7 +184,7 @@ test.describe('new look on a phone', () => {
   });
 
   test('shows the name of the dog, and Back goes to where you were', async ({ page }) => {
-    await openGroup(page);
+    await page.goto(`/groups/${await busiestGroup(page)}`);
     await nav(page).getByRole('link', { name: 'Animals' }).click();
     const card = page.locator('#animals-panel .animal-card').first();
     const name = (await card.getByRole('heading').first().innerText()).trim();
@@ -326,7 +327,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       await loginAsVolunteer(page);
       await turnOn(page);
       const group = await openGroup(page);
-      await expect(page.locator('#activity-panel')).toBeVisible();
+      await expect(page.locator(PANELS.activity)).toBeVisible();
       await expect(announcement(page)).toHaveCount(0);
       await page.goto(`/groups/${group}?view=animals`);
       await expect(page.locator('#animals-panel')).toBeVisible();

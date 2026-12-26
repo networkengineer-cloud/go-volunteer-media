@@ -130,4 +130,20 @@ describe('NoteCard', () => {
     renderCard({ note: { ...note, user: undefined } });
     expect(screen.getByRole('heading', { name: 'Unknown' })).toBeInTheDocument();
   });
+
+  it('shows the photo, and the tags it does not say already', () => {
+    const { container } = renderCard({
+      note: {
+        ...note,
+        image_url: '/api/images/abc',
+        metadata: { ...metadata, medical_notes: 'Limping' },
+        tags: [
+          { id: 1, name: 'medical', color: '#f00' },
+          { id: 2, name: 'behavior', color: '#00f' },
+        ] as never,
+      },
+    });
+    expect(container.querySelector('img')).toHaveAttribute('src', '/api/images/abc');
+    expect(screen.getByRole('list', { name: 'Tags' })).toHaveTextContent(/^behavior$/);
+  });
 });

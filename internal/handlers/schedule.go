@@ -426,6 +426,8 @@ type scheduleOverviewMember struct {
 	CoverageRequestID *uint  `json:"coverage_request_id,omitempty"`
 	Claimable         bool   `json:"claimable,omitempty"`
 	Conflict          bool   `json:"conflict,omitempty"`
+	// Whose shift it was, only set when status is covering.
+	CoveringFor *models.Author `json:"covering_for,omitempty"`
 }
 
 // scheduleOverviewSlot is the effective roster for one specific calendar
@@ -576,7 +578,7 @@ func ScheduleRoster(db *gorm.DB, groupID, viewerID uint, from, to time.Time) ([]
 	}
 
 	var coverageRequests []models.ShiftCoverageRequest
-	if err := db.Preload("ClaimedByUser").
+	if err := db.Preload("ClaimedByUser").Preload("RequestedByUser").
 		Where("group_id = ? AND date >= ? AND date <= ? AND status != ?",
 			groupID, from, to, models.CoverageRequestCancelled).
 		Find(&coverageRequests).Error; err != nil {
@@ -680,6 +682,10 @@ func ScheduleRoster(db *gorm.DB, groupID, viewerID uint, from, to time.Time) ([]
 				}
 				seenUserIDs[r.ClaimedByUser.ID] = true
 				reqID := r.ID
+				var coveringFor *models.Author
+				if r.RequestedByUser.ID != 0 { // not loaded for a deleted account
+					coveringFor = r.RequestedByUser.AsAuthor()
+				}
 				members = append(members, scheduleOverviewMember{
 					UserID:            r.ClaimedByUser.ID,
 					Username:          r.ClaimedByUser.Username,
@@ -687,6 +693,7 @@ func ScheduleRoster(db *gorm.DB, groupID, viewerID uint, from, to time.Time) ([]
 					LastName:          r.ClaimedByUser.LastName,
 					Status:            "covering",
 					CoverageRequestID: &reqID,
+					CoveringFor:       coveringFor,
 				})
 			}
 
