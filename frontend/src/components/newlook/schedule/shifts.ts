@@ -105,6 +105,12 @@ export function hoursLong(hours: ShiftHour[]): string {
   return `${total} hour${total === 1 ? '' : 's'}`;
 }
 
+// "1 – 3 PM is", or "1 – 2 PM, 3 – 4 PM are".
+export function hoursAre(hours: ShiftHour[]): string {
+  const time = hoursTime(hours);
+  return `${time} ${time.includes(',') ? 'are' : 'is'}`;
+}
+
 // "Week B" for someone who only comes every other week.
 export function weekLabel(shifts: PersonShift[]): string | undefined {
   const [first] = shifts;

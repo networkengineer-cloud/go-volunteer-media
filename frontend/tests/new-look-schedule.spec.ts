@@ -110,6 +110,28 @@ test.describe('new look: schedule on a phone', () => {
     await reopened;
     await expect(page.getByText('Thu, Jan 3, 10 – 11 AM needs cover again')).toBeVisible();
   });
+
+  test('covers hours from Needs cover', async ({ page }) => {
+    const group = await openSchedule(page);
+    const open = [15, 16, 17].map((hour) => ({
+      id: hour, group_id: group, requested_by_user_id: priya.id, requested_by_name: 'Priya N.', date: DATE, hour,
+      priority: hour === 17 ? 'optional' : 'normal', claimable: hour !== 15,
+    }));
+    await json(page, /\/schedule\/coverage-requests$/, open);
+    await page.getByRole('link', { name: 'Needs cover' }).click();
+    await page.reload();
+    await expect(page).toHaveURL(`/groups/${group}?view=schedule&tab=cover`);
+    await expect(page.getByRole('link', { name: 'Needs cover 1' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText("You're on 3 – 4 PM already, so you can cover 2")).toBeVisible();
+
+    await page.getByRole('button', { name: /^Cover 2:/ }).click();
+    await json(page, /\/schedule\/coverage-requests$/, open.slice(0, 1));
+    await page.getByRole('button', { name: 'Cover 4 – 6:30 PM' }).click();
+    await expect(page.getByText("You're covering Wed, Jan 2, 4 – 6:30 PM for Priya N. 3 – 4 PM is still open.")).toBeVisible();
+    await expect(page.getByRole('heading', { name: "Shifts you're covering" })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Cover/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
 });
 
 test.describe('new look: schedule on desktop', () => {

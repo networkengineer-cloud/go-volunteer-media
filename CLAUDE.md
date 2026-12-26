@@ -122,8 +122,8 @@ before touching authorization.
   feed, and its filter is in the address (`utils/feedFilters.ts`).
   `schedule/SchedulePage` is its schedule there, one address per tab
   (`scheduleTabPath`). Back-to-back hours are one block (`shiftBlocks`), and every
-  change to a shift goes through `HourSheet`. "Needs cover" and the regular hours
-  are still today's components.
+  change to a shift goes through `HourSheet`. The regular hours are still today's
+  component.
   `animal/AnimalPage` is an animal's page there; `AnimalDetailPage` picks between
   the two looks. Both looks' forms for a note share `hooks/useSessionForm`
   (fields, drafts, automatic tags): the new one is `notes/SessionForm`, always in

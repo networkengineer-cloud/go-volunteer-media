@@ -85,6 +85,7 @@
 }
 
 .nl-page .nl-button:focus-visible,
+.nl-page .nl-saved__close:focus-visible,
 .nl-page .nl-text-button:focus-visible,
 .nl-sheet .nl-button:focus-visible,
 .nl-sheet .nl-text-button:focus-visible,
@@ -393,6 +394,51 @@
   white-space: nowrap;
 }
 
+/* --- What was just saved --- */
+
+.nl-page .nl-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--nl-saved-bg);
+  border: 1px solid var(--nl-saved-border);
+  border-radius: 14px;
+}
+
+.nl-page .nl-saved__message {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--nl-saved-text);
+  font-weight: 700;
+}
+
+.nl-page .nl-saved__message > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.nl-page .nl-saved__close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  margin: 0 -8px 0 auto;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+}
+
+.nl-page .nl-saved__close svg {
+  width: 18px;
+  height: 18px;
+}
+
 /* --- A site admin's "Viewing as", today's control --- */
 
 .nl-viewing-as {
@@ -415,6 +461,10 @@
 }
 
 @media (min-width: 900px) {
+  .nl-page .nl-saved {
+    padding: 8px 16px;
+  }
+
   .nl-sheet .nl-sheet__footer .nl-button {
     min-height: 44px;
     font-size: 15px;

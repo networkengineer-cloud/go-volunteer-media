@@ -8,18 +8,21 @@ import type { ShiftHour } from '../../../pages/group/shiftBlocks';
 import { formatDisplayName } from '../../../utils/formatName';
 import BottomSheet from '../BottomSheet';
 import { CheckIcon, WarningIcon } from '../icons';
-import { dayLabel, hoursLong } from './shifts';
+import { dayLabel, hoursAre, hoursLong } from './shifts';
 import type { PersonShift } from './shifts';
 import { useIsOver } from './useIsOver';
 import './HourSheet.css';
 
-export type HourAction = 'cover' | 'ask' | 'cancelAsk' | 'giveBack';
+// 'askAgain': the account of whoever covered was deleted.
+export type HourAction = 'cover' | 'ask' | 'askAgain' | 'cancelAsk' | 'giveBack';
 
 interface HourSheetProps {
   groupId: number;
   action: HourAction;
   // One person's hours on one day.
   hours: PersonShift[];
+  // Shows what was saved, instead of a toast.
+  onSaved?: (message: string) => void;
   onClose: () => void;
   // After saving, and after an attempt that shows the page is out of date.
   onDone: () => void;
@@ -36,10 +39,16 @@ const firstName = (name: string) => name.split(' ')[0];
 const errorText = (error: unknown): string | undefined =>
   axios.isAxiosError(error) ? error.response?.data?.error : undefined;
 
+// One is shown as it is, as it may end in someone's initial.
+function sentences(...texts: (string | undefined)[]): string {
+  const parts = texts.filter((text) => text !== undefined);
+  return parts.length === 1 ? parts[0] : parts.map((part) => `${part.replace(/\.$/, '')}.`).join(' ');
+}
+
 const idsOf = (hours: PersonShift[]) => hours.map((hour) => hour.requestId!);
 
 // Every action on some hours of a shift: which hours, and then one button.
-const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours, onClose, onDone }) => {
+const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours, onSaved, onClose, onDone }) => {
   const toast = useToast();
   const { user } = useAuth();
   const isOver = useIsOver();
@@ -85,11 +94,17 @@ const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours,
       dismiss: 'Not now',
       saved: (done: string) => `You asked for cover for ${day}, ${done}`,
     },
+    askAgain: {
+      title: 'Ask for cover again?',
+      confirm: `Ask again for ${what}`,
+      dismiss: 'Not now',
+      saved: (done: string) => `You asked for cover again for ${day}, ${done}`,
+    },
     cancelAsk: {
-      title: 'Cancel your ask?',
+      title: isMine ? 'Cancel your ask?' : `Cancel ${firstName(person.name)}'s ask?`,
       confirm: `Cancel ask for ${what}`,
       dismiss: 'Keep asking',
-      saved: (done: string) => `You're back on ${day}, ${done}`,
+      saved: (done: string) => `${isMine ? "You're" : `${person.name} is`} back on ${day}, ${done}`,
     },
     giveBack: {
       title: 'Give back hours?',
@@ -114,6 +129,7 @@ const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours,
         const { data } = await scheduleApi.cancelCoverageRequestsBatch(groupId, idsOf(chosen));
         return { done: data.cancelled, reason: data.skipped[0]?.reason };
       }
+      case 'askAgain':
       case 'giveBack': {
         // The API takes these one at a time.
         const outcome: Outcome = { done: [] };
@@ -135,13 +151,17 @@ const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours,
     setBusy(true);
     try {
       const { done, reason } = await save();
-      if (done.length === chosen.length) {
-        toast.showSuccess(text.saved(time));
+      const missed = chosen.filter(({ hour }) => !done.some((saved) => saved.hour === hour));
+      const problem = missed.length > 0 ? `${hoursTime(missed)} wasn't saved: ${reason ?? 'please try again'}` : undefined;
+      if (done.length === 0) {
+        toast.showError(problem!);
       } else {
-        const missed = chosen.filter(({ hour }) => !done.some((saved) => saved.hour === hour));
-        const problem = `${hoursTime(missed)} wasn't saved: ${reason ?? 'please try again'}`;
-        if (done.length > 0) toast.showWarning(`${text.saved(hoursTime(done)).replace(/\.$/, '')}. ${problem}`);
-        else toast.showError(problem);
+        const left = hours.filter((hour) => !chosen.includes(hour));
+        const stillOpen = action === 'cover' && left.length > 0 ? `${hoursAre(left)} still open` : undefined;
+        const message = sentences(text.saved(hoursTime(done)), stillOpen, problem);
+        if (onSaved) onSaved(message);
+        else if (problem) toast.showWarning(message);
+        else toast.showSuccess(message);
       }
     } catch (error) {
       console.error('Failed to save the shift:', error);
@@ -232,7 +252,10 @@ const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours,
           </span>
         </label>
       )}
-      {action === 'ask' && <p className="nl-hours__hint">It's still your shift until someone covers it.</p>}
+      {action === 'cancelAsk' && !isMine && (
+        <p className="nl-hours__hint">{firstName(person.name)} isn't told, so agree on it first.</p>
+      )}
+      {(action === 'ask' || action === 'askAgain') && <p className="nl-hours__hint">It's still your shift until someone covers it.</p>}
 
       {action === 'giveBack' && other && (
         <fieldset className="nl-hours nl-hours--who" disabled={busy}>
