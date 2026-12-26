@@ -158,11 +158,11 @@ test('new look: a shift is covered from Home on desktop, and shown in one line o
   await expect(today.getByRole('link', { name: /shift needs cover/ })).toBeHidden();
   await today.getByRole('button', { name: /^Cover 1/ }).click();
   const claim = page.waitForRequest('**/claim-batch');
-  await page.getByRole('dialog', { name: 'Cover for Priya N?' }).getByRole('button', { name: 'Cover 4 – 5 PM' }).click();
+  await page.getByRole('dialog', { name: 'Cover this shift?' }).getByRole('button', { name: 'Cover 4 – 5 PM' }).click();
   expect((await claim).postDataJSON()).toEqual({ request_ids: [2] });
-  await expect(page.getByText("You're covering 4 – 5 PM for Priya N")).toBeVisible();
+  await expect(page.getByText("You're covering Wed, Jan 2, 4 – 5 PM for Priya N")).toBeVisible();
 
   await page.setViewportSize(PHONE);
   await expect(today.getByText('No shift today')).toBeHidden();
-  await expect(today.getByRole('link', { name: /1 shift needs cover/ })).toHaveAttribute('href', /view=schedule$/);
+  await expect(today.getByRole('link', { name: /1 shift needs cover/ })).toHaveAttribute('href', /view=schedule&tab=cover$/);
 });

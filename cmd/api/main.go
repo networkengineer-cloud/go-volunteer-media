@@ -512,6 +512,7 @@ func main() {
 			group.PATCH("/weekly-coverage-reminder", handlers.UpdateGroupWeeklyCoverageReminder(db))
 			group.GET("/schedule/me", handlers.GetMySchedule(db))
 			group.PUT("/schedule/me", handlers.UpdateMySchedule(db))
+			group.GET("/schedule/me/upcoming", handlers.GetMyUpcomingShifts(db))
 			group.GET("/schedule/me/pending", handlers.ListMyPendingScheduleChanges(db))
 			group.DELETE("/schedule/me/pending/:changeId", handlers.CancelMyPendingScheduleChange(db))
 			group.GET("/schedule/overview", handlers.GetGroupScheduleOverview(db))

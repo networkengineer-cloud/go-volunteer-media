@@ -346,6 +346,74 @@
   gap: 8px;
 }
 
+/* One above the other, the first the main one. */
+.nl-sheet .nl-confirm__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nl-sheet .nl-button.nl-button--plain {
+  border-color: transparent;
+}
+
+.nl-sheet .nl-button.nl-button--caution {
+  border-color: currentColor;
+  color: var(--nl-okay-text);
+}
+
+.nl-badge {
+  flex: none;
+  padding: 2px 10px;
+  background: var(--nl-line);
+  border-radius: 999px;
+  color: var(--nl-heading);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.nl-badge--good {
+  background: var(--nl-good-bg);
+  color: var(--nl-good-text);
+}
+
+.nl-badge--okay {
+  background: var(--nl-okay-bg);
+  color: var(--nl-okay-text);
+}
+
+.nl-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- A site admin's "Viewing as", today's control --- */
+
+.nl-viewing-as {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.nl-page .nl-viewing-as .preview-as-role-banner {
+  margin: 0;
+}
+
+.nl-page .nl-viewing-as .group-select {
+  width: 100%;
+  max-width: none;
+  background-color: var(--nl-card);
+  border-color: var(--nl-control-border);
+  color: var(--nl-heading);
+}
+
 @media (min-width: 900px) {
   .nl-sheet .nl-sheet__footer .nl-button {
     min-height: 44px;

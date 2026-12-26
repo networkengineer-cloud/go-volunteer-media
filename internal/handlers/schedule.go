@@ -601,19 +601,12 @@ func ScheduleRoster(db *gorm.DB, groupID, viewerID uint, from, to time.Time) ([]
 		}
 	}
 
-	// The viewer's own recurring commitments across every group they're
-	// in (pending changes included, so each date uses the schedule in
-	// force then), and any request they've already claimed in the range -
-	// both feed the per-slot "conflict" flag.
-	viewerCommitments, err := loadUserCommitments(db, viewerID)
+	// The viewer's own recurring commitments (pending changes included, so
+	// each date uses the schedule in force then) and claimed requests, in
+	// every group they're in - both feed the per-slot "conflict" flag.
+	viewerCommitments, viewerClaims, err := loadUserConflictKeys(db, viewerID)
 	if err != nil {
 		return nil, err
-	}
-	viewerClaimedBusy := make(map[dateHourKey]bool)
-	for _, r := range coverageRequests {
-		if r.Status == models.CoverageRequestClaimed && r.ClaimedByUserID != nil && *r.ClaimedByUserID == viewerID {
-			viewerClaimedBusy[dateHourKey{Date: r.Date.Format("2006-01-02"), Hour: r.Hour}] = true
-		}
 	}
 
 	result := make([]scheduleOverviewSlot, 0)
@@ -631,8 +624,8 @@ func ScheduleRoster(db *gorm.DB, groupID, viewerID uint, from, to time.Time) ([]
 				Members   []models.ShiftSlot
 			}{DayOfWeek: int(date.Weekday()), Hour: daySlots[i].Hour, Members: daySlots[i:j]}
 			i = j
-			conflict := viewerCommitments.hasSlotOn(date, bucket.Hour) ||
-				viewerClaimedBusy[dateHourKey{Date: dateStr, Hour: bucket.Hour}]
+			_, hasClaim := viewerClaims[claimConflictKey(date, bucket.Hour)]
+			conflict := viewerCommitments.hasSlotOn(date, bucket.Hour) || hasClaim
 
 			members := make([]scheduleOverviewMember, 0, len(bucket.Members)+1)
 			for _, s := range bucket.Members {

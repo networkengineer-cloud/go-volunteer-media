@@ -1751,6 +1751,33 @@ func TestGetGroupScheduleOverview_BiweeklyViewerConflictParity(t *testing.T) {
 	})
 }
 
+func TestScheduleRoster_ViewerClaimInAnotherGroupConflicts(t *testing.T) {
+	db := SetupTestDB(t)
+	viewer, requester, group := setupCoverageTestGroup(t, db)
+	otherGroup := createSchedulingEnabledGroup(t, db, "Elsewhere", "")
+	date := time.Date(2030, 1, 3, 0, 0, 0, 0, time.UTC) // a Thursday
+	db.Create(&models.ShiftSlot{UserID: requester.ID, GroupID: group.ID, DayOfWeek: 4, Hour: 9})
+	db.Create(&models.ShiftCoverageRequest{GroupID: group.ID, RequestedByUserID: requester.ID, Date: date, Hour: 9, Status: models.CoverageRequestOpen})
+	claim := models.ShiftCoverageRequest{GroupID: otherGroup.ID, RequestedByUserID: requester.ID, Date: date, Hour: 9, Status: models.CoverageRequestClaimed, ClaimedByUserID: &viewer.ID}
+	db.Create(&claim)
+
+	conflict := func() bool {
+		t.Helper()
+		roster, err := ScheduleRoster(db, group.ID, viewer.ID, date, date)
+		if err != nil || len(roster) != 1 || len(roster[0].Members) != 1 {
+			t.Fatalf("roster = %+v, %v", roster, err)
+		}
+		return roster[0].Members[0].Conflict
+	}
+	if !conflict() {
+		t.Error("a claim in another group at the same time should conflict")
+	}
+	db.Model(&claim).Update("status", models.CoverageRequestCancelled)
+	if conflict() {
+		t.Error("a cancelled one should not")
+	}
+}
+
 // TestGetGroupScheduleOverview_ViewerConflictAcrossMultipleGroups verifies
 // the fix for viewerSlotCadence collapsing to last-write-wins: viewerSlots
 // is queried across ALL of the viewer's groups (no group_id filter), and

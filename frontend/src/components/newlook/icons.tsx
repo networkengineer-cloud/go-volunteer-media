@@ -84,3 +84,9 @@ export const WarningIcon = () => (
     <path d="M12 10v4M12 17v.01" />
   </Icon>
 );
+
+export const ForwardIcon = () => (
+  <Icon>
+    <path d="M9 18l6-6-6-6" />
+  </Icon>
+);

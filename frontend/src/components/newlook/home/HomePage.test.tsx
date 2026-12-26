@@ -254,6 +254,29 @@ describe('HomePage: feed', () => {
 describe('HomePage: today', () => {
   const member = (user_id: number, status: string, covering_for?: object) => ({ user_id, username: 'x', status, covering_for });
 
+  it('leaves out hours that are over', async () => {
+    // It is 1 PM.
+    vi.mocked(scheduleApi.listCoverageRequests).mockImplementation(() =>
+      answer([request(1, 11), request(2, 12), request(3, 13), request(4, 14, { claimable: false }), request(5, 9, { requested_by_user_id: 3, requested_by_name: 'Kai Moss' })]),
+    );
+    renderHome();
+    expect(await screen.findByText("You're on 2 – 3 PM, so Cover 1 takes 1 – 2 PM.")).toBeInTheDocument();
+    expect(screen.queryByText('For Kai Moss')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /1 shift needs cover/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Cover 1/ }));
+    expect(screen.getByRole('button', { name: 'Cover 1 – 2 PM' })).toBeInTheDocument();
+  });
+
+  it('stops offering an hour that ends while the page is open', async () => {
+    vi.mocked(scheduleApi.listCoverageRequests).mockImplementation(() => answer([request(1, 13)]));
+    renderHome();
+    expect(await screen.findByRole('button', { name: /^Cover:/ })).toBeInTheDocument();
+    vi.setSystemTime(new Date('2026-12-30T20:00:00Z'));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(screen.queryByRole('button', { name: /^Cover:/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing needs cover now')).toBeInTheDocument();
+  });
+
   it('shows my shift, whose it was, and what I can cover', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() =>
       answer({
@@ -267,7 +290,7 @@ describe('HomePage: today', () => {
       }),
     );
     vi.mocked(scheduleApi.listCoverageRequests).mockImplementation(() =>
-      answer([request(1, 14, { claimable: false }), request(2, 15), request(3, 16), request(4, 9, { requested_by_user_id: 1, claimable: false })]),
+      answer([request(1, 14, { claimable: false }), request(2, 15), request(3, 16), request(4, 17, { requested_by_user_id: 1, claimable: false })]),
     );
     vi.mocked(scheduleApi.claimCoverageRequestsBatch).mockImplementation(() =>
       answer({ claimed: [request(2, 15)], skipped: [{ id: 3, reason: 'taken' }] }),
@@ -282,11 +305,11 @@ describe('HomePage: today', () => {
 
     // Mine has no button.
     await userEvent.click(screen.getByRole('button', { name: /^Cover/ }));
-    const sheet = within(screen.getByRole('dialog', { name: 'Cover for Sam Reed?' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Cover this shift?' }));
     expect(scheduleApi.claimCoverageRequestsBatch).not.toHaveBeenCalled();
     await userEvent.click(sheet.getByRole('button', { name: 'Cover 3 – 5 PM' }));
     expect(scheduleApi.claimCoverageRequestsBatch).toHaveBeenCalledWith(7, [2, 3]);
-    expect(await screen.findByText("You're covering 3 – 4 PM for Sam Reed. The rest is no longer free.")).toBeInTheDocument();
+    expect(await screen.findByText("You're covering Wed, Dec 30, 3 – 4 PM for Sam Reed. 4 – 5 PM wasn't saved: taken")).toBeInTheDocument();
     await waitFor(() => expect(scheduleApi.listCoverageRequests).toHaveBeenCalledTimes(2));
   });
 
@@ -314,7 +337,7 @@ describe('HomePage: today', () => {
   it('starts a second load only once the first must have failed', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => new Promise(() => {}));
     renderHome();
-    await screen.findByText('Every shift is covered');
+    await screen.findByText('Nothing needs cover now');
     fireEvent(document, new Event('visibilitychange'));
     expect(scheduleApi.getOverview).toHaveBeenCalledTimes(1);
     vi.setSystemTime(NOW.getTime() + 121_000);
@@ -325,7 +348,7 @@ describe('HomePage: today', () => {
   it('does not claim there is no shift when the schedule failed to load', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => Promise.reject(new Error('offline')));
     renderHome();
-    expect(await screen.findByText('Every shift is covered')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing needs cover now')).toBeInTheDocument();
     expect(screen.queryByText('No shift today')).not.toBeInTheDocument();
   });
 

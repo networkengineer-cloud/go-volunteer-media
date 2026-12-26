@@ -14,9 +14,10 @@ export interface NeedsCoverageListProps {
   groupId: number;
   currentUserId: number;
   canManageMembers?: boolean;
+  onLoaded?: (items: CoverageRequestListItem[]) => void;
 }
 
-const NeedsCoverageList: React.FC<NeedsCoverageListProps> = ({ groupId, currentUserId, canManageMembers = false }) => {
+const NeedsCoverageList: React.FC<NeedsCoverageListProps> = ({ groupId, currentUserId, canManageMembers = false, onLoaded }) => {
   const toast = useToast();
   const { confirmDialog, openConfirmDialog, closeConfirmDialog } = useConfirmDialog();
   const [items, setItems] = useState<CoverageRequestListItem[]>([]);
@@ -34,6 +35,10 @@ const NeedsCoverageList: React.FC<NeedsCoverageListProps> = ({ groupId, currentU
   // own loaders, so a superseded fetch (e.g. a rapid claim-then-refetch)
   // can't land after a newer one and overwrite it.
   const loadAbortControllerRef = useRef<AbortController | null>(null);
+  const onLoadedRef = useRef(onLoaded);
+  useEffect(() => {
+    onLoadedRef.current = onLoaded;
+  }, [onLoaded]);
   const loadRequests = useCallback(() => {
     loadAbortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -42,7 +47,10 @@ const NeedsCoverageList: React.FC<NeedsCoverageListProps> = ({ groupId, currentU
     setLoading(true);
     setError(null);
     scheduleApi.listCoverageRequests(groupId, { signal: controller.signal })
-      .then(res => setItems(res.data))
+      .then(res => {
+        setItems(res.data);
+        onLoadedRef.current?.(res.data);
+      })
       .catch(err => {
         if (axios.isCancel(err)) return;
         setError('Unable to load shifts that need coverage.');

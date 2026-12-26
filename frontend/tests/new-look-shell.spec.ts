@@ -111,7 +111,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 const PANELS = {
   activity: '.nl-home',
   animals: '#animals-panel',
-  schedule: '#schedule-panel',
+  schedule: '.nl-schedule',
   protocols: '#protocols-panel',
   members: '#members-panel',
   documents: '#documents-panel',
