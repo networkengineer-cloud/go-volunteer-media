@@ -78,8 +78,9 @@ export const myShifts = (shifts: UpcomingShift[], me: Person): PersonShift[] =>
     };
   });
 
+// A deleted account's requests stay open, without a name.
 export const requestedShifts = (requests: CoverageRequestListItem[]): PersonShift[] =>
-  requests.map((request) => ({
+  requests.filter((request) => request.requested_by_name).map((request) => ({
     date: request.date,
     hour: request.hour,
     person: { id: request.requested_by_user_id, name: request.requested_by_name },
@@ -109,6 +110,12 @@ export function hoursLong(hours: ShiftHour[]): string {
 export function hoursAre(hours: ShiftHour[]): string {
   const time = hoursTime(hours);
   return `${time} ${time.includes(',') ? 'are' : 'is'}`;
+}
+
+// One is shown as it is, as it may end in someone's initial.
+export function sentences(...texts: (string | undefined)[]): string {
+  const parts = texts.filter((text) => text !== undefined);
+  return parts.length === 1 ? parts[0] : parts.map((part) => `${part.replace(/\.$/, '')}.`).join(' ');
 }
 
 // "Week B" for someone who only comes every other week.

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { blockTime, hoursTime } from '../../../pages/group/shiftBlocks';
 import { scheduleTabPath } from '../../../utils/groupView';
@@ -8,7 +8,7 @@ import CoveringShifts from './CoveringShifts';
 import HourSheet from './HourSheet';
 import OptionalSheet from './OptionalSheet';
 import ReminderSheet from './ReminderSheet';
-import { dayLabel, hoursAre, hoursLong } from './shifts';
+import { dayLabel, hoursAre, hoursLong, sentences } from './shifts';
 import type { PersonShift } from './shifts';
 
 interface NeedsCoverProps {
@@ -27,7 +27,15 @@ type Sheet = { type: 'cover' | 'cancelAsk' | 'optional'; hours: PersonShift[] } 
 
 const NeedsCover: React.FC<NeedsCoverProps> = ({ groupId, userId, canManage, today, blocks, failed, version, onChanged }) => {
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [saved, setSaved] = useState<{ message: string; coveredDate?: string } | null>(null);
+  const [saved, setSaved] = useState<{ message: string; left: PersonShift[]; coveredDate?: string } | null>(null);
+  // Takes the focus after saving and when it is closed, as the button that had
+  // it is gone then. It also brings the message into view.
+  const messageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (saved) messageRef.current?.focus();
+  }, [saved]);
+  // Someone else can take these while the message is there.
+  const left = saved?.left.filter(({ requestId }) => blocks?.flat().some((hour) => hour.requestId === requestId)) ?? [];
   const close = () => setSheet(null);
   const done = () => {
     close();
@@ -91,13 +99,21 @@ const NeedsCover: React.FC<NeedsCoverProps> = ({ groupId, userId, canManage, tod
   return (
     <div className="nl-mine">
       <div className="nl-open">
-        <div role="status" className="nl-open__saved">
+        <div ref={messageRef} role="status" className="nl-open__saved" tabIndex={-1}>
           {saved && (
             <div className="nl-saved">
               <div className="nl-saved__message">
                 <CheckIcon />
-                <span>{saved.message}</span>
-                <button type="button" className="nl-saved__close" aria-label="Close" onClick={() => setSaved(null)}>
+                <span>{sentences(saved.message, left.length > 0 ? `${hoursAre(left)} still open` : undefined)}</span>
+                <button
+                  type="button"
+                  className="nl-saved__close"
+                  aria-label="Close"
+                  onClick={() => {
+                    messageRef.current?.focus();
+                    setSaved(null);
+                  }}
+                >
                   <CloseIcon />
                 </button>
               </div>
@@ -139,7 +155,7 @@ const NeedsCover: React.FC<NeedsCoverProps> = ({ groupId, userId, canManage, tod
           groupId={groupId}
           action={sheet.type}
           hours={sheet.hours}
-          onSaved={(message) => setSaved({ message, coveredDate: sheet.type === 'cover' ? sheet.hours[0].date : undefined })}
+          onSaved={(message, left) => setSaved({ message, left, coveredDate: sheet.type === 'cover' ? sheet.hours[0].date : undefined })}
           onClose={close}
           onDone={done}
         />

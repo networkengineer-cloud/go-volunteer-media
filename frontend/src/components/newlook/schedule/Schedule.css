@@ -398,6 +398,11 @@
   min-width: 0;
 }
 
+/* Focused only by the page. */
+.nl-schedule .nl-open__saved:focus {
+  outline: none;
+}
+
 /* There before it has a message, for screen readers, so it brings a gap. */
 .nl-open__saved:empty {
   margin-bottom: -14px;

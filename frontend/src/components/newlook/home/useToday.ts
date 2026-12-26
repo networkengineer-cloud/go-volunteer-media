@@ -69,7 +69,11 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
         }),
         scheduleApi
           .listCoverageRequests(groupId, { signal })
-          .then(({ data }) => show({ needsCover: toBlocks(data, (request) => request.requested_by_user_id) })),
+          .then(({ data }) => {
+            // A deleted account's requests stay open, without a name.
+            const requests = data.filter((request) => request.requested_by_name);
+            show({ needsCover: toBlocks(requests, (request) => request.requested_by_user_id) });
+          }),
       );
     }
     // Only once all have ended, because trying again starts them all over.

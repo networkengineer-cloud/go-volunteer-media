@@ -8,7 +8,7 @@ import type { ShiftHour } from '../../../pages/group/shiftBlocks';
 import { formatDisplayName } from '../../../utils/formatName';
 import BottomSheet from '../BottomSheet';
 import { CheckIcon, WarningIcon } from '../icons';
-import { dayLabel, hoursAre, hoursLong } from './shifts';
+import { dayLabel, hoursAre, hoursLong, sentences } from './shifts';
 import type { PersonShift } from './shifts';
 import { useIsOver } from './useIsOver';
 import './HourSheet.css';
@@ -21,8 +21,8 @@ interface HourSheetProps {
   action: HourAction;
   // One person's hours on one day.
   hours: PersonShift[];
-  // Shows what was saved, instead of a toast.
-  onSaved?: (message: string) => void;
+  // Shows what was saved, instead of a toast, with the hours that stayed open.
+  onSaved?: (message: string, left: PersonShift[]) => void;
   onClose: () => void;
   // After saving, and after an attempt that shows the page is out of date.
   onDone: () => void;
@@ -38,12 +38,6 @@ const firstName = (name: string) => name.split(' ')[0];
 
 const errorText = (error: unknown): string | undefined =>
   axios.isAxiosError(error) ? error.response?.data?.error : undefined;
-
-// One is shown as it is, as it may end in someone's initial.
-function sentences(...texts: (string | undefined)[]): string {
-  const parts = texts.filter((text) => text !== undefined);
-  return parts.length === 1 ? parts[0] : parts.map((part) => `${part.replace(/\.$/, '')}.`).join(' ');
-}
 
 const idsOf = (hours: PersonShift[]) => hours.map((hour) => hour.requestId!);
 
@@ -156,12 +150,14 @@ const HourSheet: React.FC<HourSheetProps> = ({ groupId, action, hours: allHours,
       if (done.length === 0) {
         toast.showError(problem!);
       } else {
-        const left = hours.filter((hour) => !chosen.includes(hour));
-        const stillOpen = action === 'cover' && left.length > 0 ? `${hoursAre(left)} still open` : undefined;
-        const message = sentences(text.saved(hoursTime(done)), stillOpen, problem);
-        if (onSaved) onSaved(message);
-        else if (problem) toast.showWarning(message);
-        else toast.showSuccess(message);
+        const saved = text.saved(hoursTime(done));
+        const left = action === 'cover' ? hours.filter((hour) => !chosen.includes(hour)) : [];
+        const stillOpen = left.length > 0 ? `${hoursAre(left)} still open` : undefined;
+        if (onSaved) {
+          onSaved(saved, left);
+          if (problem) toast.showWarning(problem);
+        } else if (problem) toast.showWarning(sentences(saved, stillOpen, problem));
+        else toast.showSuccess(sentences(saved, stillOpen));
       }
     } catch (error) {
       console.error('Failed to save the shift:', error);

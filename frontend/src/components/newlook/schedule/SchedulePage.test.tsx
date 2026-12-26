@@ -388,6 +388,32 @@ describe('needs cover', () => {
     expect(rows()[0]).toMatch(/^3 – 5 PMFor Sam R\./);
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(/still open/)).not.toBeInTheDocument();
+    expect(document.querySelector('.nl-open__saved')).toHaveFocus();
+  });
+
+  it('warns about hours that were not saved, and drops "still open" once that changes', async () => {
+    api.claimCoverageRequestsBatch.mockImplementation(() => {
+      open = open.filter(({ id }) => id !== 16 && id !== 17);
+      return answer({ claimed: [{ id: 16, date: WED, hour: 16 }], skipped: [{ id: 17, reason: 'taken' }] });
+    });
+    renderPage('&tab=cover');
+    await userEvent.click(await screen.findByRole('button', { name: /^Cover 2: Sam R\./ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cover 4 – 6:30 PM' }));
+    const message = await screen.findByText("You're covering Wed, Dec 30, 4 – 5 PM for Sam R. 3 – 4 PM is still open.");
+    expect(document.querySelector('.nl-open__saved')).toHaveFocus();
+    expect(screen.getByText("5 – 6:30 PM wasn't saved: taken")).toBeInTheDocument();
+
+    open = [];
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText('Nothing needs cover now.')).toBeInTheDocument();
+    expect(message).toHaveTextContent(/^You're covering Wed, Dec 30, 4 – 5 PM for Sam R\.$/);
+  });
+
+  it('leaves out who has no account any more', async () => {
+    open = [request(16, WED, 16, { requested_by_name: '' })];
+    renderPage('&tab=cover');
+    expect(await screen.findByText('Nothing needs cover now.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Needs cover' })).toBeInTheDocument();
   });
 
   it('lets a group admin say which hours are optional', async () => {

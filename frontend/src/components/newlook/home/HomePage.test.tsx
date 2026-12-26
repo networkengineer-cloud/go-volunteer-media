@@ -290,7 +290,7 @@ describe('HomePage: today', () => {
       }),
     );
     vi.mocked(scheduleApi.listCoverageRequests).mockImplementation(() =>
-      answer([request(1, 14, { claimable: false }), request(2, 15), request(3, 16), request(4, 17, { requested_by_user_id: 1, claimable: false })]),
+      answer([request(1, 14, { claimable: false }), request(2, 15), request(3, 16), request(4, 17, { requested_by_user_id: 1, claimable: false }), request(5, 17, { requested_by_user_id: 9, requested_by_name: '' })]),
     );
     vi.mocked(scheduleApi.claimCoverageRequestsBatch).mockImplementation(() =>
       answer({ claimed: [request(2, 15)], skipped: [{ id: 3, reason: 'taken' }] }),
