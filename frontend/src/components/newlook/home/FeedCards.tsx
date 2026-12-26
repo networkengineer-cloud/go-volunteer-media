@@ -8,7 +8,7 @@ import { formatDisplayName } from '../../../utils/formatName';
 import { groupViewPath } from '../../../utils/groupView';
 import BottomSheet from '../BottomSheet';
 import { dayWritten } from '../noteTime';
-import ConfirmFooter from './ConfirmFooter';
+import ConfirmFooter from '../ConfirmFooter';
 
 const useByline = (item: ActivityItem) => {
   const timeZone = useShelterTimeZone();

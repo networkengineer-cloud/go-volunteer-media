@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { animalsApi, updatesApi } from '../../../api/client';
 import type { ActivityItem, Animal, AnimalComment, Group } from '../../../api/client';
 import { useAuth } from '../../../hooks/useAuth';
+import type { FormMode } from '../../../hooks/useSessionForm';
 import { useToast } from '../../../hooks/useToast';
 import { countFeedFilters, feedCount, feedFilterParams, NO_FILTERS, parseFeedFilters } from '../../../utils/feedFilters';
 import type { FeedFilters } from '../../../utils/feedFilters';
@@ -16,11 +17,12 @@ import { AnnouncementIcon, FilterIcon, PlusIcon, SearchIcon } from '../icons';
 import NoteCard from '../NoteCard';
 import { AnnouncementCard, AnnouncementSheet, CoverRequestCard } from './FeedCards';
 import FilterSheet from './FilterSheet';
-import NoteSheet from './NoteSheet';
-import type { NoteTask } from './NoteSheet';
+import NoteSheet from '../notes/NoteSheet';
+import type { NoteTask } from '../notes/NoteSheet';
 import TodayPanel from './TodayPanel';
 import { useGroupFeed } from './useGroupFeed';
 import { useToday } from './useToday';
+import '../controls.css';
 import './Home.css';
 
 interface HomePageProps {
@@ -92,17 +94,26 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
     reload();
   }, [reload]);
 
-  const noteSaved = (saved: AnimalComment) => {
-    const edited = noteTask?.kind === 'edit' ? noteTask.note : null;
+  const findNote = (id: number) => feed?.items.find((item) => item.type === 'comment' && item.id === id);
+
+  const noteSaved = (saved: AnimalComment, mode: FormMode) => {
     setNoteTask(null);
+    const edited = noteTask?.kind === 'edit' && findNote(saved.id);
     if (edited) {
       const { content, image_url, metadata, tags } = saved;
       replace({ ...edited, content, image_url, metadata, tags });
       toast.showSuccess('Changes saved');
     } else {
-      toast.showSuccess(noteTask?.kind === 'quick' ? 'Note saved' : 'Session saved');
+      toast.showSuccess(mode === 'quick' ? 'Note saved' : 'Session saved');
       showFromTop();
     }
+  };
+
+  const noteDeleted = (id: number) => {
+    const deleted = findNote(id);
+    if (deleted) remove(deleted);
+    setNoteTask(null);
+    toast.showSuccess('Note deleted');
   };
 
   const deleteAnnouncement = async (item: ActivityItem) => {
@@ -141,7 +152,7 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
     : feed && `${feedCount(feed.total, filters)}, newest first`;
 
   return (
-    <div className="nl-home">
+    <div className="nl-page nl-home">
       {/* The header shows it; this one is for screen readers. */}
       <h1 className="nl-home__title">{group.name}</h1>
 
@@ -235,7 +246,9 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
           groupId={groupId}
           task={noteTask}
           animals={animalList}
+          hint={noteTask.kind !== 'edit' && filterCount === 0 ? "You'll land back on the feed, with this one on top." : undefined}
           onSaved={noteSaved}
+          onDeleted={noteDeleted}
           onClose={() => setNoteTask(null)}
         />
       )}

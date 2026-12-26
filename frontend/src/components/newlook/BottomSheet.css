@@ -84,6 +84,11 @@
   font-size: 19px;
 }
 
+.nl-scrim .nl-sheet__subtitle {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
 .nl-scrim .nl-sheet__content {
   flex: 1;
   min-height: 0;

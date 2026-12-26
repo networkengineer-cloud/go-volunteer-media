@@ -1,0 +1,354 @@
+/*
+ * Buttons, cards and fields for the new look's pages (.nl-page) and sheets
+ * (.nl-sheet). Those ancestors outrank index.css, which styles all buttons,
+ * links, inputs and headings.
+ */
+/* --- Buttons --- */
+
+.nl-page .nl-button,
+.nl-sheet .nl-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  background: none;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 12px;
+  color: var(--nl-heading);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nl-page .nl-button svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.nl-page .nl-button:hover {
+  border-color: var(--nl-link);
+}
+
+.nl-page .nl-button.nl-button--main,
+.nl-sheet .nl-button.nl-button--main {
+  background: var(--nl-button);
+  border-color: var(--nl-button);
+  color: var(--nl-button-text);
+  font-weight: 700;
+}
+
+.nl-page .nl-button.nl-button--small {
+  flex: none;
+  border-radius: 10px;
+}
+
+.nl-sheet .nl-button.nl-button--danger {
+  background: var(--nl-danger-bg);
+  border-color: var(--nl-danger-border);
+  color: var(--nl-danger-text);
+}
+
+.nl-sheet .nl-sheet__footer .nl-button {
+  width: 100%;
+  min-height: 50px;
+  font-size: 16px;
+}
+
+.nl-page .nl-button:disabled,
+.nl-sheet .nl-button:disabled,
+.nl-sheet .nl-text-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.nl-page .nl-text-button,
+.nl-sheet .nl-text-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--nl-link);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.nl-sheet .nl-text-button.nl-text-button--danger {
+  color: var(--nl-danger-text);
+}
+
+.nl-page .nl-button:focus-visible,
+.nl-page .nl-text-button:focus-visible,
+.nl-sheet .nl-button:focus-visible,
+.nl-sheet .nl-text-button:focus-visible,
+.nl-sheet .nl-chip:focus-visible,
+.nl-sheet .nl-chip:has(input:focus-visible) {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+/* --- Cards --- */
+
+.nl-page .nl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  line-height: 1.45;
+}
+
+.nl-page .nl-card__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 15px;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.nl-page .nl-card__label {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.nl-page .nl-card__meta,
+.nl-sheet .nl-card__meta {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+/* --- Tabs --- */
+
+.nl-tabs {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--nl-line);
+}
+
+.nl-tabs .nl-tabs__tab {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 4px;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  color: var(--nl-text-secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nl-tabs .nl-tabs__tab[aria-selected='true'],
+.nl-tabs .nl-tabs__tab[aria-current='page'] {
+  border-bottom-color: var(--nl-button);
+  color: var(--nl-link);
+}
+
+.nl-tabs .nl-tabs__tab:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -3px;
+}
+
+/* --- Fields --- */
+
+.nl-sheet .nl-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 4px;
+}
+
+.nl-sheet .nl-fields__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.nl-sheet .nl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.nl-sheet .nl-field__label {
+  margin: 0;
+  padding: 0;
+  color: var(--nl-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A legend isn't a flex item, so the gap doesn't reach it. */
+.nl-sheet legend.nl-field__label {
+  margin-bottom: 8px;
+}
+
+.nl-sheet .nl-field__clearable {
+  position: relative;
+  display: flex;
+}
+
+.nl-sheet .nl-field__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--nl-page);
+  border: 1px solid var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-heading);
+  font: inherit;
+  /* Smaller, and iOS zooms in on focus. */
+  font-size: 16px;
+}
+
+.nl-sheet .nl-field__input::placeholder {
+  color: var(--nl-text-secondary);
+}
+
+.nl-sheet .nl-field__input:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 1px;
+}
+
+[data-theme='dark'] .nl-sheet .nl-field__input {
+  /* The browser's own date picker and its icon, which no token reaches. */
+  color-scheme: dark;
+}
+
+.nl-sheet .nl-field__clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 12px;
+  background: none;
+  border: none;
+  color: var(--nl-link);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nl-sheet .nl-field__clear:disabled {
+  opacity: 0.5;
+}
+
+.nl-sheet .nl-field__hint {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-sheet .nl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-sheet .nl-chips--scroll {
+  max-height: 150px;
+  /* Keeps focus outlines from being clipped. */
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.nl-sheet .nl-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  background: none;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nl-sheet .nl-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nl-sheet .nl-chip[aria-pressed='true'],
+.nl-sheet .nl-chip:has(input:checked) {
+  background: var(--nl-good-bg);
+  border-color: var(--nl-saved-border);
+  color: var(--nl-good-text);
+}
+
+.nl-sheet .nl-chip.nl-chip--okay:has(input:checked) {
+  background: var(--nl-okay-bg);
+  border-color: currentColor;
+  color: var(--nl-okay-text);
+}
+
+.nl-sheet .nl-chip.nl-chip--poor:has(input:checked) {
+  background: var(--nl-poor-bg);
+  border-color: currentColor;
+  color: var(--nl-poor-text);
+}
+
+.nl-sheet .nl-sheet-text {
+  margin: 8px 0;
+  color: var(--nl-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-sheet .nl-confirm__question {
+  margin: 0 0 10px;
+  color: var(--nl-heading);
+  font-weight: 600;
+}
+
+.nl-sheet .nl-confirm__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+@media (min-width: 900px) {
+  .nl-sheet .nl-sheet__footer .nl-button {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}

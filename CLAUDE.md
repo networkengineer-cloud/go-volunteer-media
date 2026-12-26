@@ -119,8 +119,12 @@ before touching authorization.
   title in `PAGE_TITLES` there, or `useShellTitle` when the title is loaded. Its
   main action goes in `HeaderAction`; there is no Quick Actions bar in this look.
   `home/HomePage` is the group page's Home there, instead of `GroupPage`'s inline
-  feed. Its filter is in the address (`utils/feedFilters.ts`), and a note is
-  written in a `BottomSheet` on top, with today's `SessionReportForm`.
+  feed, and its filter is in the address (`utils/feedFilters.ts`).
+  `animal/AnimalPage` is an animal's page there; `AnimalDetailPage` picks between
+  the two looks. Both looks' forms for a note share `hooks/useSessionForm`
+  (fields, drafts, automatic tags): the new one is `notes/SessionForm`, always in
+  `notes/NoteSheet`. A list that loads in pages uses `usePagedList`, which brings
+  Back to the same place.
   Colors are the `--nl-*` tokens in `src/newLook.css`.
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),
   `ToastContext`. Consume via the `hooks/` wrappers (`useAuth`, `useToast`…).
@@ -227,8 +231,8 @@ flag the frontend needs through an API response. The flags:
 - `new-look-toggle`: `GET /api/me` returns it as `new_look_available`, which
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
-  (`frontend/src/utils/newLook.ts`). So far it changes the navigation and a
-  group's Home; the other pages are today's. Whatever renders the new look must
+  (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
+  group's Home and an animal's page; the other pages are today's. Whatever renders the new look must
   ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

@@ -9,7 +9,8 @@ import { useAuth } from './useAuth';
 export type FormMode = 'quick' | 'structured';
 
 export interface SessionFormOptions {
-  animalId: number;
+  // Not known yet when the form also asks for it. Drafts start once it is.
+  animalId: number | undefined;
   availableTags: CommentTag[];
   onSubmit: (content: string, imageUrl: string, tagIds: number[], metadata?: SessionMetadata) => Promise<void>;
   editingComment?: AnimalComment | null;
@@ -130,7 +131,7 @@ export function useSessionForm({
   }, [mode, sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
 
   // Draft management helper functions
-  const draftPrefix = publicId ? sessionDraftPrefix(publicId, animalId) : null;
+  const draftPrefix = publicId && animalId !== undefined ? sessionDraftPrefix(publicId, animalId) : null;
   // The autosave below outlives a render, and the animal can change meanwhile.
   const draftPrefixRef = useRef(draftPrefix);
   useEffect(() => {

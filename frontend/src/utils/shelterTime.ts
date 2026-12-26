@@ -32,6 +32,22 @@ export function todayInZone(timeZone: string, now: Date = new Date()): string {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+// timeInZone returns the time of day (HH:MM, 24 hours) of `now` in `timeZone`.
+export function timeInZone(timeZone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: isValidTimeZone(timeZone) ? timeZone : DEFAULT_SHELTER_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(now);
+}
+
+// addDays returns the ISO date that many days after another.
+export function addDays(isoDate: string, days: number): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 // weekStartOfIso returns the Sunday (YYYY-MM-DD) on or before an ISO date.
 export function weekStartOfIso(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
