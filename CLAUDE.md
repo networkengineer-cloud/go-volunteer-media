@@ -116,7 +116,8 @@ before touching authorization.
 - `components/newlook/` — the new look (flag `new-look-toggle`, below).
   `NewLookShell` replaces `Navigation` and the group page's tab strip: header and
   bottom nav below 900px, one bar from there up. A new signed-in page needs its
-  title in `PAGE_TITLES` there, or `useShellTitle` when the title is loaded.
+  title in `PAGE_TITLES` there, or `useShellTitle` when the title is loaded. Its
+  main action goes in `HeaderAction`; there is no Quick Actions bar in this look.
   `NoteCard` and `BottomSheet` are ready for the page redesigns; nothing uses
   them yet. Colors are the `--nl-*` tokens in `src/newLook.css`.
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),

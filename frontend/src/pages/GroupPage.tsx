@@ -25,6 +25,8 @@ import { formatDisplayName } from '../utils/formatName';
 import { previewRoleKey } from '../utils/previewRole';
 import { resolveGroupView } from '../utils/groupView';
 import type { GroupView } from '../utils/groupView';
+import HeaderAction from '../components/newlook/HeaderAction';
+import { AnnouncementIcon, PlusIcon } from '../components/newlook/icons';
 import MorePage from '../components/newlook/MorePage';
 import ScheduleTab from './group/ScheduleTab';
 import './GroupPage.css';
@@ -613,28 +615,6 @@ const GroupPage: React.FC = () => {
     );
   }
 
-  // Before the error below, so that Log out stays reachable when a group won't load.
-  if (viewMode === 'more') {
-    return <MorePage group={group} groups={groups} />;
-  }
-
-  if (error || !group) {
-    return (
-      <div className="group-page">
-        <ErrorState
-          title={error ? 'Unable to Load Group' : 'Group Not Found'}
-          message={error || 'The group you\'re looking for doesn\'t exist or you don\'t have permission to view it.'}
-          onRetry={error ? () => {
-            setLoading(true);
-            loadGroupData(Number(id));
-          } : undefined}
-          onGoBack={() => navigate('/dashboard')}
-          goBackLabel="Back to Dashboard"
-        />
-      </div>
-    );
-  }
-
   // Only a real site admin ever sees the "viewing as" control (gated on the
   // raw `membership`, never `displayMembership`, so the control itself can't
   // vanish once a preview role is active). Both preview roles imply real
@@ -656,6 +636,30 @@ const GroupPage: React.FC = () => {
         is_group_admin: previewRole === 'group_admin',
       }
     : membership;
+
+  const canManage = Boolean(displayMembership?.is_group_admin || displayMembership?.is_site_admin);
+
+  // Before the error below, so that Log out stays reachable when a group won't load.
+  if (viewMode === 'more') {
+    return <MorePage group={group} groups={groups} canManage={canManage} />;
+  }
+
+  if (error || !group) {
+    return (
+      <div className="group-page">
+        <ErrorState
+          title={error ? 'Unable to Load Group' : 'Group Not Found'}
+          message={error || 'The group you\'re looking for doesn\'t exist or you don\'t have permission to view it.'}
+          onRetry={error ? () => {
+            setLoading(true);
+            loadGroupData(Number(id));
+          } : undefined}
+          onGoBack={() => navigate('/dashboard')}
+          goBackLabel="Back to Dashboard"
+        />
+      </div>
+    );
+  }
 
   // Without the tab strip a view is no longer a tab's panel.
   const panelProps = (view: GroupView) => ({
@@ -720,6 +724,12 @@ const GroupPage: React.FC = () => {
                 <option value="member">Viewing as: Member</option>
               </select>
             </div>
+          )}
+          {newLook && canManage && viewMode === 'activity' && (
+            <HeaderAction label="Announcement" icon={<AnnouncementIcon />} onClick={() => setShowAnnouncementForm(true)} />
+          )}
+          {newLook && canManage && viewMode === 'animals' && (
+            <HeaderAction label="Add animal" icon={<PlusIcon />} to={`/groups/${id}/animals/new`} />
           )}
         </div>
         <p className="group-description">{group.description}</p>
@@ -854,8 +864,10 @@ const GroupPage: React.FC = () => {
         )}
       </div>}
 
-      {/* Group Admin Quick Links - shown only to group admins (site admins already have nav bar) */}
-      {(displayMembership?.is_group_admin || displayMembership?.is_site_admin) && (
+      {/* Group Admin Quick Links. With the new look each action is on the page it
+          belongs to instead: HeaderAction above, Upload Script in ScriptsList,
+          Manage tags in MorePage. */}
+      {!newLook && canManage && (
         <div className="group-admin-links" role="navigation" aria-label="Group administration links">
           <span className="group-admin-links__title">Quick Actions:</span>
           <Link to={`/groups/${id}/animals/new`} className="group-admin-link">
@@ -1419,7 +1431,8 @@ const GroupPage: React.FC = () => {
             isGroupAdmin={displayMembership?.is_group_admin || displayMembership?.is_site_admin}
             showFormExternal={showProtocolForm}
             onShowFormChange={setShowProtocolForm}
-            hideAddButton={true}
+            // ScriptsList alone would show it to a site admin viewing as a member.
+            hideAddButton={!newLook || !canManage}
           />
         </div>
       )}

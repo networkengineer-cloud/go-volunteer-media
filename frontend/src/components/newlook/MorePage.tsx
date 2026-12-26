@@ -5,17 +5,19 @@ import type { Group } from '../../api/client';
 import { formatDisplayName } from '../../utils/formatName';
 import { groupViewPath } from '../../utils/groupView';
 import Avatar from './Avatar';
-import { GroupAdminRows, LinkRow, LogOutRow, SwitchGroupRow, ThemeRow } from './MenuRows';
+import { GroupAdminRows, LinkRow, LogOutRow, ManageTagsRow, SwitchGroupRow, ThemeRow } from './MenuRows';
 import './MorePage.css';
 
 interface MorePageProps {
   // Null when the person has no group, or it didn't load.
   group: Group | null;
   groups: Group[];
+  // Whether to show what this group's admins get, as "Viewing as" has it.
+  canManage?: boolean;
 }
 
 // The last tab of the bottom nav: everything the other three don't hold.
-const MorePage: React.FC<MorePageProps> = ({ group, groups }) => {
+const MorePage: React.FC<MorePageProps> = ({ group, groups, canManage = false }) => {
   const { user, isAdmin, isGroupAdmin } = useAuth();
   if (!user) return null;
 
@@ -43,7 +45,14 @@ const MorePage: React.FC<MorePageProps> = ({ group, groups }) => {
 
       {(isAdmin || isGroupAdmin) && (
         <nav className="nl-rows" aria-label="Admin pages">
-          {isAdmin ? <LinkRow to="/admin/dashboard" badge="Admins only">Admin tools</LinkRow> : <GroupAdminRows />}
+          {isAdmin ? (
+            <>
+              <LinkRow to="/admin/dashboard" badge="Admins only">Admin tools</LinkRow>
+              {canManage && <ManageTagsRow />}
+            </>
+          ) : (
+            <GroupAdminRows />
+          )}
         </nav>
       )}
 

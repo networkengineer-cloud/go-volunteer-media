@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { groupsApi } from '../../api/client';
 import type { Group } from '../../api/client';
-import { ShellTitleContext } from '../../contexts/ShellTitleContext';
+import { ShellHeaderContext } from '../../contexts/ShellHeaderContext';
 import { useAuth } from '../../hooks/useAuth';
 import { groupViewPath, resolveGroupView } from '../../utils/groupView';
 import type { GroupView } from '../../utils/groupView';
@@ -37,7 +37,7 @@ const isAdminPage = (path: string) => path === '/users' || path.startsWith('/adm
 // a bottom nav on phones, one bar on desktop. CSS shows one or the other.
 const NewLookShell: React.FC = () => {
   const { user, isAdmin } = useAuth();
-  const { title: pageTitle } = useContext(ShellTitleContext);
+  const { title: pageTitle, setActionSlot } = useContext(ShellHeaderContext);
   const { pathname, search, key } = useLocation();
   const navigationType = useNavigationType();
   const navigate = useNavigate();
@@ -135,6 +135,8 @@ const NewLookShell: React.FC = () => {
           </button>
         )}
         <span className="nl-bar__title">{title}</span>
+        {/* Filled by the page, with HeaderAction. */}
+        <div ref={setActionSlot} className="nl-bar__action-slot" />
 
         <div className="nl-bar__desktop">
           <Link to={to('activity')} className="nl-bar__group">

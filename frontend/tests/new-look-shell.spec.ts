@@ -207,6 +207,13 @@ test.describe('new look on a phone', () => {
   });
 
   test('switches theme and group from More', async ({ page }) => {
+    // Saving it for real would move the other tests, which share this user.
+    let saved: unknown;
+    await page.route('**/api/default-group', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      saved = route.request().postDataJSON();
+      await route.fulfill({ json: {} });
+    });
     const group = await openGroup(page);
     await nav(page).getByRole('link', { name: 'More' }).click();
 
@@ -219,16 +226,13 @@ test.describe('new look on a phone', () => {
     const other = await picker.locator(`option:not([value="${group}"])`).first().getAttribute('value');
     await picker.selectOption(other);
     await expect(page).toHaveURL(`/groups/${other}?view=activity`);
+    expect(saved).toEqual({ group_id: Number(other) });
 
     // It is the group from now on, also on pages without one in their address.
     await page.locator('.nl-bottom').getByRole('link', { name: 'More' }).click();
     await page.getByRole('link', { name: /Name, contact info/ }).click();
     await nav(page).getByRole('link', { name: 'Home' }).click();
     await expect(page).toHaveURL(`/groups/${other}?view=activity`);
-
-    await page.locator('.nl-bottom').getByRole('link', { name: 'More' }).click();
-    await page.getByRole('combobox', { name: 'Switch group' }).selectOption(group);
-    await expect(page).toHaveURL(`/groups/${group}?view=activity`);
   });
 
   test('Log out', async ({ page }) => {
@@ -254,6 +258,82 @@ test.describe('new look on a phone', () => {
     await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
   });
 });
+
+// The actions of today's Quick Actions bar, each on the page it belongs to.
+for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
+  test.describe(`new look: what group admins add, on a ${device}`, () => {
+    test.use({ viewport });
+
+    // Only the one for this device is visible: in the header, or on the page.
+    const announcement = (page: Page) => page.getByRole('button', { name: 'Announcement', exact: true });
+    const addAnimal = (page: Page) => page.getByRole('link', { name: 'Add animal', exact: true });
+    const uploadScript = (page: Page) => page.getByRole('button', { name: /^Upload (new|first) script$/i });
+
+    test.beforeEach(async ({ page }) => {
+      await offerNewLook(page, true);
+      await giveGroupsEveryTab(page);
+    });
+
+    test('a group admin finds each action on its own page', async ({ page }) => {
+      await loginAsGroupAdmin(page);
+      await turnOn(page);
+      const group = await openGroup(page);
+
+      await announcement(page).click();
+      await expect(page.getByRole('dialog', { name: 'Post Announcement' })).toBeVisible();
+      await expect(page.getByText('Quick Actions')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(announcement(page)).toBeFocused();
+
+      await page.goto(`/groups/${group}?view=protocols`);
+      await uploadScript(page).click();
+      await expect(page.getByRole('dialog', { name: 'Upload Script' })).toBeVisible();
+
+      await page.goto(`/groups/${group}?view=animals`);
+      await expect(announcement(page)).toHaveCount(0);
+      await addAnimal(page).click();
+      await expect(page).toHaveURL(`/groups/${group}/animals/new`);
+    });
+
+    test('they follow Viewing as', async ({ page }) => {
+      await loginAsAdmin(page);
+      await turnOn(page);
+      const group = await openGroup(page);
+      const manageTags = page.getByRole('link', { name: 'Manage tags' });
+
+      await expect(announcement(page)).toBeVisible();
+      await page.goto(`/groups/${group}?view=more`);
+      await expect(manageTags).toHaveAttribute('href', '/admin/animal-tags');
+
+      await page.goto(`/groups/${group}`);
+      await page.getByRole('combobox', { name: 'Viewing as' }).selectOption('member');
+      await expect(announcement(page)).toHaveCount(0);
+
+      await page.goto(`/groups/${group}?view=animals`);
+      await expect(page.getByText('Previewing as Member')).toBeVisible();
+      await expect(addAnimal(page)).toHaveCount(0);
+
+      await page.goto(`/groups/${group}?view=protocols`);
+      await expect(page.locator('.scripts-list').getByText(/^(No Scripts Yet|Scripts)$/)).toBeVisible();
+      await expect(uploadScript(page)).toHaveCount(0);
+
+      await page.goto(`/groups/${group}?view=more`);
+      await expect(page.getByRole('link', { name: 'Admin tools' })).toBeVisible();
+      await expect(manageTags).toHaveCount(0);
+    });
+
+    test('volunteers have none of them', async ({ page }) => {
+      await loginAsVolunteer(page);
+      await turnOn(page);
+      const group = await openGroup(page);
+      await expect(page.locator('#activity-panel')).toBeVisible();
+      await expect(announcement(page)).toHaveCount(0);
+      await page.goto(`/groups/${group}?view=animals`);
+      await expect(page.locator('#animals-panel')).toBeVisible();
+      await expect(addAnimal(page)).toHaveCount(0);
+    });
+  });
+}
 
 // A page wider than the phone would stretch the bottom nav, with More off the screen.
 test('new look: no page is wider than a phone', async ({ page }) => {
@@ -350,7 +430,7 @@ test.describe('new look on desktop', () => {
   test('group admins keep the three admin pages they may open', async ({ page }) => {
     await loginAsGroupAdmin(page);
     await turnOn(page);
-    for (const [link, path] of [['Edit animals', '/admin/animals'], ['Tags', '/admin/animal-tags'], ['Users', '/users']]) {
+    for (const [link, path] of [['Edit animals', '/admin/animals'], ['Manage tags', '/admin/animal-tags'], ['Users', '/users']]) {
       await header(page).getByRole('button', { name: 'My settings' }).click();
       await header(page).getByRole('link', { name: link }).click();
       await expect(page).toHaveURL(path);

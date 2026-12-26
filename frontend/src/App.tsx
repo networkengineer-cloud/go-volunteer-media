@@ -5,7 +5,7 @@ import { SiteSettingsProvider } from './contexts/SiteSettingsContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { useAuth } from './hooks/useAuth';
 import { ToastProvider } from './contexts/ToastContext';
-import { ShellTitleProvider } from './contexts/ShellTitleContext';
+import { ShellHeaderProvider } from './contexts/ShellHeaderContext';
 import { useNewLook } from './hooks/useNewLook';
 import { groupsApi } from './api/client';
 import Navigation from './components/Navigation';
@@ -151,7 +151,7 @@ function App() {
         <SiteSettingsProvider>
           <AuthProvider>
             <ToastProvider>
-              <ShellTitleProvider>
+              <ShellHeaderProvider>
                 <Frame>
                   <Routes>
           <Route
@@ -320,7 +320,7 @@ function App() {
           />
                   </Routes>
                 </Frame>
-              </ShellTitleProvider>
+              </ShellHeaderProvider>
             </ToastProvider>
           </AuthProvider>
         </SiteSettingsProvider>
