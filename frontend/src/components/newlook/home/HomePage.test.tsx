@@ -297,6 +297,15 @@ describe('HomePage: today', () => {
     renderHome();
     expect(await screen.findByText('1 – 2 PM')).toBeInTheDocument();
     vi.setSystemTime(new Date('2026-12-31T15:00:00Z'));
+
+    // The phone wakes up before its network does.
+    const online = vi.mocked(scheduleApi.getOverview).getMockImplementation()!;
+    vi.mocked(scheduleApi.getOverview).mockImplementation(() => Promise.reject(new Error('offline')));
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
+    expect(screen.queryByText('1 – 2 PM')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New muzzles' })).toBeInTheDocument();
+
+    vi.mocked(scheduleApi.getOverview).mockImplementation(online);
     fireEvent(document, new Event('visibilitychange'));
     expect(await screen.findByText('No shift today')).toBeInTheDocument();
     expect(screen.queryByText('1 – 2 PM')).not.toBeInTheDocument();

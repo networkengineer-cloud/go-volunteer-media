@@ -93,8 +93,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
     if (id === undefined || id === animalId) return;
     // What is typed moves along to the other animal, so its draft must not be
     // offered at this one. An untouched form starts over.
-    if (!formRef.current?.isDirty()) setFormFor(id);
-    formRef.current?.discardDraft();
+    if (formRef.current?.isDirty()) formRef.current.discardDraft();
+    else setFormFor(id);
     setAnimalId(id);
   };
 

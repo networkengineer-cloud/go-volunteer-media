@@ -30,6 +30,7 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
   const timeZone = useShelterTimeZone();
   const [loaded, setLoaded] = useState<Today & { groupId: number }>({ ...NOTHING_YET, groupId });
   const controllerRef = useRef<AbortController | null>(null);
+  const shiftsDayRef = useRef<string | null>(null);
 
   const refresh = useCallback(() => {
     controllerRef.current?.abort();
@@ -62,6 +63,7 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
                 wantsCover: status === 'needs_coverage',
               })),
           );
+        shiftsDayRef.current = today;
         show({ shifts: toBlocks(mine) });
       })
       .catch(failed);
@@ -72,17 +74,18 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
   }, [groupId, userId, hasSchedule, timeZone]);
 
   useEffect(() => {
+    shiftsDayRef.current = null;
     refresh();
     return () => controllerRef.current?.abort();
   }, [refresh]);
 
   // Phones keep a page for days, and yesterday's shift would still be "today".
+  // Keeps trying until there is today's: a phone can wake up before its network.
   useEffect(() => {
-    let day = todayInZone(timeZone);
+    if (!hasSchedule) return;
     const checkDay = () => {
-      if (document.hidden || todayInZone(timeZone) === day) return;
-      day = todayInZone(timeZone);
-      setLoaded({ ...NOTHING_YET, groupId });
+      if (document.hidden || shiftsDayRef.current === todayInZone(timeZone)) return;
+      setLoaded((shown) => ({ ...shown, shifts: null }));
       refresh();
     };
     const timer = setInterval(checkDay, 60_000);
@@ -91,7 +94,7 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
       clearInterval(timer);
       document.removeEventListener('visibilitychange', checkDay);
     };
-  }, [refresh, groupId, timeZone]);
+  }, [refresh, hasSchedule, timeZone]);
 
   const today: Today = loaded.groupId === groupId ? loaded : NOTHING_YET;
   return { today, refresh };

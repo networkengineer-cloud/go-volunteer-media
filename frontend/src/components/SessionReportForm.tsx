@@ -27,6 +27,18 @@ export interface SessionReportFormHandle {
 
 type FormMode = 'quick' | 'structured';
 
+interface SessionFields {
+  sessionGoal: string;
+  sessionOutcome: string;
+  behaviorNotes: string;
+  medicalNotes: string;
+  sessionRating: number;
+  otherNotes: string;
+  sessionDate: string;
+  sessionStartTime: string;
+  sessionEndTime: string;
+}
+
 const FIELD_LIMITS = {
   session_goal: 200,
   session_outcome: 2000,
@@ -69,12 +81,26 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   const [medicalNotes, setMedicalNotes] = useState('');
   const [sessionRating, setSessionRating] = useState<number>(0);
   const [otherNotes, setOtherNotes] = useState('');
-  const [openedOn] = useState(getTodayDate);
-  const [sessionDate, setSessionDate] = useState(openedOn);
+  const [sessionDate, setSessionDate] = useState<string>(getTodayDate);
   const [sessionStartTime, setSessionStartTime] = useState('');
   const [sessionEndTime, setSessionEndTime] = useState('');
   const [draftSaved, setDraftSaved] = useState(false);
   const [showRestoreDraft, setShowRestoreDraft] = useState(false);
+  // The session as the form was opened with, or as a draft was restored.
+  const [unchanged, setUnchanged] = useState<SessionFields>(() => {
+    const session = editingComment?.metadata;
+    return {
+      sessionGoal: session?.session_goal || '',
+      sessionOutcome: session?.session_outcome || '',
+      behaviorNotes: session?.behavior_notes || '',
+      medicalNotes: session?.medical_notes || '',
+      sessionRating: session?.session_rating || 0,
+      otherNotes: session?.other_notes || '',
+      sessionDate: session ? session.session_date || '' : sessionDate,
+      sessionStartTime: session?.session_start_time || '',
+      sessionEndTime: session?.session_end_time || '',
+    };
+  });
   
   // Track which tags were auto-applied vs manually selected
   const [autoAppliedTags, setAutoAppliedTags] = useState<number[]>([]);
@@ -145,6 +171,8 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     const state = stateRef.current;
     const key = draftKeyRef.current;
     if (state.mode !== 'structured' || !key) return; // Only save drafts for structured mode
+    // An earlier draft that nobody restored or dismissed yet is not ours to replace.
+    if (localStorage.getItem(key) && ownDraftRef.current !== key) return;
     
     const draft = {
       sessionGoal: state.sessionGoal,
@@ -186,8 +214,14 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     if (!ownDraftRef.current) return;
     localStorage.removeItem(ownDraftRef.current);
     ownDraftRef.current = null;
-    setShowRestoreDraft(false);
   };
+
+  // What was typed, saved and then erased must not come back.
+  const isSessionEmpty = !(sessionGoal || sessionOutcome || behaviorNotes || medicalNotes || sessionRating > 0 ||
+    otherNotes || sessionStartTime || sessionEndTime);
+  useEffect(() => {
+    if (isSessionEmpty) discardDraft();
+  }, [isSessionEmpty]);
 
   useEffect(removeUnownedSessionDrafts, []);
 
@@ -250,16 +284,28 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   const handleRestoreDraft = () => {
     const draft = restoreDraft();
     if (draft) {
+      const restored: SessionFields = {
+        sessionGoal: draft.sessionGoal || '',
+        sessionOutcome: draft.sessionOutcome || '',
+        behaviorNotes: draft.behaviorNotes || '',
+        medicalNotes: draft.medicalNotes || '',
+        sessionRating: draft.sessionRating || 0,
+        otherNotes: draft.otherNotes || '',
+        sessionDate: draft.sessionDate || getTodayDate(),
+        sessionStartTime: draft.sessionStartTime || '',
+        sessionEndTime: draft.sessionEndTime || '',
+      };
       setMode('structured');
-      setSessionGoal(draft.sessionGoal || '');
-      setSessionOutcome(draft.sessionOutcome || '');
-      setBehaviorNotes(draft.behaviorNotes || '');
-      setMedicalNotes(draft.medicalNotes || '');
-      setSessionRating(draft.sessionRating || 0);
-      setOtherNotes(draft.otherNotes || '');
-      setSessionDate(draft.sessionDate || getTodayDate());
-      setSessionStartTime(draft.sessionStartTime || '');
-      setSessionEndTime(draft.sessionEndTime || '');
+      setSessionGoal(restored.sessionGoal);
+      setSessionOutcome(restored.sessionOutcome);
+      setBehaviorNotes(restored.behaviorNotes);
+      setMedicalNotes(restored.medicalNotes);
+      setSessionRating(restored.sessionRating);
+      setOtherNotes(restored.otherNotes);
+      setSessionDate(restored.sessionDate);
+      setSessionStartTime(restored.sessionStartTime);
+      setSessionEndTime(restored.sessionEndTime);
+      setUnchanged(restored);
       ownDraftRef.current = draftKey;
       setShowRestoreDraft(false);
     }
@@ -470,19 +516,19 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   );
 
   const isDirty = () => {
-    const before = editingComment?.metadata;
+    const textBefore = editingComment && !editingComment.metadata ? editingComment.content || '' : '';
     const same =
-      commentText === (editingComment && !before ? editingComment.content || '' : '') &&
+      commentText === textBefore &&
       commentImage === (editingComment?.image_url || '') &&
-      sessionGoal === (before?.session_goal || '') &&
-      sessionOutcome === (before?.session_outcome || '') &&
-      behaviorNotes === (before?.behavior_notes || '') &&
-      medicalNotes === (before?.medical_notes || '') &&
-      sessionRating === (before?.session_rating || 0) &&
-      otherNotes === (before?.other_notes || '') &&
-      sessionDate === (before ? before.session_date || '' : openedOn) &&
-      sessionStartTime === (before?.session_start_time || '') &&
-      sessionEndTime === (before?.session_end_time || '');
+      sessionGoal === unchanged.sessionGoal &&
+      sessionOutcome === unchanged.sessionOutcome &&
+      behaviorNotes === unchanged.behaviorNotes &&
+      medicalNotes === unchanged.medicalNotes &&
+      sessionRating === unchanged.sessionRating &&
+      otherNotes === unchanged.otherNotes &&
+      sessionDate === unchanged.sessionDate &&
+      sessionStartTime === unchanged.sessionStartTime &&
+      sessionEndTime === unchanged.sessionEndTime;
     // The form itself drops tags that no longer exist, and adds some.
     const tagsBefore = (editingComment?.tags ?? []).map(t => t.id).filter(id => availableTags.some(t => t.id === id));
     const tagsNow = selectedTags.filter(id => tagsBefore.includes(id) || !autoAppliedTags.includes(id));
@@ -497,7 +543,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
         <div className="draft-restore-prompt" role="alert">
           <div className="draft-prompt-content">
             <span className="draft-icon">📝</span>
-            <span className="draft-text">You have an unsaved draft from a previous session.</span>
+            <span className="draft-text">
+              You have an unsaved draft from a previous session.
+              {isDirty() && ' Restoring it replaces what you entered now.'}
+            </span>
           </div>
           <div className="draft-prompt-actions">
             <button

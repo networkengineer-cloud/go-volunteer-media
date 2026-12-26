@@ -97,6 +97,40 @@ describe('SessionReportForm drafts', () => {
   });
 });
 
+describe('SessionReportForm with an earlier draft still on offer', () => {
+  it('does not write over it, and says what restoring does', () => {
+    saveEarlierDraft(BELLA, 'Muzzle training');
+    render(form());
+    expect(screen.queryByText(/replaces what you entered/)).not.toBeInTheDocument();
+    type('Yard time');
+    autosave();
+    expect(saved(BELLA)).toEqual({ sessionGoal: 'Muzzle training' });
+    expect(screen.getByText(/replaces what you entered/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    autosave();
+    expect(saved(BELLA)).toMatchObject({ sessionGoal: 'Yard time' });
+  });
+
+  it('keeps it when a note is moved to its animal', () => {
+    saveEarlierDraft(ZEUS, 'Muzzle training');
+    const { rerender } = render(form());
+    type('Yard time');
+    rerender(form({ animalId: ZEUS }));
+    autosave();
+    expect(saved(ZEUS)).toEqual({ sessionGoal: 'Muzzle training' });
+  });
+});
+
+it('SessionReportForm forgets a draft that was erased again', () => {
+  render(form());
+  type('Yard time');
+  autosave();
+  expect(saved(BELLA)).not.toBeNull();
+  type('');
+  expect(saved(BELLA)).toBeNull();
+});
+
 describe('SessionReportForm handle', () => {
   const ref = createRef<SessionReportFormHandle>();
 
@@ -105,10 +139,20 @@ describe('SessionReportForm handle', () => {
     render(form({ ref }));
     act(() => ref.current!.discardDraft());
     expect(saved(BELLA)).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     type('Yard time');
     autosave();
     act(() => ref.current!.discardDraft());
     expect(saved(BELLA)).toBeNull();
+  });
+
+  it('is not dirty when a draft was only looked at', () => {
+    saveEarlierDraft(BELLA, 'Muzzle training');
+    render(form({ ref }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Draft' }));
+    expect(ref.current!.isDirty()).toBe(false);
+    type('Muzzle training, day 2');
+    expect(ref.current!.isDirty()).toBe(true);
   });
 
   it('is dirty after a tap as well as after typing', () => {
