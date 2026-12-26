@@ -128,3 +128,57 @@ test('a mistyped current password signs nobody out', async ({ page, context }) =
   await expect(otherTab).toHaveURL(/\/settings/);
   await expect(otherTab.locator('#email')).toHaveValue('half-typed');
 });
+
+test("a tab that can't load the account signs nobody out", async ({ page, context }) => {
+  await login(page, testUsers.volunteer);
+  await page.goto('/settings');
+  await expect(page.locator('#email')).toHaveValue(/@/);
+  await page.locator('#email').fill('half-typed');
+
+  const otherTab = await context.newPage();
+  await otherTab.route('**/api/me', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+  await otherTab.goto('/settings');
+  const retry = otherTab.getByRole('button', { name: 'Try Again' });
+  await expect(retry).toBeVisible();
+
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(page.locator('#email')).toHaveValue('half-typed');
+
+  await otherTab.unroute('**/api/me');
+  await retry.click();
+  await expect(otherTab.locator('#email')).toHaveValue(/@/);
+  await expect(otherTab).toHaveURL(/\/settings/);
+});
+
+test('when the session expires, every tab says so and comes back to its page', async ({ page, context }) => {
+  await login(page, testUsers.volunteer);
+  const otherTab = await context.newPage();
+  await otherTab.goto('/settings');
+  await expect(otherTab.locator('#email')).toHaveValue(/@/);
+
+  await page.route('**/api/me', (route) => route.fulfill({ status: 401, json: { error: 'expired' } }));
+  await page.goto('/dashboard');
+  for (const tab of [page, otherTab]) {
+    await expect(tab).toHaveURL(/\/login\?expired=true/);
+    await expect(tab.locator('.session-expired-notice')).toBeVisible();
+  }
+
+  await page.unroute('**/api/me');
+  await page.locator('#username').fill(testUsers.volunteer.username);
+  await page.locator('#password').fill(testUsers.volunteer.password);
+  await page.getByRole('button', { name: /^login$/i }).click();
+  await expect(otherTab).toHaveURL(/\/settings/);
+  await expect(otherTab.locator('#email')).toHaveValue(/@/);
+});
+
+test('after a logout, the other tab does not come back to its page', async ({ page, context }) => {
+  await login(page, testUsers.volunteer);
+  const otherTab = await context.newPage();
+  await otherTab.goto('/settings');
+  await expect(otherTab.locator('#email')).toHaveValue(/@/);
+
+  await page.getByRole('button', { name: /^logout$/i }).click();
+  await expect(otherTab).toHaveURL(/\/login$/);
+  await expect(otherTab.locator('.session-expired-notice')).toHaveCount(0);
+  expect(await otherTab.evaluate(() => sessionStorage.getItem('redirectAfterLogin'))).toBeNull();
+});

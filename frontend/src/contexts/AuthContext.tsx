@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { authApi } from '../api/client';
 import type { User } from '../api/client';
 import { clearPreviewRoleState } from '../utils/previewRole';
-import { isSamePerson } from '../utils/sessionToken';
+import { isSamePerson, markSessionExpired } from '../utils/sessionToken';
+import ErrorState from '../components/ErrorState';
 import LoadingSpinner from '../components/LoadingSpinner';
 
 interface AuthContextType {
@@ -37,10 +38,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // slow /me response for an earlier login can be told apart and ignored.
   const currentToken = useRef(token);
   const [isReloading, setIsReloading] = useState(false);
+  // Signed in, but the server couldn't say as whom.
+  const [loadFailed, setLoadFailed] = useState(false);
+  // login() has its own answer to a failed /me.
+  const isLoggingIn = useRef(false);
 
   const startSession = (newToken: string) => {
     currentToken.current = newToken;
     setToken(newToken);
+    setLoadFailed(false);
+    markSessionExpired(false);
     try {
       localStorage.setItem('token', newToken);
     } catch {
@@ -53,6 +60,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     currentToken.current = null;
     setToken(null);
     setUser(null);
+    setLoadFailed(false);
     clearPreviewRoleState();
   };
 
@@ -107,7 +115,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     // If we already have a user (e.g. immediately after login/register),
     // don't refetch on mount/rehydration.
-    if (user) {
+    if (user || loadFailed) {
       setIsLoading(false);
       return;
     }
@@ -118,8 +126,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       .then((response) => {
         if (currentToken.current === token) setUser(response.data);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (currentToken.current !== token) return;
+        const refused = (err as { response?: { status?: number } })?.response?.status === 401;
         try {
           const stored = localStorage.getItem('token');
           if (stored && stored !== token) {
@@ -127,16 +136,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             reloadAs(stored);
             return;
           }
-          localStorage.removeItem('token');
+          if (refused) localStorage.removeItem('token');
         } catch {
           // ignore storage errors
         }
-        endSession();
+        if (refused) {
+          endSession();
+        } else if (!isLoggingIn.current) {
+          // Offline, or the server is restarting. The token is still good, and
+          // removing it would sign out every other tab too.
+          setLoadFailed(true);
+        }
       })
       .finally(() => {
         if (currentToken.current === token) setIsLoading(false);
       });
-  }, [token, user]);
+  }, [token, user, loadFailed]);
 
   const login = async (username: string, password: string) => {
     const response = await authApi.login(username, password);
@@ -144,10 +159,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     
     // Fetch the full user data after login to ensure groups are populated
     let loggedInUser = response.data.user;
+    isLoggingIn.current = true;
     try {
       loggedInUser = (await authApi.getCurrentUser()).data;
     } catch {
       // Fallback to the login response user if getCurrentUser fails
+    } finally {
+      isLoggingIn.current = false;
     }
     if (currentToken.current === response.data.token) setUser(loggedInUser);
   };
@@ -160,12 +178,33 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const logout = () => {
     endSession();
+    markSessionExpired(false);
     try {
       localStorage.removeItem('token');
     } catch {
       // ignore storage errors
     }
   };
+
+  const retryLoading = () => {
+    setIsLoading(true);
+    setLoadFailed(false);
+  };
+
+  let content = children;
+  if (isReloading) {
+    content = <LoadingSpinner />;
+  } else if (loadFailed && !user) {
+    content = (
+      <ErrorState
+        title="We couldn't load your account"
+        message="You're still signed in. Check your connection and try again."
+        onRetry={retryLoading}
+        onGoBack={logout}
+        goBackLabel="Log Out"
+      />
+    );
+  }
 
   return (
     <AuthContext.Provider
@@ -181,7 +220,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isGroupAdmin: user?.is_group_admin || false,
       }}
     >
-      {isReloading ? <LoadingSpinner /> : children}
+      {content}
     </AuthContext.Provider>
   );
 };

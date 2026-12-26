@@ -16,3 +16,28 @@ export function isSamePerson(a: string | null, b: string | null): boolean {
   const id = tokenUserId(a);
   return id !== null && id === tokenUserId(b);
 }
+
+// Why the shared token went away. Set when the server refused it, so tabs that
+// follow the sign-out can say so and come back to their page after login, which
+// they must not do after a logout: someone else may be next at the device.
+const expiredKey = 'sessionExpired';
+
+export function markSessionExpired(expired: boolean): void {
+  try {
+    if (expired) {
+      localStorage.setItem(expiredKey, 'true');
+    } else {
+      localStorage.removeItem(expiredKey);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function sessionHasExpired(): boolean {
+  try {
+    return localStorage.getItem(expiredKey) === 'true';
+  } catch {
+    return false;
+  }
+}

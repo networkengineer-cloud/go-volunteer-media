@@ -61,6 +61,7 @@ export const groupAdminApi = {
 };
 import axios from 'axios';
 import { clearPreviewRoleState } from '../utils/previewRole';
+import { markSessionExpired } from '../utils/sessionToken';
 
 const api = axios.create({
   baseURL: '/api',
@@ -87,7 +88,8 @@ api.interceptors.response.use(
       const sent = error.config?.headers?.Authorization;
       if (stored && sent && sent !== 'Bearer ' + stored) return Promise.reject(error);
 
-      // Clear invalid token
+      // Clear invalid token. Other tabs act as soon as it goes, so say why first.
+      markSessionExpired(true);
       localStorage.removeItem('token');
       clearPreviewRoleState();
 

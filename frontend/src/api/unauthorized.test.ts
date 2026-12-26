@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import api, { authApi } from './client';
+import { sessionHasExpired } from '../utils/sessionToken';
 
 describe('a 401 response', () => {
   const location = { pathname: '/settings', search: '', href: '' };
@@ -30,12 +31,14 @@ describe('a 401 response', () => {
     await expect(api.get('/me')).rejects.toThrow('refused');
     expect(localStorage.getItem('token')).toBeNull();
     expect(location.href).toBe('/login?expired=true');
+    expect(sessionHasExpired()).toBe(true); // for the other tabs
   });
 
   it('keeps a login that replaced the refused token meanwhile', async () => {
     refuseAfter(() => localStorage.setItem('token', 'new'));
     await expect(api.get('/me')).rejects.toThrow('refused');
     expect(localStorage.getItem('token')).toBe('new');
+    expect(sessionHasExpired()).toBe(false);
     expect(location.href).toBe('');
   });
 
