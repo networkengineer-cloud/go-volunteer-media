@@ -2,7 +2,8 @@ import React, { useState, useEffect, useImperativeHandle, useRef, useMemo } from
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import {
-  latestSessionDraft, newSessionDraftKey, readSessionDraft, removeUnownedSessionDrafts, sessionDraftPrefix,
+  latestSessionDraft, moveSessionDraft, newSessionDraftKey, readSessionDraft, removeUnownedSessionDrafts,
+  sessionDraftPrefix,
 } from '../utils/sessionDraft';
 import './SessionReportForm.css';
 
@@ -219,17 +220,12 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   useEffect(() => {
     if (isEditMode) return; // Don't restore drafts when editing
     
+    setOfferedDraft(draftPrefix && latestSessionDraft(draftPrefix));
     if (!draftPrefix) return;
-    setOfferedDraft(latestSessionDraft(draftPrefix));
 
     // What was typed moved along to this animal, and so does its draft.
     const own = ownDraftRef.current;
-    const stored = own && localStorage.getItem(own);
-    if (own && stored && !own.startsWith(draftPrefix)) {
-      ownDraftRef.current = newSessionDraftKey(draftPrefix);
-      localStorage.setItem(ownDraftRef.current, stored);
-      localStorage.removeItem(own);
-    }
+    if (own && !own.startsWith(draftPrefix)) ownDraftRef.current = moveSessionDraft(own, draftPrefix);
   }, [isEditMode, draftPrefix]);
 
   // Pre-fill form when editingComment changes

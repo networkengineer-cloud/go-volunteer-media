@@ -45,6 +45,22 @@ export function latestSessionDraft(prefix: string): string | null {
   return null;
 }
 
+// Moves a draft to another animal of the same person. Returns its new key, or null
+// if there is no draft any more: someone else's is only removed.
+export function moveSessionDraft(key: string, prefix: string): string | null {
+  const person = (of: string) => of.split(':')[1];
+  const stored = localStorage.getItem(key);
+  localStorage.removeItem(key); // first, as there may be no room for two
+  if (!stored || person(key) !== person(prefix)) return null;
+  const moved = newSessionDraftKey(prefix);
+  try {
+    localStorage.setItem(moved, stored);
+    return moved;
+  } catch {
+    return null; // still in the form, which saves it again later
+  }
+}
+
 // Drafts used to be kept by animal alone, so nobody can tell whose they are.
 export function removeUnownedSessionDrafts() {
   storedKeys().filter((key) => /^session_draft_\d+$/.test(key)).forEach((key) => localStorage.removeItem(key));

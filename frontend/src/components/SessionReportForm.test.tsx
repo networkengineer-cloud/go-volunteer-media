@@ -147,6 +147,41 @@ describe('SessionReportForm with an earlier draft still on offer', () => {
     expect(saved(BELLA)).toEqual(['Yard time, longer', 'Other tab']);
   });
 
+  it('follows the note also when another tab dismissed it before', () => {
+    const { rerender } = render(form());
+    type('Yard time');
+    autosave();
+    localStorage.clear();
+    rerender(form({ animalId: ZEUS }));
+    autosave();
+    expect(saved(BELLA)).toEqual([]);
+    expect(saved(ZEUS)).toEqual(['Yard time']);
+  });
+
+  it('keeps the form when there is no room to move it', () => {
+    const { rerender } = render(form());
+    type('Yard time');
+    autosave();
+    const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    rerender(form({ animalId: ZEUS }));
+    full.mockRestore();
+    expect(goal()).toHaveValue('Yard time');
+    autosave();
+    expect(saved(ZEUS)).toEqual(['Yard time']);
+  });
+
+  it('never passes to another person', () => {
+    const { rerender } = render(form());
+    type('Yard time');
+    autosave();
+    user = { public_id: 'someone-else' };
+    rerender(form());
+    expect(localStorage.length).toBe(0);
+    expect(offer()).not.toBeInTheDocument();
+  });
+
   it('restores what is stored now, not what was when the form opened', () => {
     saveEarlierDraft(BELLA, 'Muzzle training');
     const { unmount } = render(form());
