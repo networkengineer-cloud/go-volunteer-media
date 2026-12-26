@@ -13,6 +13,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/groupme"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -3006,6 +3007,21 @@ func TestReopenCoverageRequest_ByRequesterOnceClaimantIsDeleted(t *testing.T) {
 	}
 	if updated.Status != models.CoverageRequestOpen || updated.ClaimedByUserID != nil {
 		t.Errorf("got status %s, claimed by %v", updated.Status, updated.ClaimedByUserID)
+	}
+}
+
+func TestReopenCoverageRequest_PastDay(t *testing.T) {
+	db := SetupTestDB(t)
+	requester, claimant, group := setupCoverageTestGroup(t, db)
+	today := shelterclock.Today(shelterclock.Location(db))
+	for date, want := range map[time.Time]int{today.AddDate(0, 0, -1): http.StatusConflict, today: http.StatusOK} {
+		row := createOpenCoverageRequest(t, db, group.ID, requester.ID, int(date.Weekday()), 10, date)
+		if err := db.Model(row).Updates(map[string]any{"status": models.CoverageRequestClaimed, "claimed_by_user_id": claimant.ID}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if w := performReopenCoverageRequest(db, claimant.ID, false, group.ID, row.ID); w.Code != want {
+			t.Errorf("%s: got %d, want %d: %s", date.Format("2006-01-02"), w.Code, want, w.Body)
+		}
 	}
 }
 

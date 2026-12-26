@@ -1843,6 +1843,11 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 			c.JSON(http.StatusConflict, gin.H{"error": errRequestNotClaimed.Error()})
 			return
 		}
+		// Reopening tells the whole group, which is no use for a past day.
+		if reqRow.Date.Before(shelterclock.Today(shelterclock.Location(db))) {
+			c.JSON(http.StatusConflict, gin.H{"error": "This shift is in the past"})
+			return
+		}
 
 		isAdminCaller := callerCan(c, db, authz.ManageSchedule, groupIDParam)
 		isOwnClaim := reqRow.ClaimedByUserID != nil && *reqRow.ClaimedByUserID == callerUserID
