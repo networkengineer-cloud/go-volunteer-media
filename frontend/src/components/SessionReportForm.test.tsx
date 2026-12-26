@@ -189,6 +189,10 @@ describe('SessionReportForm with an earlier draft still on offer', () => {
     type("Zeus's yard time");
     autosave();
     expect(saved(BELLA)).toEqual(['Yard time']);
+    // Back at Bella it is still this form's own, not one from earlier.
+    rerender(form());
+    expect(offer()).not.toBeInTheDocument();
+    rerender(form({ animalId: ZEUS }));
     full.mockRestore();
     autosave();
     expect(saved(BELLA)).toEqual([]);

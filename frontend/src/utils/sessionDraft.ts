@@ -45,8 +45,9 @@ export function readSessionDraft(key: string): SessionDraft | null {
   }
 }
 
-export function latestSessionDraft(prefix: string): string | null {
-  const ids = storedKeys().filter((key) => key.startsWith(prefix)).map((key) => Number(key.slice(prefix.length)));
+// The newest one an animal has, apart from the form's own.
+export function latestSessionDraft(prefix: string, own: string | null): string | null {
+  const ids = storedKeys().filter((key) => key.startsWith(prefix) && key !== own).map((key) => Number(key.slice(prefix.length)));
   for (const id of ids.sort((a, b) => b - a)) {
     const key = prefix + id;
     if (readSessionDraft(key)) return key;

@@ -229,8 +229,8 @@ const OnePersonsForm: React.FC<SessionReportFormProps> = ({
   useEffect(() => {
     if (isEditMode) return; // Don't restore drafts when editing
     
-    setOfferedDraft(draftPrefix && latestSessionDraft(draftPrefix));
     if (draftPrefix) moveOwnDraft(draftPrefix);
+    setOfferedDraft(draftPrefix && latestSessionDraft(draftPrefix, ownDraftRef.current));
   }, [isEditMode, draftPrefix]);
 
   // Pre-fill form when editingComment changes
