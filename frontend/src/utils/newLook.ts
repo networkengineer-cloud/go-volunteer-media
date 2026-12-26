@@ -4,6 +4,19 @@ import type { User } from '../api/client';
 // under the user's public_id so people sharing a device each keep their own.
 export const newLookKey = (publicId: string) => `newLook:${publicId}`;
 
+const CHANGED = 'newlookchange';
+
+// Calls back when the choice changes, in this tab or another one. Returns the
+// function that stops it. Components use hooks/useNewLook instead.
+export function onNewLookChange(callback: () => void): () => void {
+  window.addEventListener(CHANGED, callback);
+  window.addEventListener('storage', callback);
+  return () => {
+    window.removeEventListener(CHANGED, callback);
+    window.removeEventListener('storage', callback);
+  };
+}
+
 // Whether this user should get the new look: they are still offered it (the
 // new-look-toggle flag, from GET /me) and they turned it on here. The answer is
 // as fresh as the user passed in: useAuth()'s only updates on reload or login.
@@ -24,6 +37,7 @@ export function saveNewLookChoice(publicId: string, on: boolean): boolean {
     } else {
       localStorage.removeItem(newLookKey(publicId));
     }
+    window.dispatchEvent(new Event(CHANGED));
     return true;
   } catch {
     return false;

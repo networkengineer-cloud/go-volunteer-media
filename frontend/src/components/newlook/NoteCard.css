@@ -1,0 +1,179 @@
+/* The .nl-note ancestor outranks index.css's h3, a and button rules. */
+.nl-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  color: var(--nl-text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.nl-note .nl-note__header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nl-note .nl-note__photo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: var(--nl-line);
+  border-radius: 50%;
+  color: var(--nl-text-secondary);
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.nl-note .nl-note__heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nl-note .nl-note__name {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 15px;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.nl-note .nl-note__name--own {
+  color: var(--nl-link);
+}
+
+.nl-note .nl-note__link {
+  color: inherit;
+}
+
+/* The whole heading opens the animal, so the link doesn't need its own 44px. */
+.nl-note .nl-note__link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.nl-note .nl-note__link:focus-visible {
+  outline: none;
+}
+
+.nl-note .nl-note__link:focus-visible::after {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.nl-note .nl-note__meta {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-note .nl-note__rating {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.nl-note .nl-note__rating--good {
+  background: var(--nl-good-bg);
+  color: var(--nl-good-text);
+}
+
+.nl-note .nl-note__rating--okay {
+  background: var(--nl-okay-bg);
+  color: var(--nl-okay-text);
+}
+
+.nl-note .nl-note__rating--poor {
+  background: var(--nl-poor-bg);
+  color: var(--nl-poor-text);
+}
+
+.nl-note .nl-note__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-note .nl-note__text--cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.nl-note .nl-note__label {
+  margin-right: 6px;
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.nl-note .nl-note__more,
+.nl-note .nl-note__edit {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--nl-link);
+  font: inherit;
+  font-weight: 600;
+}
+
+/* 44px to tap, 32px in the layout. */
+.nl-note .nl-note__more {
+  margin: -6px 0;
+  text-align: left;
+}
+
+.nl-note .nl-note__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-note .nl-note__escalations {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nl-note .nl-note__escalations .nl-note__label {
+  color: var(--nl-danger-text);
+}
+
+.nl-note .nl-note__edit {
+  flex: none;
+  align-self: flex-end;
+  margin: -6px 0;
+  font-size: 13px;
+  text-align: right;
+  text-decoration: underline;
+}
+
+.nl-note .nl-note__more:focus-visible,
+.nl-note .nl-note__edit:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -4px;
+  border-radius: 8px;
+}

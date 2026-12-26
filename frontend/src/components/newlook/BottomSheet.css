@@ -1,0 +1,145 @@
+.nl-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal-backdrop);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--nl-scrim);
+}
+
+/* The .nl-scrim ancestor outranks index.css's h2 and button rules. */
+.nl-scrim .nl-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  /* Leaves a strip of the page to tap. */
+  max-height: calc(100dvh - 36px);
+  padding: 8px 20px 26px;
+  background: var(--nl-card);
+  border-radius: 20px 20px 0 0;
+  color: var(--nl-text);
+  animation: nl-sheet-in 0.25s ease-out;
+}
+
+.nl-scrim .nl-sheet:focus {
+  outline: none;
+}
+
+@keyframes nl-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* 44px to tap, laid over the top padding so the handle takes only its 5px. */
+.nl-scrim .nl-sheet__close {
+  display: flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 44px;
+  margin: -20px 0 -19px;
+  background: none;
+  border: none;
+  color: var(--nl-text-secondary);
+}
+
+.nl-scrim .nl-sheet__close::before {
+  width: 40px;
+  height: 5px;
+  background: var(--nl-control-border);
+  border-radius: 3px;
+  content: '';
+}
+
+.nl-scrim .nl-sheet__close svg {
+  display: none;
+}
+
+.nl-scrim .nl-sheet__close:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -14px;
+  border-radius: 20px;
+}
+
+.nl-scrim .nl-sheet__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-top: 10px;
+}
+
+.nl-scrim .nl-sheet__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 19px;
+}
+
+.nl-scrim .nl-sheet__content {
+  flex: 1;
+  min-height: 0;
+  /* The negative margin keeps focus outlines from being clipped at the sides. */
+  margin: 6px -20px 0;
+  padding: 0 20px;
+  overflow-y: auto;
+}
+
+.nl-scrim .nl-sheet__footer {
+  flex: none;
+  margin: 16px -20px 0;
+  padding: 12px 20px 0;
+  border-top: 1px solid var(--nl-line);
+}
+
+@media (min-width: 900px) {
+  .nl-scrim {
+    align-items: center;
+  }
+
+  .nl-scrim .nl-sheet {
+    padding-top: 14px;
+    padding-bottom: 20px;
+    border-radius: 20px;
+    animation: none;
+  }
+
+  .nl-scrim .nl-sheet__close {
+    position: absolute;
+    top: 14px;
+    right: 12px;
+    width: 44px;
+    margin: 0;
+  }
+
+  .nl-scrim .nl-sheet__close::before {
+    display: none;
+  }
+
+  .nl-scrim .nl-sheet__close svg {
+    display: block;
+  }
+
+  .nl-scrim .nl-sheet__close:focus-visible {
+    outline-offset: -4px;
+  }
+
+  .nl-scrim .nl-sheet__header {
+    margin-top: 0;
+    padding-right: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nl-scrim .nl-sheet {
+    animation: none;
+  }
+}

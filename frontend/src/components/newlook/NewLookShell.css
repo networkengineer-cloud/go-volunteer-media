@@ -1,0 +1,246 @@
+/*
+ * Phones get a header with the title and a bottom nav; from 900px, where the
+ * whole bar fits, one top bar. Selectors carry an .nl-bar or .nl-bottom ancestor
+ * to outrank index.css, which styles every link and button (a:hover and so on).
+ */
+.nl-skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-tooltip);
+  display: flex;
+  align-items: center;
+  padding: 0 1rem;
+  background: var(--nl-card);
+  border-radius: 0 0 6px 0;
+  color: var(--nl-link);
+  font-weight: 600;
+  transform: translateY(-100%);
+}
+
+.nl-skip-link:focus {
+  transform: none;
+}
+
+.nl-bar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  min-height: 60px;
+  padding: 8px 16px;
+  background: var(--nl-header);
+  color: var(--nl-header-text);
+}
+
+.nl-bar--tall {
+  min-height: 68px;
+}
+
+.nl-bar .nl-bar__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nl-bar--tall .nl-bar__title {
+  font-size: 19px;
+}
+
+.nl-bar .nl-bar__back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -12px;
+  background: none;
+  border: none;
+  color: inherit;
+}
+
+.nl-bar__desktop {
+  display: none;
+}
+
+.nl-bar .nl-bar__back:focus-visible,
+.nl-bar .nl-bar__group:focus-visible,
+.nl-bar .nl-bar__item:focus-visible {
+  outline: 2px solid var(--nl-header-text);
+  outline-offset: -4px;
+  border-radius: 6px;
+}
+
+.nl-bottom {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 100;
+  display: flex;
+  box-sizing: border-box;
+  height: 76px;
+  padding: 0 8px 12px;
+  background: var(--nl-nav);
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-bottom .nl-bottom__item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding-top: 8px;
+  color: var(--nl-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.nl-bottom .nl-bottom__item--active {
+  color: var(--nl-link);
+}
+
+.nl-bottom .nl-bottom__item:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -3px;
+  border-radius: 10px;
+}
+
+.nl-main {
+  box-sizing: border-box;
+  min-height: calc(100dvh - 60px);
+  /* Room to scroll the last line clear of the bottom nav. */
+  padding-bottom: 76px;
+  background: var(--nl-page);
+}
+
+@media (max-width: 899px) {
+  /* Some of today's pages are wider than a phone. The browser would then lay out
+     the fixed bottom nav at that width, with More off the screen. */
+  .nl-main .group-header-title,
+  .nl-main .header-actions {
+    flex-wrap: wrap;
+  }
+
+  .nl-main .filter-group {
+    max-width: 100%;
+  }
+
+  .nl-main .groups-table {
+    min-width: 0;
+  }
+
+  /* The dog page's button floats where the bottom nav is. */
+  .nl-main .btn-scroll-to-top-floating {
+    bottom: calc(76px + 1rem);
+  }
+}
+
+@media (min-width: 900px) {
+  .nl-bottom,
+  .nl-bar .nl-bar__back,
+  .nl-bar .nl-bar__title {
+    display: none;
+  }
+
+  .nl-main {
+    min-height: calc(100dvh - 55px);
+    padding-bottom: 0;
+  }
+
+  .nl-bar {
+    min-height: 0;
+    padding: 0 32px;
+  }
+
+  .nl-bar__desktop {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 28px;
+    min-width: 0;
+  }
+
+  .nl-bar .nl-bar__group {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    color: inherit;
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.2;
+    text-decoration: none;
+  }
+
+  .nl-bar__items {
+    display: flex;
+    flex: none;
+  }
+
+  .nl-bar__items--end {
+    gap: 14px;
+    margin-left: auto;
+  }
+
+  .nl-bar .nl-bar__item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 55px;
+    padding: 0 14px;
+    background: none;
+    border: solid transparent;
+    border-width: 3px 0;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .nl-bar .nl-bar__item:hover,
+  .nl-bar .nl-bar__item--active {
+    border-bottom-color: currentColor;
+  }
+
+  .nl-account {
+    position: relative;
+  }
+
+  .nl-account__avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .nl-account .nl-account__menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 300px;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .nl-account .nl-account__menu[hidden] {
+    display: none;
+  }
+}

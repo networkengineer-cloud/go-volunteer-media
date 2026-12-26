@@ -1,0 +1,61 @@
+/*
+ * Colors of the new look (utils/newLook.ts), for dark and daylight. They sit on
+ * :root rather than on the shell because dialogs render in a portal on body.
+ * Today's tokens in index.css keep their own dark values, so don't merge the two.
+ */
+:root {
+  --nl-page: #eef2f1;
+  --nl-card: #ffffff;
+  --nl-line: #d5dbd9;
+  --nl-control-border: #6b7280;
+  --nl-header: #006b54;
+  --nl-header-text: #ffffff;
+  --nl-nav: #ffffff;
+  --nl-button: #006b54;
+  --nl-button-text: #ffffff;
+  --nl-link: #006b54;
+  --nl-heading: #111827;
+  --nl-text: #1f2937;
+  --nl-text-secondary: #4b5563;
+  --nl-good-bg: #d1fae5;
+  --nl-good-text: #065f46;
+  --nl-okay-bg: #fef3c7;
+  --nl-okay-text: #92400e;
+  --nl-poor-bg: #fee2e2;
+  --nl-poor-text: #991b1b;
+  --nl-saved-bg: #ecfdf5;
+  --nl-saved-border: #059669;
+  --nl-saved-text: #065f46;
+  --nl-danger-bg: #fee2e2;
+  --nl-danger-border: #dc2626;
+  --nl-danger-text: #b91c1c;
+  --nl-scrim: rgba(0, 0, 0, 0.55);
+}
+
+[data-theme='dark'] {
+  --nl-page: #0d1117;
+  --nl-card: #1c2230;
+  --nl-line: #2d3443;
+  --nl-control-border: #6b7280;
+  --nl-header: #2f7d5c;
+  --nl-header-text: #ffffff;
+  --nl-nav: #151a24;
+  --nl-button: #4fb589;
+  --nl-button-text: #0b2418;
+  --nl-link: #6ee7b7;
+  --nl-heading: #f3f4f6;
+  --nl-text: #d1d5db;
+  --nl-text-secondary: #9ca3af;
+  --nl-good-bg: #14532d;
+  --nl-good-text: #bbf7d0;
+  --nl-okay-bg: #3b2f12;
+  --nl-okay-text: #fcd34d;
+  --nl-poor-bg: #3f1d1d;
+  --nl-poor-text: #fecaca;
+  --nl-saved-bg: #0f2e22;
+  --nl-saved-border: #2f7d5c;
+  --nl-saved-text: #a7f3d0;
+  --nl-danger-bg: #3b1219;
+  --nl-danger-border: #b91c1c;
+  --nl-danger-text: #fca5a5;
+}

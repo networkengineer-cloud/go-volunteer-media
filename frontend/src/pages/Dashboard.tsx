@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useNewLook } from '../hooks/useNewLook';
 import { useSiteSettings } from '../hooks/useSiteSettings';
 import { groupsApi, authApi } from '../api/client';
 import type { Group } from '../api/client';
 import EmptyState from '../components/EmptyState';
+import MorePage from '../components/newlook/MorePage';
 import SkeletonLoader from '../components/SkeletonLoader';
 import './Dashboard.css';
 
@@ -14,6 +16,8 @@ const Dashboard: React.FC = () => {
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
   const { settings } = useSiteSettings();
+  const newLook = useNewLook();
+  const [searchParams] = useSearchParams();
 
   const loadData = useCallback(async () => {
     try {
@@ -75,6 +79,11 @@ const Dashboard: React.FC = () => {
 
   // If no groups, show empty state
   if (groups.length === 0) {
+    // The More page is a tab of the group page, and this person has no group.
+    if (newLook && searchParams.get('view') === 'more') {
+      return <MorePage group={null} groups={[]} />;
+    }
+
     const welcomeIcon = (
       <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />

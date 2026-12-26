@@ -1,0 +1,98 @@
+/* The .nl-rows ancestor makes these outrank index.css, which styles every
+   button, link and select (a:hover, 44px minimums). */
+.nl-rows {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+}
+
+.nl-rows .nl-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 14px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--nl-line);
+  color: var(--nl-heading);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.nl-rows .nl-row:last-child {
+  border-bottom: none;
+}
+
+.nl-rows .nl-row:hover {
+  background: var(--nl-page);
+  color: var(--nl-heading);
+}
+
+/* Inset, because .nl-rows clips what is outside it. */
+.nl-rows .nl-row:focus-visible,
+.nl-rows .nl-row:has(:focus-visible) {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+
+.nl-rows .nl-row--danger,
+.nl-rows .nl-row--danger:hover {
+  color: var(--nl-danger-text);
+}
+
+.nl-rows .nl-row__chevron,
+.nl-rows .nl-row__value,
+.nl-rows .nl-row__badge {
+  margin-left: auto;
+}
+
+.nl-rows .nl-row__chevron {
+  color: var(--nl-text-secondary);
+}
+
+.nl-rows .nl-row__value {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-rows .nl-row__badge {
+  padding: 2px 8px;
+  background: var(--nl-okay-bg);
+  border-radius: 6px;
+  color: var(--nl-okay-text);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+/* A native picker that reads as the row's value. */
+.nl-rows .nl-row__select {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--nl-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align-last: right;
+  text-overflow: ellipsis;
+  appearance: none;
+}
+
+.nl-rows .nl-row__select option {
+  background: var(--nl-card);
+  color: var(--nl-heading);
+}
