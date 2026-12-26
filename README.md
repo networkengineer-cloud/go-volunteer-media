@@ -228,8 +228,8 @@ only remembers the choice on that device for now; the new look comes later.
 3. Open Settings as a targeted person. "Try the new look" is there; for
    everyone else it isn't.
 
-Flag changes show when someone opens Settings or reloads the page. To take the
-switch away from everyone, turn the flag off.
+The switch appears or goes when someone next opens Settings or reloads the page,
+not live. To take the switch away from everyone, turn the flag off.
 
 ## Monitoring (Grafana Cloud)
 

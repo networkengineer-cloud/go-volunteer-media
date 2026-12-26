@@ -5,7 +5,8 @@ import type { User } from '../api/client';
 export const newLookKey = (publicId: string) => `newLook:${publicId}`;
 
 // Whether this user should get the new look: they are still offered it (the
-// new-look-toggle flag, from GET /me) and they turned it on here.
+// new-look-toggle flag, from GET /me) and they turned it on here. The answer is
+// as fresh as the user passed in: useAuth()'s only updates on reload or login.
 export function newLookChosen(user: Pick<User, 'public_id' | 'new_look_available'> | null): boolean {
   if (!user?.new_look_available) return false;
   try {

@@ -215,7 +215,10 @@ flag the frontend needs through an API response. The flags:
   (`frontend/src/utils/newLook.ts`) and changes nothing yet. Whatever renders
   the new look must ask `newLookChosen(user)`, which checks the flag as well as
   the choice, so turning the flag off also ends it for people who opted in.
-  Flag changes show when someone opens Settings or reloads, not live.
+  Flag changes are not live. The switch picks them up when someone opens
+  Settings, which fetches `/api/me` itself. `useAuth()`'s `user` is not
+  refetched then, so `newLookChosen(useAuth().user)` picks them up only on a
+  page reload or the next login.
 
 Optional integrations degrade rather than fail: no `VOYAGE_API_KEY` → search is
 keyword-only; no email config → password reset and notifications are disabled;

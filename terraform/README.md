@@ -237,7 +237,7 @@ sendgrid_api_key = "SG.xxx"  # Mark as sensitive
 jwt_secret = "your-secret"   # Mark as sensitive
 owner_email = "admin@example.com"
 container_image = "ghcr.io/your-org/app:latest"
-launchdarkly_sdk_key = "sdk-xxx" # Optional, mark as sensitive; see docs/MCP.md
+launchdarkly_sdk_key = "sdk-xxx" # Optional, mark as sensitive; see docs/MCP.md and "Offering the Try the new look switch" in README.md
 ```
 
 **Environment Variables** (in HCP Terraform workspace):
