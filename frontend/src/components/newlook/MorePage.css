@@ -1,0 +1,73 @@
+.nl-more {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+/* The header shows the title; this one is for screen readers. */
+.nl-more .nl-more__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Two classes, to outrank a:hover in index.css. */
+.nl-more .nl-more__me {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  color: var(--nl-heading);
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.nl-more .nl-more__me:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+  border-radius: 14px;
+}
+
+.nl-more__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  background: var(--nl-header);
+  border-radius: 50%;
+  color: var(--nl-header-text);
+  font-weight: 700;
+}
+
+.nl-more__who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nl-more__name {
+  overflow-wrap: anywhere;
+}
+
+.nl-more__about {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-more__chevron {
+  color: var(--nl-text-secondary);
+}

@@ -1,0 +1,139 @@
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import type { AnimalComment, SessionMetadata } from '../../api/client';
+import { useShelterTimeZone } from '../../hooks/useShelterTimeZone';
+import { formatDisplayName } from '../../utils/formatName';
+import { noteTime } from './noteTime';
+import './NoteCard.css';
+
+interface NoteCardProps {
+  // A comment, or a comment from the activity feed.
+  note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user'>;
+  // In the feed, whose note it is: the card is headed by the animal, and a long
+  // note is cut. Left out on the animal's own page, where the author heads it.
+  animal?: { name: string; image_url?: string; href: string };
+  // Written by the person looking at it.
+  isOwn?: boolean;
+  onEdit?: () => void;
+}
+
+const RATINGS: Record<number, { label: string; tone: 'good' | 'okay' | 'poor' }> = {
+  1: { label: 'Poor', tone: 'poor' },
+  2: { label: 'Fair', tone: 'okay' },
+  3: { label: 'Okay', tone: 'okay' },
+  4: { label: 'Good', tone: 'good' },
+  5: { label: 'Great', tone: 'good' },
+};
+
+const hasSessionFields = (m: SessionMetadata) =>
+  Boolean(
+    m.session_goal || m.session_outcome || m.behavior_notes || m.medical_notes ||
+    m.session_rating || m.other_notes || m.session_start_time || m.session_end_time,
+  );
+
+const Labelled: React.FC<{ label: string; children: string }> = ({ label, children }) => (
+  <p className="nl-note__text">
+    <span className="nl-note__label">{label}</span>
+    {children}
+  </p>
+);
+
+const CUT_TO_LINES = 4;
+const WORTH_CUTTING = 3; // lines hidden
+
+// "How it went" in the feed: cut to four lines, but only when that hides at
+// least three. How many lines there are depends on the width, so it is measured.
+const LongText: React.FC<{ label: string; children: string }> = ({ label, children }) => {
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const [isLong, setIsLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    const measure = () => {
+      const wasCut = el.classList.contains('nl-note__text--cut');
+      el.classList.add('nl-note__text--cut');
+      const hidden = el.scrollHeight - el.clientHeight;
+      const line = el.clientHeight / CUT_TO_LINES;
+      if (!wasCut) el.classList.remove('nl-note__text--cut');
+      setIsLong(line > 0 && Math.round(hidden / line) >= WORTH_CUTTING);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [children]);
+
+  return (
+    <>
+      <p ref={textRef} className={`nl-note__text ${isLong && !expanded ? 'nl-note__text--cut' : ''}`}>
+        <span className="nl-note__label">{label}</span>
+        {children}
+      </p>
+      {isLong && (
+        <button type="button" className="nl-note__more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </>
+  );
+};
+
+// One note, whether a session report or a plain comment, in the feed or on the
+// animal's page.
+const NoteCard: React.FC<NoteCardProps> = ({ note, animal, isOwn = false, onEdit }) => {
+  const timeZone = useShelterTimeZone();
+  const session = note.metadata && hasSessionFields(note.metadata) ? note.metadata : null;
+  const rating = session?.session_rating ? RATINGS[session.session_rating] : undefined;
+  const author = isOwn ? 'You' : note.user ? formatDisplayName(note.user) : 'Unknown';
+  const time = noteTime(note.created_at, session, timeZone);
+  const Outcome = animal ? LongText : Labelled;
+  const canEdit = isOwn && onEdit;
+
+  return (
+    <article className="nl-note">
+      <div className="nl-note__header">
+        {animal && (
+          animal.image_url
+            ? <img className="nl-note__photo" src={animal.image_url} alt="" />
+            : <span className="nl-note__photo" aria-hidden="true">{animal.name.charAt(0)}</span>
+        )}
+        <div className="nl-note__heading">
+          <h3 className={`nl-note__name ${!animal && isOwn ? 'nl-note__name--own' : ''}`}>
+            {animal ? <Link to={animal.href} className="nl-note__link">{animal.name}</Link> : author}
+          </h3>
+          <span className="nl-note__meta">{animal ? `${author} · ${time}` : time}</span>
+        </div>
+        {rating && <span className={`nl-note__rating nl-note__rating--${rating.tone}`}>{rating.label}</span>}
+      </div>
+
+      {session ? (
+        <>
+          {session.session_goal && <Labelled label="Goal">{session.session_goal}</Labelled>}
+          {session.session_outcome && <Outcome label="How it went">{session.session_outcome}</Outcome>}
+          {session.other_notes && <Labelled label="Other notes">{session.other_notes}</Labelled>}
+        </>
+      ) : (
+        <p className="nl-note__text">{note.content}</p>
+      )}
+
+      {(session?.behavior_notes || session?.medical_notes || canEdit) && (
+        <div className="nl-note__footer">
+          <div className="nl-note__escalations">
+            {session?.behavior_notes && <Labelled label="Behavior escalation">{session.behavior_notes}</Labelled>}
+            {session?.medical_notes && <Labelled label="Medical escalation">{session.medical_notes}</Labelled>}
+          </div>
+          {canEdit && (
+            <button type="button" className="nl-note__edit" onClick={onEdit}>
+              Edit
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+};
+
+export default NoteCard;

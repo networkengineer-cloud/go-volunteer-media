@@ -511,7 +511,7 @@ const Settings: React.FC = () => {
                   <strong>Try the new look</strong>
                 </label>
                 <p className="setting-help">
-                  Nothing changes yet. Turn this on to get the new look on this device when it's ready. Your choice is saved right away.
+                  Turn this on to use the new look on this device. Your choice is saved right away. If nothing changes, reload the page.
                 </p>
               </div>
               <div className="toggle-wrapper">

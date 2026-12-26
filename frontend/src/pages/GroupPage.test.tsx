@@ -828,6 +828,39 @@ describe('GroupPage', () => {
     });
   });
 
+  describe('tab address', () => {
+    const openAt = (search: string) => {
+      const setSearchParams = vi.fn();
+      mockUseSearchParams.mockReturnValue([new URLSearchParams(search), setSearchParams]);
+      renderGroupPage();
+      return setSearchParams;
+    };
+    const selectedTab = async () => (await screen.findByRole('tab', { selected: true })).textContent;
+
+    beforeEach(() => {
+      vi.mocked(groupsApi.getActivityFeed).mockResolvedValue({
+        data: { items: [], total: 0, limit: 20, offset: 0, hasMore: false },
+      } as unknown as AxiosResponse);
+    });
+
+    it('writes the tab to the address when it changes, and not otherwise', async () => {
+      const setSearchParams = openAt('view=animals');
+      fireEvent.click(await screen.findByRole('tab', { name: /animals/i }));
+      expect(setSearchParams).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('tab', { name: /activity feed/i }));
+      expect(setSearchParams).toHaveBeenCalledExactlyOnceWith({ view: 'activity' });
+    });
+
+    it.each(['', 'view=nonsense', 'view=more', 'view=schedule', 'view=protocols'])(
+      'opens the activity feed for "%s" when the group has no such tab',
+      async (search) => {
+        openAt(search);
+        expect(await selectedTab()).toBe('Activity Feed');
+      },
+    );
+  });
+
   describe('scheduling toggle', () => {
     it('does not show the Schedule tab when scheduling is disabled for the group', async () => {
       renderGroupPage();

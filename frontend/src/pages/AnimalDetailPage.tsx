@@ -4,6 +4,7 @@ import { animalsApi, animalCommentsApi, commentTagsApi, groupsApi, scriptsApi } 
 import type { Animal, AnimalComment, CommentTag, CommentHistory, Group, GroupMembership, SessionMetadata, Script } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { useShellTitle } from '../hooks/useShellTitle';
 import { formatCalendarDate, formatQuarantineEndDate, calculateAge, formatAge } from '../utils/dateUtils';
 import { formatDisplayName } from '../utils/formatName';
 import { formatAnimalStatus } from '../utils/animalUtils';
@@ -38,6 +39,7 @@ const AnimalDetailPage: React.FC = () => {
   const { isAdmin, user } = useAuth();
   const toast = useToast();
   const [animal, setAnimal] = useState<Animal | null>(null);
+  useShellTitle(animal?.name);
   const [group, setGroup] = useState<Group | null>(null);
   const [membership, setMembership] = useState<GroupMembership | null>(null);
   const [comments, setComments] = useState<AnimalComment[]>([]);

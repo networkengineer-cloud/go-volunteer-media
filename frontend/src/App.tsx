@@ -5,8 +5,11 @@ import { SiteSettingsProvider } from './contexts/SiteSettingsContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { useAuth } from './hooks/useAuth';
 import { ToastProvider } from './contexts/ToastContext';
+import { ShellTitleProvider } from './contexts/ShellTitleContext';
+import { useNewLook } from './hooks/useNewLook';
 import { groupsApi } from './api/client';
 import Navigation from './components/Navigation';
+import NewLookShell from './components/newlook/NewLookShell';
 import LoadingSpinner from './components/LoadingSpinner';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -128,6 +131,19 @@ const UsersRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
+// What surrounds every page: today's navigation bar, or the new look's shell.
+const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const newLook = useNewLook();
+  return (
+    <>
+      {newLook ? <NewLookShell /> : <Navigation />}
+      <main id="main-content" role="main" className={newLook ? 'nl-main' : undefined}>
+        {children}
+      </main>
+    </>
+  );
+};
+
 function App() {
   return (
     <BrowserRouter>
@@ -135,9 +151,9 @@ function App() {
         <SiteSettingsProvider>
           <AuthProvider>
             <ToastProvider>
-              <Navigation />
-              <main id="main-content" role="main">
-                <Routes>
+              <ShellTitleProvider>
+                <Frame>
+                  <Routes>
           <Route
             path="/"
             element={
@@ -302,8 +318,9 @@ function App() {
               </UsersRoute>
             }
           />
-                </Routes>
-              </main>
+                  </Routes>
+                </Frame>
+              </ShellTitleProvider>
             </ToastProvider>
           </AuthProvider>
         </SiteSettingsProvider>

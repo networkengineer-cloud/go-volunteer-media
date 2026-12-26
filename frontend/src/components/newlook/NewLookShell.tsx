@@ -1,0 +1,183 @@
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { groupsApi } from '../../api/client';
+import type { Group } from '../../api/client';
+import { ShellTitleContext } from '../../contexts/ShellTitleContext';
+import { useAuth } from '../../hooks/useAuth';
+import { groupViewPath, resolveGroupView } from '../../utils/groupView';
+import type { GroupView } from '../../utils/groupView';
+import AccountMenu from './AccountMenu';
+import { AnimalsIcon, BackIcon, HomeIcon, MoreIcon, ScheduleIcon } from './icons';
+import './NewLookShell.css';
+
+const VIEW_TITLES: Partial<Record<GroupView, string>> = {
+  animals: 'Animals',
+  protocols: 'Scripts',
+  members: 'Members',
+  documents: 'Documents',
+  schedule: 'Schedule',
+  more: 'More',
+};
+
+const PAGE_TITLES: Record<string, string> = {
+  '/settings': 'My settings',
+  '/users': 'Admin · Users',
+  '/admin/dashboard': 'Admin',
+  '/admin/groups': 'Admin · Groups',
+  '/admin/site-settings': 'Admin · Site settings',
+  '/admin/api-tokens': 'Admin · API tokens',
+  '/admin/animal-tags': 'Admin · Tags',
+  '/admin/animals': 'Admin · Animals',
+  '/oauth/authorize': 'Connect Claude',
+};
+
+const isAdminPage = (path: string) => path === '/users' || path.startsWith('/admin/');
+
+// The new look's frame around every signed-in page: a header with the title and
+// a bottom nav on phones, one bar on desktop. CSS shows one or the other.
+const NewLookShell: React.FC = () => {
+  const { user, isAdmin } = useAuth();
+  const { title: pageTitle } = useContext(ShellTitleContext);
+  const { pathname, search, key } = useLocation();
+  const navigationType = useNavigationType();
+  const navigate = useNavigate();
+  const [loadedGroups, setLoadedGroups] = useState<Group[] | null>(null);
+
+  // Again on every page, so a new group or a changed setting shows up.
+  useEffect(() => {
+    let current = true;
+    groupsApi
+      .getAll()
+      .then(({ data }) => current && setLoadedGroups(data))
+      .catch((error) => console.error('Failed to load groups:', error));
+    return () => {
+      current = false;
+    };
+  }, [pathname]);
+
+  // The shell sits above the routes, so it can't use their params.
+  const [, addressGroup, animalPage] = pathname.match(/^\/groups\/(\d+)(\/animals\/.+)?/) ?? [];
+  const addressId = addressGroup ? Number(addressGroup) : undefined;
+
+  // The person's own groups come with their account. A site admin's list has the rest.
+  const groups = loadedGroups ?? user?.groups ?? [];
+  const fallback = groups.find((g) => g.id === user?.default_group_id) ?? groups[0];
+  const group = groups.find((g) => g.id === addressId) ?? (addressId && !loadedGroups ? undefined : fallback);
+  const groupId = group?.id ?? addressId ?? user?.default_group_id;
+
+  const onGroupPage = addressId !== undefined && !animalPage;
+  const onDashboard = pathname === '/dashboard';
+  const view =
+    onGroupPage || onDashboard
+      ? resolveGroupView(new URLSearchParams(search).get('view'), { group: group ?? null, isMember: true, newLook: true })
+      : undefined;
+
+  // A new page or tab opens at its top. Back is left to the browser.
+  const place = `${pathname} ${view}`;
+  const lastPlace = useRef(place);
+  useLayoutEffect(() => {
+    if (lastPlace.current === place) return;
+    lastPlace.current = place;
+    if (navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [place, navigationType]);
+
+  if (!user) return null;
+
+  // Without a group, the dashboard stands in for its page.
+  const to = (target: GroupView) => {
+    if (groupId) return groupViewPath(groupId, target);
+    return target === 'more' ? '/dashboard?view=more' : '/dashboard';
+  };
+  const activeView = view ?? (animalPage ? 'animals' : undefined);
+  const inMore = activeView !== undefined && !['activity', 'animals', 'schedule'].includes(activeView);
+  const onAdminPage = isAdminPage(pathname);
+  const onAccountPage = pathname === '/settings' || pathname.startsWith('/users/');
+
+  let title = pageTitle ?? PAGE_TITLES[pathname] ?? '';
+  if (view) title = VIEW_TITLES[view] ?? group?.name ?? '';
+  else if (!title && animalPage) title = animalPage.endsWith('/new') ? 'Add animal' : 'Animal';
+  else if (!title && onAccountPage) title = 'Profile';
+
+  // The pages in the bottom nav have no Back. The others go back to wherever the
+  // person came from, or up a level if they opened the page directly.
+  const hasBack = !view || ['protocols', 'members', 'documents'].includes(view);
+  const goBack = () => {
+    const openedDirectly = key === 'default';
+    if (openedDirectly) navigate(to(animalPage ? 'animals' : 'more'), { replace: true });
+    else navigate(-1);
+  };
+
+  const tab = (target: GroupView, active: boolean, className: string, children: React.ReactNode) => (
+    // Replacing the address we are already on keeps Back useful.
+    <Link
+      to={to(target)}
+      replace={view === target}
+      className={`${className} ${active ? `${className}--active` : ''}`}
+      aria-current={active ? 'page' : undefined}
+    >
+      {children}
+    </Link>
+  );
+  const barTab = (target: GroupView, label: string) => tab(target, activeView === target, 'nl-bar__item', label);
+
+  const showSchedule = group?.scheduling_enabled;
+
+  return (
+    <>
+      <a href="#main-content" className="nl-skip-link">
+        Skip to main content
+      </a>
+
+      <header className={`nl-bar ${view === 'activity' || view === 'more' ? 'nl-bar--tall' : ''}`}>
+        {hasBack && (
+          <button type="button" className="nl-bar__back" aria-label="Back" onClick={goBack}>
+            <BackIcon />
+          </button>
+        )}
+        <span className="nl-bar__title">{title}</span>
+
+        <div className="nl-bar__desktop">
+          <Link to={to('activity')} className="nl-bar__group">
+            {group?.name}
+          </Link>
+          <nav className="nl-bar__items" aria-label="Main navigation">
+            {barTab('activity', 'Home')}
+            {groupId && barTab('animals', 'Animals')}
+            {showSchedule && barTab('schedule', 'Schedule')}
+            {group?.has_protocols && barTab('protocols', 'Scripts')}
+            {groupId && barTab('documents', 'Docs')}
+          </nav>
+          <div className="nl-bar__items nl-bar__items--end">
+            {isAdmin && (
+              <Link
+                to="/admin/dashboard"
+                className={`nl-bar__item ${onAdminPage ? 'nl-bar__item--active' : ''}`}
+                aria-current={onAdminPage ? 'page' : undefined}
+              >
+                Admin
+              </Link>
+            )}
+            {/* The key closes the menu on every move to another page. */}
+            <AccountMenu
+              key={key}
+              user={user}
+              groupId={groupId}
+              groups={groups}
+              view={view === 'more' ? undefined : view}
+              active={onAccountPage || activeView === 'members' || (onAdminPage && !isAdmin)}
+            />
+          </div>
+        </div>
+      </header>
+
+      <nav className="nl-bottom" aria-label="Main navigation">
+        {tab('activity', activeView === 'activity', 'nl-bottom__item', <><HomeIcon />Home</>)}
+        {groupId && tab('animals', activeView === 'animals', 'nl-bottom__item', <><AnimalsIcon />Animals</>)}
+        {showSchedule && tab('schedule', activeView === 'schedule', 'nl-bottom__item', <><ScheduleIcon />Schedule</>)}
+        {tab('more', inMore || onAdminPage || onAccountPage, 'nl-bottom__item', <><MoreIcon />More</>)}
+      </nav>
+    </>
+  );
+};
+
+export default NewLookShell;

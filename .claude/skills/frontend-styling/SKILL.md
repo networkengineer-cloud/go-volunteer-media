@@ -135,7 +135,8 @@ Leave a comment saying which global rule you are beating, as that file does.
 ## Adding a new component's styles
 
 - One `Foo.css` next to `Foo.tsx`, every class prefixed `foo__`.
-- Tokens only — no raw hex. `grep -rn "#[0-9a-fA-F]\{3,6\}" frontend/src/**/*.css`
+- Tokens only — no raw hex. In `components/newlook/` that means the `--nl-*`
+  tokens from `src/newLook.css`, which already differ by theme. `grep -rn "#[0-9a-fA-F]\{3,6\}" frontend/src/**/*.css`
   should not grow.
 - No `[data-theme='dark']` block unless tokens can't do it.
 - No unscoped element or utility selectors (`.card`, `button`, `.btn-*`) — they

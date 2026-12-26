@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
+import { useDialog } from '../hooks/useDialog';
 import './Modal.css';
 
 interface ModalProps {
@@ -17,89 +18,7 @@ const Modal: React.FC<ModalProps> = ({
   children,
   size = 'medium',
 }) => {
-  const modalRef = useRef<HTMLDivElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-
-  const onCloseRef = useRef(onClose);
-  
-  // Keep the ref updated with the latest onClose
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  useEffect(() => {
-    if (isOpen) {
-      // Store the currently focused element
-      previousFocusRef.current = document.activeElement as HTMLElement;
-
-      // Focus the modal
-      modalRef.current?.focus();
-
-      // Handle escape key
-      const handleEscape = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          onCloseRef.current();
-        }
-      };
-
-      document.addEventListener('keydown', handleEscape);
-
-      // Prevent body scroll
-      document.body.style.overflow = 'hidden';
-
-      return () => {
-        document.removeEventListener('keydown', handleEscape);
-        document.body.style.overflow = '';
-
-        // Restore focus to the element that opened the modal
-        previousFocusRef.current?.focus();
-      };
-    }
-  }, [isOpen]);
-
-  // Focus trap implementation - only handle Tab key to trap focus
-  // Don't interfere with normal typing in input fields
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const modal = modalRef.current;
-    if (!modal) return;
-
-    const handleTabKey = (e: KeyboardEvent) => {
-      // Only handle Tab key for focus trap
-      if (e.key !== 'Tab') return;
-
-      // Get focusable elements at the time of Tab press
-      const focusableElements = modal.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-      );
-
-      if (focusableElements.length === 0) return;
-
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-
-      if (e.shiftKey) {
-        // Shift + Tab (backwards)
-        if (document.activeElement === firstElement) {
-          e.preventDefault();
-          lastElement?.focus();
-        }
-      } else {
-        // Tab (forwards)
-        if (document.activeElement === lastElement) {
-          e.preventDefault();
-          firstElement?.focus();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', handleTabKey);
-
-    return () => {
-      document.removeEventListener('keydown', handleTabKey);
-    };
-  }, [isOpen]);
+  const modalRef = useDialog(isOpen, onClose);
 
   if (!isOpen) return null;
 

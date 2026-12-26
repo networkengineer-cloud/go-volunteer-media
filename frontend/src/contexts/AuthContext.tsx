@@ -14,6 +14,8 @@ interface AuthContextType {
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
   logout: () => void;
+  // Keeps user.default_group_id right after a switch; doesn't save it (see useSwitchGroup).
+  setDefaultGroupId: (groupId: number) => void;
   isAuthenticated: boolean;
   isAdmin: boolean;
   isGroupAdmin: boolean;
@@ -186,6 +188,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
+  const setDefaultGroupId = (groupId: number) => {
+    setUser((current) => current && { ...current, default_group_id: groupId });
+  };
+
   const retryLoading = () => {
     setIsLoading(true);
     setLoadFailed(false);
@@ -215,6 +221,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         login,
         register,
         logout,
+        setDefaultGroupId,
         isAuthenticated: !!token && !!user,
         isAdmin: user?.is_admin || false,
         isGroupAdmin: user?.is_group_admin || false,

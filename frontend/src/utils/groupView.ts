@@ -1,0 +1,28 @@
+import type { Group } from '../api/client';
+
+// The tabs of a group page, as they stand in its address: /groups/:id?view=.
+const GROUP_VIEWS = ['activity', 'animals', 'protocols', 'members', 'documents', 'schedule', 'more'] as const;
+export type GroupView = (typeof GROUP_VIEWS)[number];
+
+export const groupViewPath = (groupId: number | string, view: GroupView) => `/groups/${groupId}?view=${view}`;
+
+interface Viewer {
+  // Null while the group is loading: the tab then gets the benefit of the doubt.
+  group: Pick<Group, 'has_protocols' | 'scheduling_enabled'> | null;
+  // Members, and site admins, who see every group.
+  isMember: boolean;
+  newLook: boolean;
+}
+
+// The tab to show for a ?view= value. Without one, or when this person or group
+// doesn't have that tab, it is Home (activity) rather than an empty page.
+export function resolveGroupView(param: string | null, { group, isMember, newLook }: Viewer): GroupView {
+  const view = GROUP_VIEWS.find((v) => v === param) ?? 'activity';
+  const available =
+    view === 'more' ? newLook
+    : view === 'members' || view === 'documents' ? isMember
+    : view === 'schedule' ? isMember && group?.scheduling_enabled !== false
+    : view === 'protocols' ? group?.has_protocols !== false
+    : true;
+  return available ? view : 'activity';
+}

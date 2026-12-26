@@ -6,6 +6,7 @@ import VideoUpload from '../components/VideoUpload';
 import Modal from '../components/Modal';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { useShellTitle } from '../hooks/useShellTitle';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import ImageEditor from '../components/ImageEditor';
@@ -16,6 +17,7 @@ const PhotoGallery: React.FC = () => {
   const { isAdmin, user } = useAuth();
   const { showToast } = useToast();
   const [animal, setAnimal] = useState<Animal | null>(null);
+  useShellTitle(animal?.name);
   const [images, setImages] = useState<AnimalImage[]>([]);
   const [videos, setVideos] = useState<AnimalVideo[]>([]);
   const [selectedVideo, setSelectedVideo] = useState<AnimalVideo | null>(null);

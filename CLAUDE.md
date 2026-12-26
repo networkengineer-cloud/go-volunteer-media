@@ -112,6 +112,13 @@ before touching authorization.
   `NeedsCoverageList`, `RequestCoverageRangeForm`, `scheduleGrid.ts`).
 - `components/` — shared UI (`Modal`, `Toast`, `ConfirmDialog`, `FormField`,
   `ProtocolViewer`/`ProtocolPdfViewer`/`ProtocolDocxViewer`, `VideoUpload`…).
+  A new dialog gets its focus trap, Escape and scroll lock from `hooks/useDialog`.
+- `components/newlook/` — the new look (flag `new-look-toggle`, below).
+  `NewLookShell` replaces `Navigation` and the group page's tab strip: header and
+  bottom nav below 900px, one bar from there up. A new signed-in page needs its
+  title in `PAGE_TITLES` there, or `useShellTitle` when the title is loaded.
+  `NoteCard` and `BottomSheet` are ready for the page redesigns; nothing uses
+  them yet. Colors are the `--nl-*` tokens in `src/newLook.css`.
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),
   `ToastContext`. Consume via the `hooks/` wrappers (`useAuth`, `useToast`…).
   Tabs share one login, so `AuthContext` watches the stored token: when another
@@ -217,13 +224,14 @@ flag the frontend needs through an API response. The flags:
 - `new-look-toggle`: `GET /api/me` returns it as `new_look_available`, which
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
-  (`frontend/src/utils/newLook.ts`) and changes nothing yet. Whatever renders
-  the new look must ask `newLookChosen(user)`, which checks the flag as well as
-  the choice, so turning the flag off also ends it for people who opted in.
+  (`frontend/src/utils/newLook.ts`). So far it changes the navigation, not the
+  pages. Whatever renders the new look must ask `useNewLook()`, which checks the
+  flag as well as the choice, so turning the flag off also ends it for people
+  who opted in, and which re-renders when the switch changes.
   Flag changes are not live. The switch picks them up when someone opens
   Settings, which fetches `/api/me` itself. `useAuth()`'s `user` is not
-  refetched then, so `newLookChosen(useAuth().user)` picks them up only on a
-  page reload or the next login.
+  refetched then, so `useNewLook()` picks them up only on a page reload or the
+  next login.
 
 Optional integrations degrade rather than fail: no `VOYAGE_API_KEY` → search is
 keyword-only; no email config → password reset and notifications are disabled;
@@ -235,6 +243,9 @@ no OTLP endpoint → telemetry is a no-op.
   activity feed **inline**. Cards for a new activity type are added there, in
   the `activity.type` switch — not in a component. An unrendered type silently
   falls through to `<p>{activity.content}</p>`, which is empty (#318).
+- The group page's tab is its `?view=` address (`utils/groupView.ts`), not state:
+  link with `groupViewPath`, and add a tab to `resolveGroupView`. A tab the
+  person or group doesn't have shows Home.
 - `frontend/src/pages/GroupPage.css` is ~1,800 lines.
 - `internal/models/models.go` is one file for every model — grep it, don't
   expect per-model files.
