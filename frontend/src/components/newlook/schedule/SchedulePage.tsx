@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { scheduleApi } from '../../../api/client';
-import type { CoverageRequestListItem } from '../../../api/client';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
-import NeedsCoverageList from '../../../pages/group/NeedsCoverageList';
 import ScheduleTab from '../../../pages/group/ScheduleTab';
 import { resolveScheduleTab, scheduleTabPath } from '../../../utils/groupView';
 import type { ScheduleTabName } from '../../../utils/groupView';
 import { addDays, todayInZone, weekStartOfIso } from '../../../utils/shelterTime';
 import { BackIcon, ForwardIcon } from '../icons';
 import MyShifts from './MyShifts';
+import NeedsCover from './NeedsCover';
 import WhosOn from './WhosOn';
 import { isIsoDate, requestedShifts, shiftBlocks, weekRange } from './shifts';
+import { useIsOver } from './useIsOver';
 import { useLoad } from './useLoad';
 import '../controls.css';
 import './Schedule.css';
@@ -54,12 +54,11 @@ const SchedulePage: React.FC<SchedulePageProps> = ({ groupId, userId, canManage,
     (signal: AbortSignal) => scheduleApi.listCoverageRequests(groupId, { signal }).then(({ data }) => data),
     [groupId],
   );
-  const { data: requests } = useLoad(fetchRequests, version);
-  // The list on the Needs cover tab loads its own, and has the last word.
-  const [listed, setListed] = useState<CoverageRequestListItem[] | null>(null);
-  useEffect(() => setListed(null), [requests]);
-  const open = listed ?? requests;
-  const openCount = open ? shiftBlocks(requestedShifts(open)).length : 0;
+  const { data: requests, failed } = useLoad(fetchRequests, version);
+  const isOver = useIsOver();
+  // The API lists all of today's, whatever the time.
+  const open = requests && shiftBlocks(requestedShifts(requests).filter((hour) => !isOver(hour)));
+  const openCount = open?.length ?? 0;
 
   // A day isn't a page of its own, so Back leaves the schedule.
   const setDate = (day: string) => {
@@ -120,7 +119,16 @@ const SchedulePage: React.FC<SchedulePageProps> = ({ groupId, userId, canManage,
       )}
       {tab === 'mine' && <MyShifts groupId={groupId} userId={userId} today={today} version={version} onChanged={refresh} />}
       {tab === 'cover' && (
-        <NeedsCoverageList groupId={groupId} currentUserId={userId} canManageMembers={canManage} onLoaded={setListed} />
+        <NeedsCover
+          groupId={groupId}
+          userId={userId}
+          canManage={canManage}
+          today={today}
+          blocks={open}
+          failed={failed}
+          version={version}
+          onChanged={refresh}
+        />
       )}
       {tab === 'hours' && (
         <>

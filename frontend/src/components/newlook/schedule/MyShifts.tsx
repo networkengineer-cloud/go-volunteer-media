@@ -32,11 +32,12 @@ const BADGES = {
   away: { text: 'Covered', tone: 'plain' },
 };
 const COVER_GONE = { text: 'No one covers', tone: 'okay' };
+const ASK_AGAIN: [HourAction, string] = ['askAgain', 'Ask again'];
 
 const noteOf = (block: PersonShift[]): string => {
   const [first] = block;
   if (first.status === 'covering') return first.other ? `For ${first.other.name}` : 'For someone who is no longer in the portal';
-  if (first.status === 'away') return first.other ? `By ${first.other.name}` : "That volunteer's account was deleted. Tell a group admin";
+  if (first.status === 'away') return first.other ? `By ${first.other.name}` : "That volunteer's account was deleted";
   return ['Your regular shift', optionalNote(block)].filter(Boolean).join(' · ');
 };
 
@@ -94,8 +95,9 @@ const MyShifts: React.FC<MyShiftsProps> = ({ groupId, userId, today, version, on
               <ul className="nl-shifts">
                 {blocks.map((block) => {
                   const [first] = block;
-                  const action = ACTIONS[first.status];
-                  const badge = first.status === 'away' && !first.other ? COVER_GONE : BADGES[first.status];
+                  const coverGone = first.status === 'away' && !first.other;
+                  const action = coverGone ? ASK_AGAIN : ACTIONS[first.status];
+                  const badge = coverGone ? COVER_GONE : BADGES[first.status];
                   const when = `${dayLabel(first.date)} · ${blockTime(block)}`;
                   return (
                     <li key={`${first.date} ${first.hour}`} className="nl-shift">

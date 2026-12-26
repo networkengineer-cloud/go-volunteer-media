@@ -330,57 +330,13 @@
 .nl-animal .nl-filter-chip:focus-visible,
 .nl-animal .nl-file:focus-visible,
 .nl-animal summary:focus-visible,
-.nl-animal .nl-saved__close:focus-visible,
 .nl-animal .nl-another__animal:focus-visible,
 .nl-animal .nl-another__search:focus-visible {
   outline: 2px solid var(--nl-link);
   outline-offset: 2px;
 }
 
-/* --- Just saved, and the next animal --- */
-
-.nl-animal .nl-saved {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 6px 12px;
-  background: var(--nl-saved-bg);
-  border: 1px solid var(--nl-saved-border);
-  border-radius: 14px;
-}
-
-.nl-animal .nl-saved__message {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--nl-saved-text);
-  font-weight: 700;
-}
-
-.nl-animal .nl-saved__message > svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
-}
-
-.nl-animal .nl-saved__close {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  min-height: 44px;
-  margin: 0 -8px 0 auto;
-  padding: 0;
-  background: none;
-  border: none;
-  color: inherit;
-}
-
-.nl-animal .nl-saved__close svg {
-  width: 18px;
-  height: 18px;
-}
+/* --- The next animal --- */
 
 .nl-animal .nl-another__header {
   display: flex;
@@ -563,9 +519,5 @@
   .nl-animal .nl-animal__actions .nl-button:first-of-type {
     flex: none;
     padding: 0 18px;
-  }
-
-  .nl-animal .nl-saved {
-    padding: 8px 16px;
   }
 }

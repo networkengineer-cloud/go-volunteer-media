@@ -83,7 +83,7 @@ describe('the schedule', () => {
   it("opens on today's week in Who's on, and counts open shifts in blocks", async () => {
     const request = (id: number, hour: number, by: number) =>
       ({ id, hour, date: WED, requested_by_user_id: by, requested_by_name: 'x', priority: 'normal', claimable: true }) as CoverageRequestListItem;
-    open = [request(1, 9, 2), request(2, 10, 2), request(3, 10, 3)];
+    open = [request(1, 15, 2), request(2, 16, 2), request(3, 16, 3), request(4, 9, 3)];
     renderPage();
     expect(screen.getByRole('heading', { name: "Who's on · Dec 27 – Jan 2" })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Needs cover 2' })).toHaveAttribute('href', '/groups/7?view=schedule&tab=cover');
@@ -151,7 +151,7 @@ describe("who's on", () => {
     await userEvent.click(sheet.getByRole('button', { name: 'Cover 2.5 hours' }));
     expect(api.claimCoverageRequestsBatch).toHaveBeenCalledWith(7, [15, 17]);
     expect(
-      await screen.findByText("You're covering Wed, Dec 30, 3 – 4 PM for Sam R. 5 – 6:30 PM wasn't saved: coverage request is no longer open"),
+      await screen.findByText("You're covering Wed, Dec 30, 3 – 4 PM for Sam R. 2 – 3 PM, 4 – 5 PM are still open. 5 – 6:30 PM wasn't saved: coverage request is no longer open."),
     ).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
@@ -232,7 +232,7 @@ describe('my shifts', () => {
       'Thu, Dec 31 · 9 – 10 AMCoveringFor Sam R. · 1 hourGive back',
       'Wed, Jan 6 · 1 – 2 PMCover askedYour regular shift · optional · 1 hourCancel ask',
       'Wed, Jan 13 · 1 – 2 PMCoveredBy Sam R. · 1 hour',
-      "Wed, Jan 20 · 1 – 2 PMNo one coversThat volunteer's account was deleted. Tell a group admin · 1 hour",
+      "Wed, Jan 20 · 1 – 2 PMNo one coversThat volunteer's account was deleted · 1 hourAsk again",
     ]);
     expect(screen.getByText('Wednesdays').parentElement).toHaveTextContent('Wednesdays 1 – 3 PM, every week');
     expect(screen.getByRole('link', { name: 'Change regular hours' })).toHaveAttribute('href', '/groups/7?view=schedule&tab=hours');
@@ -329,4 +329,152 @@ it("changes regular hours in today's grid, without its other views", async () =>
   expect(await screen.findByRole('button', { name: 'Save Schedule' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Overview' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'My shifts' })).toHaveAttribute('aria-current', 'page');
+});
+
+describe('needs cover', () => {
+  const request = (id: number, date: string, hour: number, more: Partial<CoverageRequestListItem> = {}) =>
+    ({
+      id, date, hour, requested_by_user_id: 2, requested_by_name: 'Sam R.', priority: 'normal', claimable: true, ...more,
+    }) as CoverageRequestListItem;
+  const rows = () => [...document.querySelectorAll('.nl-shift')].map((row) => row.textContent);
+
+  beforeEach(() => {
+    open = [
+      request(9, WED, 9), // over
+      request(15, WED, 15, { claimable: false }),
+      request(16, WED, 16),
+      request(17, WED, 17, { priority: 'optional' }),
+      request(20, WED, 16, { requested_by_user_id: 1, requested_by_name: 'Max E.' }),
+      request(30, '2027-01-02', 9, { priority: 'optional', requested_by_user_id: 3, requested_by_name: 'Kai M.' }),
+    ];
+  });
+
+  it('lists the hours that are left in blocks, by day', async () => {
+    renderPage('&tab=cover');
+    expect(await screen.findByRole('heading', { name: 'Wed, Dec 30' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sat, Jan 2' })).toBeInTheDocument();
+    expect(rows()).toEqual([
+      "3 – 6:30 PMFor Sam R. · 3.5 hours5 – 6:30 PM is marked OptionalYou're on 3 – 4 PM already, so you can cover 2Cover 2",
+      '4 – 5 PMYou asked for cover · 1 hourCancel ask',
+      '9 – 10 AMOptionalFor Kai M. · 1 hourCover',
+    ]);
+    expect(screen.getByRole('link', { name: 'Needs cover 3' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ask for cover' })).toHaveAttribute('href', '/groups/7?view=schedule&tab=mine');
+    expect(screen.queryByRole('button', { name: /^Change/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send a reminder' })).not.toBeInTheDocument();
+  });
+
+  it('covers part of a block, says what is still open, and shows the shifts you cover', async () => {
+    api.claimCoverageRequestsBatch.mockImplementation(() => {
+      open = open.filter(({ id }) => id !== 17);
+      const covering = { covering_for: sam };
+      mine = [upcoming(WED, 10), upcoming(WED, 15), upcoming(WED, 17, 'covering', covering), upcoming('2027-01-06', 9, 'covering', covering), upcoming('2027-01-06', 11, 'covering', covering)];
+      return answer({ claimed: [{ id: 17, date: WED, hour: 17 }], skipped: [] });
+    });
+    renderPage('&tab=cover');
+    await userEvent.click(await screen.findByRole('button', { name: 'Cover 2: Sam R., Wed, Dec 30, 3 – 6:30 PM' }));
+    expect(api.getMyUpcoming).not.toHaveBeenCalled();
+    const sheet = within(screen.getByRole('dialog', { name: 'Cover this shift?' }));
+    await userEvent.click(sheet.getByRole('checkbox', { name: /^4 – 5 PM/ }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Cover 5 – 6:30 PM' }));
+
+    expect(await screen.findByText("You're covering Wed, Dec 30, 5 – 6:30 PM for Sam R. 3 – 5 PM is still open.")).toBeInTheDocument();
+    const next = (await screen.findByRole('heading', { name: "Shifts you're covering" })).closest('section')!;
+    expect(within(next).getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Wed, Dec 30 · 5 – 6:30 PMCovering for Sam R. · 1.5 hours',
+      'Wed, Jan 6 · 9 – 10 AM, 11 AM – 12 PMCovering for Sam R. · 2 hours',
+    ]);
+    expect(api.getMyUpcoming).toHaveBeenCalledWith(7, expect.objectContaining({ weeks: 4 }));
+    expect(rows()[0]).toMatch(/^3 – 5 PMFor Sam R\./);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(/still open/)).not.toBeInTheDocument();
+    expect(document.querySelector('.nl-open__saved')).toHaveFocus();
+  });
+
+  it('warns about hours that were not saved, and drops "still open" once that changes', async () => {
+    api.claimCoverageRequestsBatch.mockImplementation(() => {
+      open = open.filter(({ id }) => id !== 16 && id !== 17);
+      return answer({ claimed: [{ id: 16, date: WED, hour: 16 }], skipped: [{ id: 17, reason: 'taken' }] });
+    });
+    renderPage('&tab=cover');
+    await userEvent.click(await screen.findByRole('button', { name: /^Cover 2: Sam R\./ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cover 4 – 6:30 PM' }));
+    const message = await screen.findByText("You're covering Wed, Dec 30, 4 – 5 PM for Sam R. 3 – 4 PM is still open.");
+    expect(document.querySelector('.nl-open__saved')).toHaveFocus();
+    expect(screen.getByText("5 – 6:30 PM wasn't saved: taken")).toBeInTheDocument();
+
+    open = [];
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText('Nothing needs cover now.')).toBeInTheDocument();
+    expect(message).toHaveTextContent(/^You're covering Wed, Dec 30, 4 – 5 PM for Sam R\.$/);
+  });
+
+  it('leaves out who has no account any more', async () => {
+    open = [request(16, WED, 16, { requested_by_name: '' })];
+    renderPage('&tab=cover');
+    expect(await screen.findByText('Nothing needs cover now.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Needs cover' })).toBeInTheDocument();
+  });
+
+  it('lets a group admin say which hours are optional', async () => {
+    api.updateCoverageRequestPriority.mockImplementation(() => answer({}));
+    renderPage('&tab=cover', true);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change: Sam R., Wed, Dec 30, 3 – 6:30 PM' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Ask from Sam R.' }));
+    expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(sheet.getByRole('checkbox', { name: '4 – 5 PM' }));
+    await userEvent.click(sheet.getByRole('checkbox', { name: '5 – 6:30 PM' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved which hours are optional')).toBeInTheDocument();
+    expect(api.updateCoverageRequestPriority.mock.calls).toEqual([[7, 16, 'optional'], [7, 17, 'normal']]);
+  });
+
+  it('lets a group admin cancel hours someone asked cover for', async () => {
+    api.cancelCoverageRequestsBatch.mockImplementation(() => answer({ cancelled: [{ id: 16, date: WED, hour: 16 }], skipped: [] }));
+    renderPage('&tab=cover', true);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change: Sam R., Wed, Dec 30, 3 – 6:30 PM' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel this ask' }));
+    const sheet = within(screen.getByRole('dialog', { name: "Cancel Sam's ask?" }));
+    expect(sheet.getByText("Sam isn't told, so agree on it first.")).toBeInTheDocument();
+    await userEvent.click(sheet.getByRole('checkbox', { name: '3 – 4 PM' }));
+    await userEvent.click(sheet.getByRole('checkbox', { name: '5 – 6:30 PM' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Cancel ask for 4 – 5 PM' }));
+    expect(api.cancelCoverageRequestsBatch).toHaveBeenCalledWith(7, [16]);
+    expect(await screen.findByText('Sam R. is back on Wed, Dec 30, 4 – 5 PM')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: "Shifts you're covering" })).not.toBeInTheDocument();
+  });
+
+  it('asks before it reminds the whole group', async () => {
+    api.sendCoverageReminder.mockImplementation(() =>
+      answer({ message: 'Reminder sent about 6 open coverage requests.', email_queued: true, groupme_queued: false }),
+    );
+    renderPage('&tab=cover', true);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send a reminder' }));
+    expect(api.sendCoverageReminder).not.toHaveBeenCalled();
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Send a reminder?' })).getByRole('button', { name: 'Send reminder' }));
+    expect(await screen.findByText('Reminder sent about 6 open coverage requests.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('says when nothing needs cover, and when it could not load', async () => {
+    open = [request(9, WED, 9)];
+    const { unmount } = renderPage('&tab=cover');
+    expect(await screen.findByText('Nothing needs cover now.')).toBeInTheDocument();
+    unmount();
+    api.listCoverageRequests.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+    renderPage('&tab=cover');
+    expect(await screen.findByText("Couldn't load the shifts that need cover.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Nothing needs cover now.')).toBeInTheDocument();
+  });
+});
+
+it('asks again when the account of whoever covered was deleted', async () => {
+  mine = [13, 14].map((hour) => upcoming('2027-01-20', hour, 'covered', { coverage_request_id: hour }));
+  api.reopenCoverageRequest.mockImplementation(() => answer({}));
+  renderPage('&tab=mine');
+  await userEvent.click(await screen.findByRole('button', { name: 'Ask again: Wed, Jan 20 · 1 – 3 PM' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Ask again for 1 – 3 PM' }));
+  expect(await screen.findByText('You asked for cover again for Wed, Jan 20, 1 – 3 PM')).toBeInTheDocument();
+  expect(api.reopenCoverageRequest.mock.calls).toEqual([[7, 13], [7, 14]]);
 });

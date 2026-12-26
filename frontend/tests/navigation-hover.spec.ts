@@ -182,13 +182,8 @@ test.describe('Navigation Hover Visual Feedback', () => {
     // Hover over the link
     await loginLink.hover();
     
-    // Get the hover background color
-    const hoverBg = await loginLink.evaluate((el) => {
-      return window.getComputedStyle(el).backgroundColor;
-    });
-    
-    // The background should change on hover (become more opaque/visible)
-    expect(hoverBg).not.toBe(initialBg);
+    // The background fades in, so wait for it to change
+    await expect(loginLink).not.toHaveCSS('background-color', initialBg);
   });
 
   test('brand logo should show opacity change on hover', async ({ page }) => {
