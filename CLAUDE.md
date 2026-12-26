@@ -112,6 +112,9 @@ before touching authorization.
   `ProtocolViewer`/`ProtocolPdfViewer`/`ProtocolDocxViewer`, `VideoUpload`…).
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),
   `ToastContext`. Consume via the `hooks/` wrappers (`useAuth`, `useToast`…).
+  Tabs share one login, so `AuthContext` watches the stored token: when another
+  tab signs in as someone else this tab reloads, and when it logs out this tab
+  does too.
 - `utils/`, `types/` — date/animal helpers and shared TS types.
 
 Vite dev server proxies `/api` and `/uploads` to `localhost:8080`.

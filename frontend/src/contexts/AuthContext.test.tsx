@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { AuthProvider } from './AuthContext';
 import { useAuth } from '../hooks/useAuth';
@@ -309,6 +309,112 @@ describe('AuthContext', () => {
         expect(result.current.user).toBeNull();
         expect(localStorage.getItem('token')).toBeNull();
       });
+    });
+  });
+
+  describe('when the login changes', () => {
+    // Shaped like the server's tokens; n makes two tokens for one person differ.
+    const tokenFor = (userId: number, n = 0) => `header.${btoa(JSON.stringify({ user_id: userId, iat: n }))}.sig`;
+    const person = (id: number) => ({ data: { id, username: `user${id}` } }) as AxiosResponse<User>;
+    const reload = vi.fn();
+    const at = (pathname: string) => vi.stubGlobal('location', { ...window.location, pathname, reload });
+
+    beforeEach(() => at('/settings'));
+    afterEach(() => vi.unstubAllGlobals());
+
+    const signedInTab = async () => {
+      localStorage.setItem('token', tokenFor(1));
+      sessionStorage.setItem('previewRole:1', 'member');
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue(person(1));
+      const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+      await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+      return result;
+    };
+    const tell = (target: EventTarget, event: string) => act(() => void target.dispatchEvent(new Event(event)));
+
+    it.each([
+      ['storage', window],
+      ['focus', window],
+      ['pageshow', window],
+      ['visibilitychange', document],
+    ])('reloads on %s once another tab is signed in as someone else', async (event, target) => {
+      await signedInTab();
+      tell(target, event);
+      expect(reload).not.toHaveBeenCalled();
+
+      localStorage.setItem('token', tokenFor(2));
+      tell(target, event);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem('previewRole:1')).toBeNull();
+      expect(localStorage.getItem('token')).toBe(tokenFor(2));
+    });
+
+    it('keeps the page when the same person gets a new token, as after a password change', async () => {
+      const result = await signedInTab();
+      localStorage.setItem('token', tokenFor(1, 1));
+      tell(window, 'storage');
+      expect(reload).not.toHaveBeenCalled();
+      expect(result.current.isAuthenticated).toBe(true);
+    });
+
+    it('signs this tab out when another tab logs out', async () => {
+      const result = await signedInTab();
+      localStorage.removeItem('token');
+      tell(window, 'storage');
+      expect(result.current.user).toBeNull();
+      expect(result.current.isAuthenticated).toBe(false);
+      expect(sessionStorage.getItem('previewRole:1')).toBeNull();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['/login', 1],
+      ['/reset-password', 0],
+    ])('signed out on %s, a login in another tab reloads it %i times', (pathname, times) => {
+      at(pathname);
+      renderHook(() => useAuth(), { wrapper: AuthProvider });
+      localStorage.setItem('token', tokenFor(2));
+      tell(window, 'storage');
+      expect(reload).toHaveBeenCalledTimes(times);
+    });
+
+    it('stays signed in when device storage is blocked', async () => {
+      const result = await signedInTab();
+      const getItem = vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+        throw new Error('blocked');
+      });
+      tell(window, 'focus');
+      getItem.mockRestore();
+      expect(result.current.isAuthenticated).toBe(true);
+    });
+
+    it("ignores the previous person's slow responses after someone else logs in", async () => {
+      const slow: Array<{ resolve: (r: AxiosResponse<User>) => void; reject: (e: Error) => void }> = [];
+      vi.mocked(authApi.getCurrentUser).mockImplementation(
+        () => new Promise((resolve, reject) => slow.push({ resolve, reject }))
+      );
+      vi.mocked(authApi.login).mockImplementation(async (name) =>
+        ({ data: { token: tokenFor(name === 'ann' ? 1 : 2), user: {} } }) as never);
+      const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+
+      // Each login asks for /me twice: once itself, once from the effect.
+      await act(async () => void result.current.login('ann', 'pw'));
+      await waitFor(() => expect(slow).toHaveLength(2));
+      act(() => result.current.logout());
+      await act(async () => void result.current.login('ben', 'pw'));
+      await waitFor(() => expect(slow).toHaveLength(4));
+
+      await act(async () => {
+        slow[2].resolve(person(2));
+        slow[3].resolve(person(2));
+      });
+      expect(result.current.user?.id).toBe(2);
+      await act(async () => {
+        slow[0].resolve(person(1));
+        slow[1].reject(new Error('expired'));
+      });
+      expect(result.current.user?.id).toBe(2);
+      expect(localStorage.getItem('token')).toBe(tokenFor(2));
     });
   });
 });

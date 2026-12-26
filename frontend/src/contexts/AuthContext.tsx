@@ -1,8 +1,9 @@
-import React, { createContext, useState, useEffect } from 'react';
+import React, { createContext, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { authApi } from '../api/client';
 import type { User } from '../api/client';
 import { clearPreviewRoleState } from '../utils/previewRole';
+import { isSamePerson } from '../utils/sessionToken';
 
 interface AuthContextType {
   user: User | null;
@@ -31,6 +32,61 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   });
   const [isLoading, setIsLoading] = useState<boolean>(!!token);
+  // The token this tab is signed in with, current even before a re-render, so a
+  // slow /me response for an earlier login can be told apart and ignored.
+  const currentToken = useRef(token);
+
+  const startSession = (newToken: string) => {
+    currentToken.current = newToken;
+    setToken(newToken);
+    try {
+      localStorage.setItem('token', newToken);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  // Signs out this tab only; logout() also removes the shared token.
+  const endSession = () => {
+    currentToken.current = null;
+    setToken(null);
+    setUser(null);
+    clearPreviewRoleState();
+  };
+
+  // Tabs share the token in localStorage, and every request uses it. When it
+  // becomes someone else's, this tab must stop showing the previous person, or
+  // it would save their details to the new person's account. Phones can freeze
+  // background tabs, which then miss the storage event, so also check whenever
+  // the tab is used again.
+  useEffect(() => {
+    const followOtherTabs = () => {
+      let stored: string | null;
+      try {
+        stored = localStorage.getItem('token');
+      } catch {
+        return;
+      }
+      if (isSamePerson(stored, currentToken.current)) return;
+      if (!stored) {
+        endSession();
+      } else if (currentToken.current || window.location.pathname === '/login') {
+        // Other signed-out pages (resetting a password) are left alone.
+        clearPreviewRoleState();
+        window.location.reload();
+      }
+    };
+    window.addEventListener('storage', followOtherTabs);
+    window.addEventListener('focus', followOtherTabs);
+    window.addEventListener('pageshow', followOtherTabs);
+    document.addEventListener('visibilitychange', followOtherTabs);
+    return () => {
+      window.removeEventListener('storage', followOtherTabs);
+      window.removeEventListener('focus', followOtherTabs);
+      window.removeEventListener('pageshow', followOtherTabs);
+      document.removeEventListener('visibilitychange', followOtherTabs);
+    };
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -49,62 +105,49 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     authApi
       .getCurrentUser()
       .then((response) => {
-        setUser(response.data);
+        if (currentToken.current === token) setUser(response.data);
       })
       .catch(() => {
+        if (currentToken.current !== token) return;
+        endSession();
         try {
           localStorage.removeItem('token');
         } catch {
           // ignore storage errors
         }
-        clearPreviewRoleState();
-        setToken(null);
-        setUser(null);
       })
       .finally(() => {
-        setIsLoading(false);
+        if (currentToken.current === token) setIsLoading(false);
       });
   }, [token, user]);
 
   const login = async (username: string, password: string) => {
     const response = await authApi.login(username, password);
-    setToken(response.data.token);
-    try {
-      localStorage.setItem('token', response.data.token);
-    } catch {
-      // ignore storage errors
-    }
+    startSession(response.data.token);
     
     // Fetch the full user data after login to ensure groups are populated
+    let loggedInUser = response.data.user;
     try {
-      const userResponse = await authApi.getCurrentUser();
-      setUser(userResponse.data);
+      loggedInUser = (await authApi.getCurrentUser()).data;
     } catch {
       // Fallback to the login response user if getCurrentUser fails
-      setUser(response.data.user);
     }
+    if (currentToken.current === response.data.token) setUser(loggedInUser);
   };
 
   const register = async (username: string, email: string, password: string) => {
     const response = await authApi.register(username, email, password);
-    setToken(response.data.token);
+    startSession(response.data.token);
     setUser(response.data.user);
-    try {
-      localStorage.setItem('token', response.data.token);
-    } catch {
-      // ignore storage errors
-    }
   };
 
   const logout = () => {
-    setToken(null);
-    setUser(null);
+    endSession();
     try {
       localStorage.removeItem('token');
     } catch {
       // ignore storage errors
     }
-    clearPreviewRoleState();
   };
 
   return (
