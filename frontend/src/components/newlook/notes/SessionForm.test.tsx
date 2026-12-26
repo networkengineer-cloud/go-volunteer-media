@@ -24,14 +24,16 @@ const onSubmit = vi.fn();
 const form = (props: Partial<ComponentProps<typeof SessionForm>> = {}) => (
   <SessionForm
     ref={ref} id="form" animalId={5} availableTags={TAGS} onSubmit={onSubmit} submitting={false}
-    animalField={null} mayLogSession onShown={() => {}} {...props}
+    animalField={null} onShown={() => {}} {...props}
   />
 );
 const type = (label: string, text: string) => fireEvent.change(screen.getByLabelText(label), { target: { value: text } });
 const submit = () => act(async () => fireEvent.submit(document.querySelector('form')!));
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T18:00:00Z') });
   localStorage.clear();
+  Element.prototype.scrollIntoView = vi.fn();
   onSubmit.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => vi.useRealTimers());
@@ -116,11 +118,31 @@ describe('SessionForm: a session that was not sent', () => {
     expect(drafts()).toEqual(['Yard time']);
   });
 
-  it('is not offered for an animal that may not have one, and stays', () => {
-    saveEarlierDraft('Muzzle training');
-    const { unmount } = render(form({ initialMode: 'quick', mayLogSession: false }));
-    expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument();
-    unmount();
-    expect(drafts()).toEqual(['Muzzle training']);
+});
+
+describe('SessionForm: an animal in bite quarantine', () => {
+  const quarantined = { name: 'Rex', since: '2026-12-20' };
+
+  it('takes sessions up to the day it began, and none without a date', async () => {
+    render(form({ quarantined, opening: { date: '2026-12-21' } }));
+    expect(screen.getByText(/^Rex has been in bite quarantine since Dec 20/)).toBeInTheDocument();
+    type('Goal', 'Yard time');
+    for (const date of ['2026-12-21', '']) {
+      type('Date', date);
+      await submit();
+      expect(screen.getByRole('alert')).toHaveTextContent(/since Dec 20\. Pick a date up to that day/);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
+    type('Date', '2026-12-20');
+    await submit();
+    expect(onSubmit).toHaveBeenCalledWith(expect.any(String), '', [], expect.objectContaining({ session_date: '2026-12-20' }));
+  });
+
+  it('takes a quick note on any day', async () => {
+    render(form({ quarantined, initialMode: 'quick', opening: { date: '2026-12-26' } }));
+    type('Note', 'Ate well');
+    await submit();
+    expect(onSubmit).toHaveBeenCalled();
   });
 });

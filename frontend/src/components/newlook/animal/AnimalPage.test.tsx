@@ -79,7 +79,7 @@ beforeEach(() => {
   account.user = { id: 1, public_id: `me-${Math.random()}`, username: 'me' }; // nobody has saved anything yet
   account.isAdmin = false;
   membership = { is_group_admin: false };
-  animals = [animal(6, 'Pepper'), animal(5, 'Juniper'), animal(8, 'Biscuit', { status: 'bite_quarantine' }), animal(9, 'Olde', { status: 'archived' })];
+  animals = [animal(6, 'Pepper'), animal(5, 'Juniper'), animal(8, 'Biscuit', { status: 'bite_quarantine', quarantine_start_date: '2026-12-25T00:00:00Z' }), animal(9, 'Olde', { status: 'archived' })];
   notes = [note(1), note(2, { user_id: 1, user: { ...sam, id: 1 }, content: 'Mine' })];
   vi.mocked(animalsApi.getById).mockImplementation((_, id) => answer(animals.find((a) => a.id === id)));
   vi.mocked(animalsApi.getAll).mockImplementation(() => answer(animals));
@@ -180,7 +180,7 @@ describe('AnimalPage: bite quarantine', () => {
   const quarantined = (more: Partial<Animal> = {}) =>
     animal(5, 'Juniper', { status: 'bite_quarantine', quarantine_start_date: '2026-12-18T00:00:00Z', quarantine_end_date: '2026-12-28T00:00:00Z', ...more });
 
-  it('says until when, and takes only a quick note', async () => {
+  it('says until when, and takes only sessions from before', async () => {
     animals[1] = quarantined({
       quarantine_approval_status: 'requested', quarantine_approval_date: '2026-12-19T18:00:00Z', quarantine_incident_details: 'Bit a sleeve.',
     });
@@ -190,8 +190,10 @@ describe('AnimalPage: bite quarantine', () => {
     expect(card.getByText('Day 8 of 10')).toBeInTheDocument();
     expect(card.getByText('Bit a sleeve.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Log a session' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Quick note' }));
-    expect(screen.queryByRole('button', { name: 'Log a session instead' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Log an earlier session' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Log a session' }));
+    expect(await sheet.findByLabelText('Date')).toHaveValue('2026-12-18');
+    expect(sheet.getByText(/^Juniper has been in bite quarantine since Dec 18/)).toBeInTheDocument();
   });
 
   it('takes sessions again once permission is granted', async () => {
@@ -380,7 +382,7 @@ describe('AnimalPage: logging sessions', () => {
     expect(animalCommentsApi.create).not.toHaveBeenCalled();
   });
 
-  it('offers every animal next, except one in quarantine, and starts where the last ended', async () => {
+  it('offers every animal next, and starts where the last ended', async () => {
     renderPage();
     let sheet = await openSheet();
     time(sheet, 'Start', '13:10');
@@ -389,8 +391,7 @@ describe('AnimalPage: logging sessions', () => {
     await userEvent.click(sheet.getByRole('button', { name: 'Save session' }));
 
     const list = await screen.findByRole('list', { name: 'Animals' });
-    expect(within(list).getAllByRole('button').map((b) => b.querySelector('.nl-another__name')!.textContent)).toEqual(['JuniperLogged by you', 'Pepper']);
-    expect(screen.getByText('Biscuit is left out while in quarantine.')).toBeInTheDocument();
+    expect(within(list).getAllByRole('button').map((b) => b.querySelector('.nl-another__name')!.textContent)).toEqual(['BiscuitIn quarantine', 'JuniperLogged by you', 'Pepper']);
 
     await userEvent.click(within(list).getByRole('button', { name: /Pepper/ }));
     sheet = within(screen.getByRole('dialog', { name: 'Log a session' }));
@@ -472,6 +473,16 @@ describe('AnimalPage: logging sessions', () => {
     const sheet = within(screen.getByRole('dialog', { name: 'Log a session' }));
     return (await sheet.findByLabelText<HTMLInputElement>('Start')).value;
   };
+
+  it('follows on only as far as the day a quarantine began', async () => {
+    renderPage();
+    await logSession('13:50');
+    await userEvent.click(screen.getByRole('button', { name: /^Biscuit/ }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Log a session' }));
+    expect(await sheet.findByText('Biscuit · Dec 25')).toBeInTheDocument();
+    expect(sheet.getByLabelText('Start')).toHaveValue('');
+    expect(sheet.queryByText(/When Juniper's ended/)).not.toBeInTheDocument();
+  });
 
   it('goes by the corrected end of the last session', async () => {
     vi.mocked(animalCommentsApi.update).mockImplementation((_, id, noteId, content, __, ___, metadata) =>

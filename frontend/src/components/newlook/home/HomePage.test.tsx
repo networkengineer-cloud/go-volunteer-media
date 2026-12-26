@@ -87,7 +87,7 @@ beforeEach(() => {
   vi.mocked(animalsApi.getAll).mockImplementation(() =>
     answer([
       animal(5, 'Bella'),
-      animal(6, 'Rex', { status: 'bite_quarantine' }),
+      animal(6, 'Rex', { status: 'bite_quarantine', quarantine_start_date: '2020-03-04T00:00:00Z' }),
       animal(8, 'Zeus', { status: 'bite_quarantine', quarantine_approval_status: 'granted' }),
       animal(9, 'Olde', { status: 'archived' }),
     ]),
@@ -349,12 +349,15 @@ describe('HomePage: writing', () => {
     return within(screen.getByRole('dialog', { name: button }));
   };
 
-  it('offers no session with an animal in bite quarantine that is not cleared', async () => {
+  it('offers a session with an animal in bite quarantine for the time before', async () => {
     const sheet = await open('Log a session');
-    expect(sheet.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bella', 'Zeus']);
+    expect(sheet.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bella', 'Rex', 'Zeus']);
+    await userEvent.click(sheet.getByRole('button', { name: 'Rex' }));
+    expect(await sheet.findByLabelText('Date')).toHaveValue('2020-03-04');
+    expect(sheet.getByText(/^Rex has been in bite quarantine since Mar 4, 2020/)).toBeInTheDocument();
   });
 
-  it('still takes a quick note about it, and shows the feed from the top', async () => {
+  it('takes a quick note about it, and shows the feed from the top', async () => {
     vi.mocked(animalCommentsApi.create).mockImplementation(() => answer(note(2)));
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Rex' }));

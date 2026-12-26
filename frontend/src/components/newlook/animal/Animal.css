@@ -291,8 +291,11 @@
   min-height: 48px;
 }
 
-.nl-animal .nl-animal__actions .nl-button--main {
+.nl-animal .nl-animal__actions .nl-button:first-of-type {
   flex: 2;
+}
+
+.nl-animal .nl-animal__actions .nl-button--main {
   font-size: 15px;
 }
 
@@ -557,7 +560,7 @@
   }
 
   .nl-animal .nl-animal__actions .nl-button,
-  .nl-animal .nl-animal__actions .nl-button--main {
+  .nl-animal .nl-animal__actions .nl-button:first-of-type {
     flex: none;
     padding: 0 18px;
   }

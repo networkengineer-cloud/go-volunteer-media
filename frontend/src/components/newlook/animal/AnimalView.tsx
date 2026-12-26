@@ -14,7 +14,7 @@ import SkeletonLoader from '../../SkeletonLoader';
 import { CheckIcon, CloseIcon, PlusIcon } from '../icons';
 import NoteCard from '../NoteCard';
 import { forgetDeleted, sessionsSavedToday, wasJustSaved } from '../notes/justSaved';
-import { mayHaveSession } from '../notes/mayHaveSession';
+import { lastSessionDay } from '../notes/lastSessionDay';
 import NoteSheet from '../notes/NoteSheet';
 import type { NoteTask } from '../notes/NoteSheet';
 import { usePagedList } from '../usePagedList';
@@ -63,7 +63,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   const canManage = isAdmin || Boolean(membership?.is_group_admin);
   const hasFiles = Boolean(group?.has_protocols || animal.protocol_document_url || animal.scripts?.length);
   const fileCount = (animal.scripts?.length ?? 0) + (animal.protocol_document_url ? 1 : 0);
-  const mayLog = mayHaveSession(animal);
+  const inQuarantine = lastSessionDay(animal) !== undefined;
 
   // The tabs are for phones. On desktop everything is there at once.
   const wantedTab = searchParams.get('tab');
@@ -310,12 +310,14 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
 
           <div className="nl-animal__actions">
             <h2 className="nl-animal__notes-title">Notes <span>{page?.total}</span></h2>
-            {mayLog && (
-              <button type="button" className="nl-button nl-button--main" onClick={() => setNoteTask({ kind: 'session', animal })}>
-                <PlusIcon />
-                Log a session
-              </button>
-            )}
+            <button
+              type="button"
+              className={`nl-button ${inQuarantine ? '' : 'nl-button--main'}`}
+              onClick={() => setNoteTask({ kind: 'session', animal })}
+            >
+              <PlusIcon />
+              {inQuarantine ? 'Log an earlier session' : 'Log a session'}
+            </button>
             <button type="button" className="nl-button" onClick={() => setNoteTask({ kind: 'quick', animal })}>
               Quick note
             </button>

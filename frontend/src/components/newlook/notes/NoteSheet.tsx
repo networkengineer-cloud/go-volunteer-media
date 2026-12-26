@@ -13,7 +13,7 @@ import BottomSheet from '../BottomSheet';
 import ConfirmFooter from '../ConfirmFooter';
 import { shortDate } from '../noteTime';
 import { forgetDeleted, rememberEdited, rememberSaved } from './justSaved';
-import { mayHaveSession } from './mayHaveSession';
+import { lastSessionDay } from './lastSessionDay';
 import SessionForm from './SessionForm';
 import type { SessionFormHandle } from './SessionForm';
 
@@ -71,7 +71,6 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
     date: today,
   });
   const onShown = useCallback((mode: FormMode, date: string) => setShown({ mode, date }), []);
-  const [opening] = useState(() => ({ date: after?.date ?? today, startTime: after?.endTime }));
 
   const isOpen = useRef(true);
   useEffect(() => {
@@ -102,10 +101,15 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   );
 
   const choices = useMemo(
-    () => animals?.filter((a) => a.status !== 'archived' && (mode === 'quick' || mayHaveSession(a))) ?? null,
-    [animals, mode],
+    () => animals?.filter((a) => a.status !== 'archived') ?? null,
+    [animals],
   );
   const chosen = fixedAnimal ?? (picking ? undefined : animals?.find((a) => a.id === animalId));
+
+  const lastDay = chosen && !note ? lastSessionDay(chosen) : undefined;
+  // It follows on from the last session, unless this animal was in quarantine by then.
+  const nextDay = after?.date ?? today;
+  const opening = lastDay && lastDay < nextDay ? { date: lastDay } : { date: nextDay, startTime: after?.endTime };
 
   const save = async (content: string, imageUrl: string, tagIds: number[], metadata?: SessionMetadata) => {
     if (animalId === undefined) return;
@@ -160,9 +164,6 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
     else onClose();
   };
 
-  // An animal in quarantine can have a quick note, but no session.
-  const mayLogSession = !chosen || mayHaveSession(chosen);
-  const canSwitch = !note && (mode === 'structured' || mayLogSession);
   const saveLabel = note ? 'Save changes' : mode === 'quick' ? 'Save note' : 'Save session';
 
   let footer = (
@@ -211,7 +212,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
           : shortDate(date, today.slice(0, 4))),
       ].filter(Boolean).join(' · ')}
       action={
-        canSwitch && (
+        !note && (
           <button type="button" className="nl-text-button" disabled={busy} onClick={() => formRef.current?.toggleMode()}>
             {mode === 'quick' ? 'Log a session instead' : 'Quick note instead'}
           </button>
@@ -232,8 +233,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
           editingComment={editing}
           initialMode={mode}
           opening={opening}
-          mayLogSession={mayLogSession}
-          startHint={after?.endTime && `When ${after.name}'s ended`}
+          quarantined={lastDay && chosen ? { name: chosen.name, since: lastDay } : undefined}
+          startHint={opening.startTime && after && `When ${after.name}'s ended`}
           onShown={onShown}
           animalError={picking ? 'Pick an animal first.' : undefined}
           animalField={

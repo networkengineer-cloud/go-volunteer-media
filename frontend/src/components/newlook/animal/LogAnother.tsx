@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { animalsApi } from '../../../api/client';
 import type { Animal } from '../../../api/client';
 import AnimalPhoto from '../AnimalPhoto';
-import { mayHaveSession } from '../notes/mayHaveSession';
+import { lastSessionDay } from '../notes/lastSessionDay';
 
 interface LogAnotherProps {
   groupId: number;
@@ -10,8 +10,6 @@ interface LogAnotherProps {
   loggedIds: number[];
   onPick: (animal: Animal) => void;
 }
-
-const names = new Intl.ListFormat('en-US');
 
 // After a session: every animal of the group by name, to log the next one.
 const LogAnother: React.FC<LogAnotherProps> = ({ groupId, loggedIds, onPick }) => {
@@ -38,9 +36,7 @@ const LogAnother: React.FC<LogAnotherProps> = ({ groupId, loggedIds, onPick }) =
   if (!animals) return <p className="nl-card__meta" role="status">Loading animals…</p>;
 
   const wanted = (search ?? '').trim().toLowerCase();
-  const offered = animals.filter(mayHaveSession);
-  const leftOut = animals.filter((a) => !mayHaveSession(a)).map((a) => a.name);
-  const shown = offered.filter((a) => a.name.toLowerCase().includes(wanted));
+  const shown = animals.filter((a) => a.name.toLowerCase().includes(wanted));
 
   return (
     <>
@@ -73,6 +69,7 @@ const LogAnother: React.FC<LogAnotherProps> = ({ groupId, loggedIds, onPick }) =
                 <span className="nl-another__name">
                   {animal.name}
                   {logged && <small>Logged by you</small>}
+                  {lastSessionDay(animal) && <small>In quarantine</small>}
                 </span>
               </button>
             </li>
@@ -80,14 +77,9 @@ const LogAnother: React.FC<LogAnotherProps> = ({ groupId, loggedIds, onPick }) =
         })}
       </ul>
       {shown.length === 0 && <p className="nl-card__meta" role="status">No animal with that name</p>}
-      <div className="nl-another__header">
-        <span className="nl-card__meta">
-          {leftOut.length > 0 && `${names.format(leftOut)} ${leftOut.length > 1 ? 'are' : 'is'} left out while in quarantine.`}
-        </span>
-        {search === null && (
-          <button type="button" className="nl-text-button" onClick={() => setSearch('')}>Search animals</button>
-        )}
-      </div>
+      {search === null && (
+        <button type="button" className="nl-text-button" onClick={() => setSearch('')}>Search animals</button>
+      )}
     </>
   );
 };

@@ -1,9 +1,9 @@
-import React, { useEffect, useId, useImperativeHandle, useState } from 'react';
+import React, { useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { FIELD_LIMITS, useSessionForm } from '../../../hooks/useSessionForm';
 import type { FormMode, SessionFormOptions } from '../../../hooks/useSessionForm';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { addDays, timeInZone, todayInZone } from '../../../utils/shelterTime';
-import { length, minutesBetween, shiftTime } from '../noteTime';
+import { length, minutesBetween, shiftTime, shortDate } from '../noteTime';
 import { RATINGS } from '../ratings';
 import './SessionForm.css';
 
@@ -23,8 +23,8 @@ interface SessionFormProps extends Omit<SessionFormOptions, 'keepUnsent'> {
   animalField: React.ReactNode;
   // Why it can't be sent yet, if the animal is the reason.
   animalError?: string;
-  // Whether this animal may have a session at all.
-  mayLogSession: boolean;
+  // An animal in quarantine takes sessions up to the day that began.
+  quarantined?: { name: string; since: string };
   // Under the start time, while that is the one it opened with.
   startHint?: string;
   // Tells the sheet what to put in its heading.
@@ -76,15 +76,19 @@ const TextField: React.FC<TextFieldProps> = ({ label, value, onChange, limit, ro
 // The new look's form for a session or a quick note. Today's SessionReportForm
 // shares its logic, in useSessionForm.
 const SessionForm: React.FC<SessionFormProps> = ({
-  id, submitting, animalField, animalError, mayLogSession, startHint, onShown, ref, ...options
+  id, submitting, animalField, animalError, quarantined, startHint, onShown, ref, ...options
 }) => {
   const form = useSessionForm({ ...options, keepUnsent: true });
   const { mode, sessionDate, sessionStartTime: start, sessionEndTime: end, isEditMode } = form;
   const timeZone = useShelterTimeZone();
   const today = todayInZone(timeZone);
   const yesterday = addDays(today, -1);
+  const thisYear = today.slice(0, 4);
   const [otherDay, setOtherDay] = useState(false);
-  const [error, setError] = useState<'animal' | 'empty' | null>(null);
+  // A new object on every try to save, so that the message comes into view again.
+  const [reported, setProblem] = useState<{ error?: 'animal' | 'date' | 'empty' }>({});
+  const { error } = reported;
+  const problemRef = useRef<HTMLParagraphElement>(null);
   const fieldId = useId();
 
   useImperativeHandle(ref, () => ({
@@ -99,14 +103,19 @@ const SessionForm: React.FC<SessionFormProps> = ({
     : [form.sessionGoal, form.sessionOutcome, form.otherNotes, form.behaviorNotes, form.medicalNotes].some((t) => t.trim());
   const canSend = hasText || form.commentImage !== '';
 
+  // Save is always in view, but the message may not be.
+  useEffect(() => problemRef.current?.scrollIntoView({ block: 'nearest' }), [reported]);
+
+  const isTooLate = mode === 'structured' && quarantined !== undefined && (!sessionDate || sessionDate > quarantined.since);
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (animalError) form.setTab('session');
-    if (animalError || !canSend) {
-      setError(animalError ? 'animal' : 'empty');
+    if (animalError || isTooLate) form.setTab('session');
+    if (animalError || isTooLate || !canSend) {
+      setProblem({ error: animalError ? 'animal' : isTooLate ? 'date' : 'empty' });
       return;
     }
-    setError(null);
+    setProblem({});
     // The sheet has told what went wrong; the form keeps what was typed.
     form.handleSubmit(e).catch(() => {});
   };
@@ -139,7 +148,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
               id={`${fieldId}-date`}
               className="nl-field__input"
               type="date"
-              max={today}
+              max={quarantined?.since ?? today}
               value={sessionDate}
               disabled={submitting}
               autoFocus={otherDay}
@@ -183,6 +192,17 @@ const SessionForm: React.FC<SessionFormProps> = ({
           />
         </div>
       </div>
+
+      {error === 'date' && isTooLate ? (
+        <p ref={problemRef} className="nl-note-form__problem" role="alert">
+          {quarantined.name} has been in bite quarantine since {shortDate(quarantined.since, thisYear)}. Pick a date up to that day, or
+          write a quick note instead.
+        </p>
+      ) : quarantined && (
+        <p className="nl-field__hint">
+          {quarantined.name} has been in bite quarantine since {shortDate(quarantined.since, thisYear)}. Log sessions up to that day here.
+        </p>
+      )}
 
       <div className="nl-length" role="group" aria-label="Length">
         <span className="nl-field__hint" aria-hidden="true">Length</span>
@@ -320,7 +340,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
 
   return (
     <form id={id} className="nl-fields nl-note-form" onSubmit={submit} noValidate>
-      {form.offeredDraft && mayLogSession && (
+      {form.offeredDraft && (
         <div className="nl-draft" role="status">
           <p className="nl-draft__text">
             You have an unfinished session for this animal.
@@ -377,7 +397,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
         )}
       </div>
 
-      {problem && <p className="nl-note-form__problem" role="alert">{problem}</p>}
+      {problem && <p ref={problemRef} className="nl-note-form__problem" role="alert">{problem}</p>}
       <p className="nl-note-form__draft-saved" role="status">
         {form.draftSaved && !isEditMode ? 'Saved on this device' : ''}
       </p>
