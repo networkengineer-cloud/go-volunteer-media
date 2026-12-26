@@ -12,7 +12,7 @@ import AnimalPicker from '../AnimalPicker';
 import BottomSheet from '../BottomSheet';
 import ConfirmFooter from '../ConfirmFooter';
 import { shortDate } from '../noteTime';
-import { rememberSaved } from './justSaved';
+import { forgetDeleted, rememberEdited, rememberSaved } from './justSaved';
 import { mayHaveSession } from './mayHaveSession';
 import SessionForm from './SessionForm';
 import type { SessionFormHandle } from './SessionForm';
@@ -73,6 +73,14 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   const onShown = useCallback((mode: FormMode, date: string) => setShown({ mode, date }), []);
   const [opening] = useState(() => ({ date: after?.date ?? today, startTime: after?.endTime }));
 
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     let current = true;
     commentTagsApi
@@ -107,8 +115,13 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
       const { data } = note
         ? await animalCommentsApi.update(groupId, animalId, note.id, ...args)
         : await animalCommentsApi.create(groupId, animalId, ...args);
-      if (!note && user) rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured');
-      onSaved(data, mode);
+      if (user) {
+        if (note) rememberEdited(user.public_id, data);
+        else rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured');
+      }
+      if (isOpen.current) onSaved(data, mode);
+      // They went to another page meanwhile, and stay there.
+      else toast.showSuccess(note ? 'Changes saved' : mode === 'quick' ? 'Note saved' : 'Session saved');
     } catch (error) {
       console.error('Failed to save the note:', error);
       toast.showError(problemOf(error, "Couldn't save the note. Please try again."));
@@ -123,7 +136,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
     setBusy(true);
     try {
       await animalCommentsApi.delete(groupId, animalId, note.id);
-      onDeleted(note.id);
+      if (user) forgetDeleted(user.public_id, note.id);
+      if (isOpen.current) onDeleted(note.id);
     } catch (error) {
       console.error('Failed to delete the note:', error);
       toast.showError(problemOf(error, "Couldn't delete the note. Please try again."));
@@ -147,7 +161,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   };
 
   // An animal in quarantine can have a quick note, but no session.
-  const canSwitch = !note && (mode === 'structured' || !chosen || mayHaveSession(chosen));
+  const mayLogSession = !chosen || mayHaveSession(chosen);
+  const canSwitch = !note && (mode === 'structured' || mayLogSession);
   const saveLabel = note ? 'Save changes' : mode === 'quick' ? 'Save note' : 'Save session';
 
   let footer = (
@@ -166,7 +181,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
         confirmLabel="Discard"
         onCancel={() => setAsking(null)}
         onConfirm={() => {
-          formRef.current?.discardDraft();
+          formRef.current?.discard();
           onClose();
         }}
       />
@@ -217,7 +232,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
           editingComment={editing}
           initialMode={mode}
           opening={opening}
-          startHint={after && `When ${after.name}'s ended`}
+          mayLogSession={mayLogSession}
+          startHint={after?.endTime && `When ${after.name}'s ended`}
           onShown={onShown}
           animalError={picking ? 'Pick an animal first.' : undefined}
           animalField={

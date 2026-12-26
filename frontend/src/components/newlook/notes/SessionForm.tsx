@@ -10,12 +10,12 @@ import './SessionForm.css';
 export interface SessionFormHandle {
   // Whether closing it now would lose something.
   isDirty: () => boolean;
-  // Forgets the draft of what is in the form, not one that is only offered.
-  discardDraft: () => void;
+  // Forgets what is in the form, also its draft, but not one that is only offered.
+  discard: () => void;
   toggleMode: () => void;
 }
 
-interface SessionFormProps extends SessionFormOptions {
+interface SessionFormProps extends Omit<SessionFormOptions, 'keepUnsent'> {
   // For the Save button, which is outside the form.
   id: string;
   submitting: boolean;
@@ -23,6 +23,8 @@ interface SessionFormProps extends SessionFormOptions {
   animalField: React.ReactNode;
   // Why it can't be sent yet, if the animal is the reason.
   animalError?: string;
+  // Whether this animal may have a session at all.
+  mayLogSession: boolean;
   // Under the start time, while that is the one it opened with.
   startHint?: string;
   // Tells the sheet what to put in its heading.
@@ -74,9 +76,9 @@ const TextField: React.FC<TextFieldProps> = ({ label, value, onChange, limit, ro
 // The new look's form for a session or a quick note. Today's SessionReportForm
 // shares its logic, in useSessionForm.
 const SessionForm: React.FC<SessionFormProps> = ({
-  id, submitting, animalField, animalError, startHint, onShown, ref, ...options
+  id, submitting, animalField, animalError, mayLogSession, startHint, onShown, ref, ...options
 }) => {
-  const form = useSessionForm(options);
+  const form = useSessionForm({ ...options, keepUnsent: true });
   const { mode, sessionDate, sessionStartTime: start, sessionEndTime: end, isEditMode } = form;
   const timeZone = useShelterTimeZone();
   const today = todayInZone(timeZone);
@@ -87,7 +89,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
 
   useImperativeHandle(ref, () => ({
     isDirty: form.isDirty,
-    discardDraft: form.discardDraft,
+    discard: form.discard,
     toggleMode: form.handleModeToggle,
   }));
   useEffect(() => onShown(mode, sessionDate), [onShown, mode, sessionDate]);
@@ -318,7 +320,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
 
   return (
     <form id={id} className="nl-fields nl-note-form" onSubmit={submit} noValidate>
-      {form.offeredDraft && (
+      {form.offeredDraft && mayLogSession && (
         <div className="nl-draft" role="status">
           <p className="nl-draft__text">
             You have an unfinished session for this animal.

@@ -241,11 +241,43 @@ describe('AnimalPage: notes', () => {
     await waitFor(() => expect(queries()[1]).toMatchObject({ limit: 20, offset: 0 }));
   });
 
-  it('says so when that note is gone, and shows the others', async () => {
-    vi.mocked(animalCommentsApi.getPosition).mockImplementation(() => answer({ found: false }));
+  it.each([
+    ['is gone', () => Promise.reject(new Error('Request failed with status code 404'))],
+    ['has none of the tags', () => answer({ found: false })],
+  ])('says so when that note %s, and shows the others', async (_, position) => {
+    vi.mocked(animalCommentsApi.getPosition).mockImplementation(position);
     renderPage('?comment=999');
     expect(await screen.findByText(/That note couldn't be found/)).toBeInTheDocument();
+    expect(await screen.findByText('Note 1')).toBeInTheDocument();
+  });
+
+  it('still looks for that note when the first try fails', async () => {
+    vi.mocked(animalCommentsApi.getPosition).mockImplementation(() => answer({ found: true, offset: 47 }));
+    vi.mocked(animalCommentsApi.getAll).mockRejectedValueOnce(new Error('offline'));
+    renderPage('?comment=2');
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect((await screen.findByText('Mine')).closest('article')).toHaveClass('nl-note--found');
+    expect(queries()[1]).toMatchObject({ limit: 60, offset: 0 });
+  });
+
+  it('leaves the other notes as they are when that note is deleted', async () => {
+    vi.mocked(animalCommentsApi.getPosition).mockImplementation(() => answer({ found: true, offset: 1 }));
+    vi.mocked(animalCommentsApi.delete).mockImplementation(() => answer({}));
+    renderPage('?comment=2');
+    await userEvent.click(within((await screen.findByText('Mine')).closest('article')!).getByRole('button', { name: /Edit/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete note' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText('Mine')).not.toBeInTheDocument());
     expect(screen.getByText('Note 1')).toBeInTheDocument();
+    expect(animalCommentsApi.getAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the filter while someone looks at another tab', async () => {
+    renderPage('?tags=medical&sort=oldest');
+    const tabs = within(await screen.findByRole('navigation', { name: 'Juniper' }));
+    await userEvent.click(tabs.getByRole('link', { name: 'About' }));
+    await userEvent.click(tabs.getByRole('link', { name: /Notes/ }));
+    expect(address()).toBe('/groups/7/animals/5/view?tags=medical&sort=oldest');
   });
 
   it('gives a volunteer only their own notes to change', async () => {
@@ -391,7 +423,7 @@ describe('AnimalPage: logging sessions', () => {
     act(() => window.dispatchEvent(new Event('pagehide')));
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(Object.keys(localStorage).filter((k) => k.startsWith(sessionDraftPrefix(account.user.public_id, 6)))).toEqual([]);
+    expect(localStorage).toHaveLength(0);
   });
 
   it('shows the next person on this device nothing of it', async () => {
@@ -426,6 +458,77 @@ describe('AnimalPage: logging sessions', () => {
     expect(screen.queryByText('Log another animal?')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(/Note saved for/)).not.toBeInTheDocument();
+  });
+
+  const logSession = async (end: string) => {
+    const sheet = await openSheet();
+    time(sheet, 'End', end);
+    await userEvent.type(sheet.getByLabelText('Goal'), 'Lobby walk');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save session' }));
+    await screen.findByText('Log another animal?');
+  };
+  const startOfNext = async () => {
+    await userEvent.click(screen.getByRole('button', { name: /^Pepper/ }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Log a session' }));
+    return (await sheet.findByLabelText<HTMLInputElement>('Start')).value;
+  };
+
+  it('goes by the corrected end of the last session', async () => {
+    vi.mocked(animalCommentsApi.update).mockImplementation((_, id, noteId, content, __, ___, metadata) =>
+      answer({ ...notes.find((n) => n.id === noteId)!, animal_id: id, content, metadata }));
+    renderPage();
+    await logSession('13:50');
+    await userEvent.click(within(screen.getByText('Lobby walk').closest('article')!).getByRole('button', { name: /Edit/ }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Edit note' }));
+    fireEvent.change(await sheet.findByLabelText('End'), { target: { value: '14:05' } });
+    await userEvent.click(sheet.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await startOfNext()).toBe('14:05');
+  });
+
+  it('counts a deleted session no longer', async () => {
+    vi.mocked(animalCommentsApi.delete).mockImplementation(() => answer({}));
+    renderPage();
+    await logSession('13:50');
+    await userEvent.click(within(screen.getByText('Lobby walk').closest('article')!).getByRole('button', { name: /Edit/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete note' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText('Lobby walk')).not.toBeInTheDocument());
+    expect(screen.queryByText('Log another animal?')).not.toBeInTheDocument();
+    expect(screen.queryByText(/saved for Juniper/)).not.toBeInTheDocument();
+  });
+
+  it('carries nothing over to the next day', async () => {
+    renderPage();
+    await logSession('13:50');
+    vi.setSystemTime(new Date('2026-12-27T15:00:00Z'));
+    expect(await startOfNext()).toBe('');
+    expect(screen.getByText('Pepper · Dec 27')).toBeInTheDocument();
+  });
+
+  it('still offers the next animal after a look at another tab', async () => {
+    renderPage();
+    await logSession('13:50');
+    const tabs = within(screen.getByRole('navigation', { name: 'Juniper' }));
+    await userEvent.click(tabs.getByRole('link', { name: 'About' }));
+    await userEvent.click(tabs.getByRole('link', { name: /Notes/ }));
+    expect(screen.getByText('Log another animal?')).toBeInTheDocument();
+  });
+
+  it('leaves someone where they went while it was saving', async () => {
+    let finish = () => {};
+    const create = vi.mocked(animalCommentsApi.create).getMockImplementation()!;
+    vi.mocked(animalCommentsApi.create).mockImplementation((...args) =>
+      new Promise((resolve) => (finish = () => resolve(create(...args)))));
+    renderPage();
+    const sheet = await openSheet();
+    await userEvent.type(sheet.getByLabelText('Goal'), 'Lobby walk');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save session' }));
+    fireEvent.click(screen.getByText('Browser back'));
+    expect(address()).toBe('/before');
+    await act(async () => finish());
+    expect(await screen.findByText('Session saved')).toBeInTheDocument();
+    expect(address()).toBe('/before');
   });
 
   it('restores a draft from this device', async () => {

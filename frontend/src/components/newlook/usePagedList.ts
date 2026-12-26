@@ -64,19 +64,23 @@ export function usePagedList<T, P extends Page<T>>(options: PagedListOptions<T, 
   const start = current?.start ?? 0;
   const count = current?.page.items.length ?? 0;
 
-  const latest = useRef({ options, start, count, place: navigationType === 'POP' ? places.get(key) : undefined });
+  const now = {
+    options, start, count, isLoaded: current !== null, place: navigationType === 'POP' ? places.get(key) : undefined,
+  };
+  const latest = useRef(now);
   useLayoutEffect(() => {
-    latest.current = { options, start, count, place: navigationType === 'POP' ? places.get(key) : undefined };
+    latest.current = now;
   });
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     requests.current = controller;
-    // A reload keeps as much as there is, and where someone is by now.
-    const isReload = reloading.current;
+    const { options: { fetchPage, find }, place, isLoaded, ...shown } = latest.current;
+    // A reload keeps as much as there is, and where someone is by now. If nothing
+    // loaded yet, it is another try.
+    const isReload = reloading.current && isLoaded;
     reloading.current = false;
-    const { options: { fetchPage, find }, place, ...shown } = latest.current;
 
     const load = async () => {
       let range = isReload ? shown : (place ?? { start: 0, count: 0 });

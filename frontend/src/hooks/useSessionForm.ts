@@ -18,6 +18,9 @@ export interface SessionFormOptions {
   initialMode?: FormMode;
   // What a new session starts with. Left as it is, it doesn't count as entered.
   opening?: { date?: string; startTime?: string };
+  // Keeps a session that wasn't sent as a draft: also when the form goes away
+  // without a word, like on Back, and when a quick note is sent instead of it.
+  keepUnsent?: boolean;
 }
 
 export interface SessionFields {
@@ -55,7 +58,7 @@ export const getCurrentTime = (): string => {
 // it. A form that uses it needs a key with the person's public_id, so that
 // nobody goes on with someone else's notes.
 export function useSessionForm({
-  animalId, availableTags, onSubmit, editingComment, initialMode = 'structured', opening,
+  animalId, availableTags, onSubmit, editingComment, initialMode = 'structured', opening, keepUnsent = false,
 }: SessionFormOptions) {
   const publicId = useAuth().user?.public_id;
   const isEditMode = !!editingComment;
@@ -102,7 +105,6 @@ export function useSessionForm({
 
   // Use refs to access current state in interval callback
   const stateRef = useRef({
-    mode,
     sessionGoal,
     sessionOutcome,
     behaviorNotes,
@@ -117,7 +119,6 @@ export function useSessionForm({
   // Update ref whenever state changes
   useEffect(() => {
     stateRef.current = {
-      mode,
       sessionGoal,
       sessionOutcome,
       behaviorNotes,
@@ -128,7 +129,7 @@ export function useSessionForm({
       sessionStartTime,
       sessionEndTime,
     };
-  }, [mode, sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
+  }, [sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
 
   // Draft management helper functions
   const draftPrefix = publicId && animalId !== undefined ? sessionDraftPrefix(publicId, animalId) : null;
@@ -149,7 +150,7 @@ export function useSessionForm({
   const saveDraft = () => {
     const state = stateRef.current;
     const prefix = draftPrefixRef.current;
-    if (state.mode !== 'structured' || !prefix) return; // Only save drafts for structured mode
+    if (!prefix) return;
     
     const draft = {
       sessionGoal: state.sessionGoal,
@@ -191,6 +192,17 @@ export function useSessionForm({
   useEffect(() => {
     if (isSessionEmpty) discardDraft();
   }, [isSessionEmpty]);
+
+  const isSessionChanged =
+    sessionGoal !== unchanged.sessionGoal ||
+    sessionOutcome !== unchanged.sessionOutcome ||
+    behaviorNotes !== unchanged.behaviorNotes ||
+    medicalNotes !== unchanged.medicalNotes ||
+    sessionRating !== unchanged.sessionRating ||
+    otherNotes !== unchanged.otherNotes ||
+    sessionDate !== unchanged.sessionDate ||
+    sessionStartTime !== unchanged.sessionStartTime ||
+    sessionEndTime !== unchanged.sessionEndTime;
 
   useEffect(removeUnownedSessionDrafts, []);
 
@@ -286,6 +298,31 @@ export function useSessionForm({
   const handleDismissDraft = () => {
     if (offeredDraft) localStorage.removeItem(offeredDraft);
     setOfferedDraft(null);
+  };
+
+  // What to do with the session when the form goes away.
+  const sessionState = useRef<'unsent' | 'sending' | 'discarded'>('unsent');
+  const isOpen = useRef(true);
+  const hasUnsentRef = useRef(false);
+  useEffect(() => {
+    hasUnsentRef.current = keepUnsent && !isEditMode && isSessionChanged;
+  });
+  const saveUnsent = () => {
+    if (hasUnsentRef.current && sessionState.current === 'unsent') saveDraft();
+  };
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+      saveUnsent();
+    };
+    // Only on leaving. It goes by refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const discard = () => {
+    sessionState.current = 'discarded';
+    discardDraft();
   };
 
   // Auto-tag logic
@@ -413,7 +450,17 @@ export function useSessionForm({
       return; // Nothing to submit
     }
     
-    await onSubmit(content, commentImage, selectedTags, metadata);
+    // The tags for escalations go with a session, not with a quick note sent instead of it.
+    const tagIds = mode === 'quick' && keepUnsent ? manuallySelectedTags : selectedTags;
+    if (mode === 'structured') sessionState.current = 'sending';
+    try {
+      await onSubmit(content, commentImage, tagIds, metadata);
+    } catch (error) {
+      sessionState.current = 'unsent';
+      if (!isOpen.current) saveUnsent();
+      throw error;
+    }
+    if (mode === 'quick' && keepUnsent) return; // the session is kept on closing
     
     // Clear draft on successful submission (but only if not editing)
     if (!isEditMode) {
@@ -463,15 +510,7 @@ export function useSessionForm({
     const same =
       commentText === textBefore &&
       commentImage === (editingComment?.image_url || '') &&
-      sessionGoal === unchanged.sessionGoal &&
-      sessionOutcome === unchanged.sessionOutcome &&
-      behaviorNotes === unchanged.behaviorNotes &&
-      medicalNotes === unchanged.medicalNotes &&
-      sessionRating === unchanged.sessionRating &&
-      otherNotes === unchanged.otherNotes &&
-      sessionDate === unchanged.sessionDate &&
-      sessionStartTime === unchanged.sessionStartTime &&
-      sessionEndTime === unchanged.sessionEndTime;
+      !isSessionChanged;
     // The form itself drops tags that no longer exist, and adds some.
     const tagsBefore = (editingComment?.tags ?? []).map(t => t.id).filter(id => availableTags.some(t => t.id === id));
     const tagsNow = selectedTags.filter(id => tagsBefore.includes(id) || !autoAppliedTags.includes(id));
@@ -486,7 +525,7 @@ export function useSessionForm({
     sessionRating, setSessionRating, otherNotes, setOtherNotes,
     sessionDate, setSessionDate, sessionStartTime, setSessionStartTime, sessionEndTime, setSessionEndTime,
     customTags, selectedTags, setSelectedTags, manuallySelectedTags, findTagByType,
-    draftSaved, offeredDraft, handleRestoreDraft, handleDismissDraft, discardDraft,
+    draftSaved, offeredDraft, handleRestoreDraft, handleDismissDraft, discard,
     handleSubmit, isFormValid, isDirty,
   };
 }

@@ -1,8 +1,7 @@
-import React, { useImperativeHandle, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { FIELD_LIMITS, getCurrentTime, useSessionForm } from '../hooks/useSessionForm';
-import type { FormMode } from '../hooks/useSessionForm';
 import './SessionReportForm.css';
 
 interface SessionReportFormProps {
@@ -12,18 +11,6 @@ interface SessionReportFormProps {
   submitting: boolean;
   editingComment?: AnimalComment | null;
   onCancelEdit?: () => void;
-  // What it opens as. The form has its own switch between the two.
-  initialMode?: FormMode;
-  ref?: React.Ref<SessionReportFormHandle>;
-}
-
-// For a parent that can be closed, or changes the animal, with the form open.
-export interface SessionReportFormHandle {
-  // Whether closing it now would lose something.
-  isDirty: () => boolean;
-  // Forgets the draft of what is in the form. One from earlier that is still
-  // being offered stays.
-  discardDraft: () => void;
 }
 
 const OnePersonsForm: React.FC<SessionReportFormProps> = ({
@@ -33,8 +20,6 @@ const OnePersonsForm: React.FC<SessionReportFormProps> = ({
   submitting,
   editingComment,
   onCancelEdit,
-  initialMode,
-  ref,
 }) => {
   const {
     isEditMode, mode, handleModeToggle, tab: desktopTab, setTab: setDesktopTab,
@@ -44,9 +29,9 @@ const OnePersonsForm: React.FC<SessionReportFormProps> = ({
     sessionRating, setSessionRating, otherNotes, setOtherNotes,
     sessionDate, setSessionDate, sessionStartTime, setSessionStartTime, sessionEndTime, setSessionEndTime,
     customTags, selectedTags, setSelectedTags, manuallySelectedTags, findTagByType,
-    draftSaved, offeredDraft, handleRestoreDraft, handleDismissDraft, discardDraft,
+    draftSaved, offeredDraft, handleRestoreDraft, handleDismissDraft,
     handleSubmit, isFormValid, isDirty,
-  } = useSessionForm({ animalId, availableTags, onSubmit, editingComment, initialMode });
+  } = useSessionForm({ animalId, availableTags, onSubmit, editingComment });
 
   // Mobile accordion state
   const [expandedSection, setExpandedSection] = useState<'timing' | 'goals' | 'concerns' | 'rating' | null>('timing');
@@ -94,8 +79,6 @@ const OnePersonsForm: React.FC<SessionReportFormProps> = ({
     if (otherNotes.trim()) count++;
     return count;
   };
-
-  useImperativeHandle(ref, () => ({ isDirty, discardDraft }));
 
   return (
     <form onSubmit={handleSubmit} className="session-report-form">

@@ -13,7 +13,7 @@ import ConfirmDialog from '../../ConfirmDialog';
 import SkeletonLoader from '../../SkeletonLoader';
 import { CheckIcon, CloseIcon, PlusIcon } from '../icons';
 import NoteCard from '../NoteCard';
-import { sessionsJustSaved, wasJustSaved } from '../notes/justSaved';
+import { forgetDeleted, sessionsSavedToday, wasJustSaved } from '../notes/justSaved';
 import { mayHaveSession } from '../notes/mayHaveSession';
 import NoteSheet from '../notes/NoteSheet';
 import type { NoteTask } from '../notes/NoteSheet';
@@ -80,9 +80,14 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
       if (value) next.set(name, value);
       else next.delete(name);
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state });
   };
-  const addressOf = (target: string) => (target === 'notes' ? pathname : `${pathname}?tab=${target}`);
+  const addressOf = (target: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (target === 'notes') params.delete('tab');
+    else params.set('tab', target);
+    return { pathname, search: params.toString() };
+  };
 
   const { page, start, error, loadingMore, loadMore, reload, replace, remove } = usePagedList({
     source: JSON.stringify([tagFilter, order, wantedNote]),
@@ -93,9 +98,14 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     keyOf: (note: AnimalComment) => note.id,
     find: wantedNote === undefined ? undefined : {
       offset: async (signal) => {
-        const { data } = await animalCommentsApi.getPosition(groupId, animal.id, wantedNote, { order, tagFilter: tagFilter || undefined, signal });
-        if (data.found) return data.offset;
-        if (!signal.aborted) toast.showWarning("That note couldn't be found. It may have been deleted.");
+        try {
+          const { data } = await animalCommentsApi.getPosition(groupId, animal.id, wantedNote, { order, tagFilter: tagFilter || undefined, signal });
+          if (data.found) return data.offset;
+        } catch (err) {
+          if (signal.aborted) return;
+          console.error('Failed to find the note:', err); // a 404 if it was deleted
+        }
+        toast.showWarning("That note couldn't be found. It may have been deleted.");
       },
       show: () => document.getElementById(noteElementId(wantedNote))?.scrollIntoView({ block: 'center' }),
     },
@@ -127,7 +137,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
 
   const { saved } = (state ?? {}) as PageState;
   const justSaved = saved && wasJustSaved(user?.public_id, saved.noteId) ? saved : undefined;
-  const sessions = sessionsJustSaved(user?.public_id, groupId);
+  const sessions = sessionsSavedToday(user?.public_id, groupId, timeZone);
 
   const noteSaved = (note: AnimalComment, mode: FormMode) => {
     const isEdit = noteTask?.kind === 'edit';
@@ -161,6 +171,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     openConfirmDialog('Delete note', 'Are you sure you want to delete this note?', async () => {
       try {
         await animalCommentsApi.delete(groupId, animal.id, note.id);
+        if (user) forgetDeleted(user.public_id, note.id);
         noteDeleted(note.id);
       } catch (err) {
         console.error('Failed to delete the note:', err);
@@ -193,12 +204,14 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   };
 
   const logAnother = (next: Animal) => {
-    const last = sessions[sessions.length - 1];
-    const others = sessions.filter((s) => s.date === today && s.animalId !== next.id).map((s) => s.animalId);
+    // As it is now: they may have gone home since, with the page open.
+    const now = sessionsSavedToday(user?.public_id, groupId, timeZone);
+    const last = now[now.length - 1];
+    const others = now.filter((s) => s.date === todayInZone(timeZone) && s.animalId !== next.id).map((s) => s.animalId);
     setNoteTask({
       kind: 'session',
       animal: next,
-      after: { name: last.animalName, date: last.date, endTime: last.endTime, nth: new Set(others).size + 1 },
+      after: last && { name: last.animalName, date: last.date, endTime: last.endTime, nth: new Set(others).size + 1 },
     });
   };
 
@@ -212,6 +225,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     <Link
       to={addressOf(target)}
       replace
+      state={state}
       className="nl-tabs__tab"
       aria-current={tab === target ? 'page' : undefined}
     >
@@ -276,7 +290,8 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
               <div className="nl-saved__message">
                 <CheckIcon />
                 <span role="status">
-                  {justSaved.mode === 'quick' ? 'Note' : 'Session'} saved for {animal.name}. It's at the top of the notes.
+                  {justSaved.mode === 'quick' ? 'Note' : 'Session'} saved for {animal.name}.
+                  {!tagFilter && order === 'desc' && " It's at the top of the notes."}
                 </span>
                 <button
                   type="button"

@@ -1,11 +1,8 @@
-import { createRef } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
-import type { AnimalComment } from '../api/client';
 import { sessionDraftPrefix } from '../utils/sessionDraft';
 import SessionReportForm from './SessionReportForm';
-import type { SessionReportFormHandle } from './SessionReportForm';
 
 let user: { public_id: string } | null;
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user }) }));
@@ -88,7 +85,8 @@ describe('SessionReportForm drafts', () => {
 
   it('are gone once the report is posted, but not one that was only offered', async () => {
     saveEarlierDraft(BELLA, 'Muzzle training');
-    const { container, unmount } = render(form({ initialMode: 'quick' }));
+    const { container, unmount } = render(form());
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to quick note mode' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ate well' } });
     await act(async () => fireEvent.submit(container.querySelector('form')!));
     expect(saved(BELLA)).toEqual(['Muzzle training']);
@@ -243,49 +241,4 @@ it('SessionReportForm forgets a draft that was erased again', () => {
   expect(saved(BELLA)).toHaveLength(1);
   type('');
   expect(saved(BELLA)).toEqual([]);
-});
-
-describe('SessionReportForm handle', () => {
-  const ref = createRef<SessionReportFormHandle>();
-
-  it('discards only the draft of what is in the form', () => {
-    saveEarlierDraft(BELLA, 'Muzzle training');
-    render(form({ ref }));
-    act(() => ref.current!.discardDraft());
-    expect(saved(BELLA)).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    type('Yard time');
-    autosave();
-    act(() => ref.current!.discardDraft());
-    expect(saved(BELLA)).toEqual([]);
-  });
-
-  it('is not dirty when a draft was only looked at', () => {
-    saveEarlierDraft(BELLA, 'Muzzle training');
-    render(form({ ref }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restore Draft' }));
-    expect(ref.current!.isDirty()).toBe(false);
-    type('Muzzle training, day 2');
-    expect(ref.current!.isDirty()).toBe(true);
-  });
-
-  it('is dirty after a tap as well as after typing', () => {
-    render(form({ ref }));
-    expect(ref.current!.isDirty()).toBe(false);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Now' })[0]);
-    expect(ref.current!.isDirty()).toBe(true);
-  });
-
-  it('knows an edited note from an untouched one', () => {
-    const note = {
-      id: 1, content: 'Hello', image_url: '/api/images/a', tags: [{ id: 3, name: 'friendly' }],
-      metadata: { session_goal: 'Yard time', behavior_notes: 'Barked', session_date: '2026-12-01' },
-    } as unknown as AnimalComment;
-    // The behavior tag is one that the form adds by itself.
-    const availableTags = [{ id: 3, name: 'friendly' }, { id: 4, name: 'behavior', is_system: true }] as never;
-    render(form({ ref, editingComment: note, availableTags }));
-    expect(ref.current!.isDirty()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: /remove.*(image|photo)/i }));
-    expect(ref.current!.isDirty()).toBe(true);
-  });
 });
