@@ -224,6 +224,7 @@ describe('my shifts', () => {
       upcoming('2026-12-31', 9, 'covering', { covering_for: sam, coverage_request_id: 5 }),
       upcoming('2027-01-06', 13, 'needs_coverage', { coverage_request_id: 6, priority: 'optional' }),
       upcoming('2027-01-13', 13, 'covered', { covered_by: sam, coverage_request_id: 7 }),
+      upcoming('2027-01-20', 13, 'covered', { coverage_request_id: 8 }),
     ];
     renderPage('&tab=mine');
     expect(await list()).toEqual([
@@ -231,6 +232,7 @@ describe('my shifts', () => {
       'Thu, Dec 31 · 9 – 10 AMCoveringFor Sam R. · 1 hourGive back',
       'Wed, Jan 6 · 1 – 2 PMCover askedYour regular shift · optional · 1 hourCancel ask',
       'Wed, Jan 13 · 1 – 2 PMCoveredBy Sam R. · 1 hour',
+      "Wed, Jan 20 · 1 – 2 PMNo one coversThat volunteer's account was deleted. Tell a group admin · 1 hour",
     ]);
     expect(screen.getByText('Wednesdays').parentElement).toHaveTextContent('Wednesdays 1 – 3 PM, every week');
     expect(screen.getByRole('link', { name: 'Change regular hours' })).toHaveAttribute('href', '/groups/7?view=schedule&tab=hours');

@@ -254,6 +254,19 @@ describe('HomePage: feed', () => {
 describe('HomePage: today', () => {
   const member = (user_id: number, status: string, covering_for?: object) => ({ user_id, username: 'x', status, covering_for });
 
+  it('leaves out hours that are over', async () => {
+    // It is 1 PM.
+    vi.mocked(scheduleApi.listCoverageRequests).mockImplementation(() =>
+      answer([request(1, 11), request(2, 12), request(3, 13), request(4, 14, { claimable: false }), request(5, 9, { requested_by_user_id: 3, requested_by_name: 'Kai Moss' })]),
+    );
+    renderHome();
+    expect(await screen.findByText("You're on 2 – 3 PM, so Cover 1 takes 1 – 2 PM.")).toBeInTheDocument();
+    expect(screen.queryByText('For Kai Moss')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /1 shift needs cover/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Cover 1/ }));
+    expect(screen.getByRole('button', { name: 'Cover 1 – 2 PM' })).toBeInTheDocument();
+  });
+
   it('shows my shift, whose it was, and what I can cover', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() =>
       answer({
@@ -267,7 +280,7 @@ describe('HomePage: today', () => {
       }),
     );
     vi.mocked(scheduleApi.listCoverageRequests).mockImplementation(() =>
-      answer([request(1, 14, { claimable: false }), request(2, 15), request(3, 16), request(4, 9, { requested_by_user_id: 1, claimable: false })]),
+      answer([request(1, 14, { claimable: false }), request(2, 15), request(3, 16), request(4, 17, { requested_by_user_id: 1, claimable: false })]),
     );
     vi.mocked(scheduleApi.claimCoverageRequestsBatch).mockImplementation(() =>
       answer({ claimed: [request(2, 15)], skipped: [{ id: 3, reason: 'taken' }] }),

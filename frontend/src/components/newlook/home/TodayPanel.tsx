@@ -8,6 +8,7 @@ import { scheduleTabPath } from '../../../utils/groupView';
 import { dayWritten } from '../noteTime';
 import HourSheet from '../schedule/HourSheet';
 import { requestedShifts } from '../schedule/shifts';
+import { useIsOver } from '../schedule/useIsOver';
 import type { MyHour, Today } from './useToday';
 
 const MAX_COVER_BLOCKS = 3;
@@ -84,7 +85,12 @@ interface TodayPanelProps {
 const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, today, onCovered, onReadNews }) => {
   const timeZone = useShelterTimeZone();
   const [covering, setCovering] = useState<CoverageRequestListItem[] | null>(null);
-  const { shifts, needsCover, news } = today;
+  const isOver = useIsOver();
+  const { shifts, news } = today;
+  // The API lists all of today's, whatever the time.
+  const needsCover = today.needsCover
+    ?.map((block) => block.filter((hour) => !isOver(hour)))
+    .filter((block) => block.length > 0);
   const needsCoverPage = scheduleTabPath(groupId, 'cover');
   const openCount = needsCover?.length ?? 0;
 

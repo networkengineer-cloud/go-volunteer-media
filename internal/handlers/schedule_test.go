@@ -1751,17 +1751,6 @@ func TestGetGroupScheduleOverview_BiweeklyViewerConflictParity(t *testing.T) {
 	})
 }
 
-// TestGetGroupScheduleOverview_ViewerConflictAcrossMultipleGroups verifies
-// the fix for viewerSlotCadence collapsing to last-write-wins: viewerSlots
-// is queried across ALL of the viewer's groups (no group_id filter), and
-// the per-group unique index allows the same (day_of_week, hour) to
-// legitimately recur in two different groups. Here the viewer has a WEEKLY
-// Tuesday 10am slot in the group whose overview we're fetching, and a
-// BIWEEKLY_B Tuesday 10am slot (inactive this "A" week) in a second,
-// unrelated group. The weekly slot alone is enough to conflict regardless
-// of the biweekly slot's state, so Conflict must be true even though the
-// biweekly slot - if it were the only one the map remembered - would report
-// no conflict on this particular week.
 func TestScheduleRoster_ViewerClaimInAnotherGroupConflicts(t *testing.T) {
 	db := SetupTestDB(t)
 	viewer, requester, group := setupCoverageTestGroup(t, db)
@@ -1789,6 +1778,17 @@ func TestScheduleRoster_ViewerClaimInAnotherGroupConflicts(t *testing.T) {
 	}
 }
 
+// TestGetGroupScheduleOverview_ViewerConflictAcrossMultipleGroups verifies
+// the fix for viewerSlotCadence collapsing to last-write-wins: viewerSlots
+// is queried across ALL of the viewer's groups (no group_id filter), and
+// the per-group unique index allows the same (day_of_week, hour) to
+// legitimately recur in two different groups. Here the viewer has a WEEKLY
+// Tuesday 10am slot in the group whose overview we're fetching, and a
+// BIWEEKLY_B Tuesday 10am slot (inactive this "A" week) in a second,
+// unrelated group. The weekly slot alone is enough to conflict regardless
+// of the biweekly slot's state, so Conflict must be true even though the
+// biweekly slot - if it were the only one the map remembered - would report
+// no conflict on this particular week.
 func TestGetGroupScheduleOverview_ViewerConflictAcrossMultipleGroups(t *testing.T) {
 	db := SetupTestDB(t)
 	viewer := CreateTestUser(t, db, "viewer3", "viewer3@test.com", "password123", false)
