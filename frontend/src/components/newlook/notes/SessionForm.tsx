@@ -107,7 +107,9 @@ const SessionForm: React.FC<SessionFormProps> = ({
   // Save is always in view, but the message may not be.
   useEffect(() => {
     problemRef.current?.scrollIntoView({ block: 'nearest' });
-    if (reported.error === 'date') dateRef.current?.focus({ preventScroll: true });
+    if (reported.error !== 'date') return;
+    dateRef.current?.scrollIntoView({ block: 'nearest' }); // right above the message
+    dateRef.current?.focus({ preventScroll: true });
   }, [reported]);
 
   const isTooLate = mode === 'structured' && quarantined !== undefined && (!sessionDate || sessionDate > quarantined.since);

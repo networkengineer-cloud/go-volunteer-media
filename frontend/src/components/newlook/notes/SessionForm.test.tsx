@@ -113,6 +113,11 @@ describe('SessionForm: a session that was not sent', () => {
     type('Goal', 'Yard time, twice');
     act(() => window.dispatchEvent(new Event('pagehide')));
     expect(drafts()).toEqual(['Yard time, twice']);
+    type('Goal', 'Yard time, thrice');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    visibility.mockRestore();
+    expect(drafts()).toEqual(['Yard time, thrice']);
     await submit();
     expect(drafts()).toEqual([]);
   });
@@ -147,7 +152,8 @@ describe('SessionForm: an animal in bite quarantine', () => {
       expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/Pick a date up to that day/);
     }
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual(
+      [1, 2].flatMap(() => [screen.getByRole('alert'), screen.getByLabelText('Date')]));
     type('Date', '2026-12-20');
     await submit();
     expect(onSubmit).toHaveBeenCalledWith(expect.any(String), '', [], expect.objectContaining({ session_date: '2026-12-20' }));

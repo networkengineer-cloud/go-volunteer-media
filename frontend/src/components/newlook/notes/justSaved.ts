@@ -6,7 +6,7 @@ interface SavedSession {
   animalId: number;
   animalName: string;
   savedAt: string;
-  // Its date is from before a quarantine, so the next session doesn't follow on from it.
+  // A quarantine set its date back, so the next session doesn't follow on from it.
   isEarlier: boolean;
   date?: string;
   endTime?: string;

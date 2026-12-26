@@ -109,7 +109,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   const lastDay = chosen && !note ? lastSessionDay(chosen) : undefined;
   // It follows on from the last session, unless this animal was in quarantine by then.
   const nextDay = after?.from?.date ?? today;
-  const opening = lastDay && lastDay < nextDay ? { date: lastDay } : { date: nextDay, startTime: after?.from?.endTime };
+  const isEarlier = lastDay !== undefined && lastDay < nextDay;
+  const opening = isEarlier ? { date: lastDay } : { date: nextDay, startTime: after?.from?.endTime };
 
   const save = async (content: string, imageUrl: string, tagIds: number[], metadata?: SessionMetadata) => {
     if (animalId === undefined) return;
@@ -121,7 +122,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
         : await animalCommentsApi.create(groupId, animalId, ...args);
       if (user) {
         if (note) rememberEdited(user.public_id, data);
-        else rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured', lastDay !== undefined && lastDay < today);
+        else rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured', isEarlier);
       }
       if (isOpen.current) onSaved(data, mode);
       // They went to another page meanwhile, and stay there.

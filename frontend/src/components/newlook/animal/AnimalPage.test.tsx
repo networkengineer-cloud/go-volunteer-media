@@ -502,6 +502,23 @@ describe('AnimalPage: logging sessions', () => {
     expect(next.getByText("When Juniper's ended")).toBeInTheDocument();
   });
 
+  it('follows on within the day a quarantine began', async () => {
+    renderPage();
+    let sheet = await openSheet();
+    await userEvent.selectOptions(sheet.getByLabelText('Date'), 'Yesterday');
+    time(sheet, 'End', '10:00');
+    for (const [name, end] of [['Biscuit', '10:45'], ['Pepper', '']]) {
+      await userEvent.type(sheet.getByLabelText('Goal'), 'Walk');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save session' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await userEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }));
+      sheet = within(screen.getByRole('dialog', { name: 'Log a session' }));
+      expect(await sheet.findByLabelText('Date')).toHaveDisplayValue('Yesterday');
+      time(sheet, 'End', end);
+    }
+    expect(sheet.getByLabelText('Start')).toHaveValue('10:45');
+  });
+
   it('goes by the corrected end of the last session', async () => {
     vi.mocked(animalCommentsApi.update).mockImplementation((_, id, noteId, content, __, ___, metadata) =>
       answer({ ...notes.find((n) => n.id === noteId)!, animal_id: id, content, metadata }));

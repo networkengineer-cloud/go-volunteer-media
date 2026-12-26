@@ -328,10 +328,17 @@ export function useSessionForm({
   };
   useEffect(() => {
     isOpen.current = true;
-    window.addEventListener('pagehide', saveUnsent); // closing the tab unmounts nothing
+    // Closing the tab unmounts nothing, and a phone can end one in the
+    // background without a word.
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') saveUnsent();
+    };
+    window.addEventListener('pagehide', saveUnsent);
+    document.addEventListener('visibilitychange', onHidden);
     return () => {
       isOpen.current = false;
       window.removeEventListener('pagehide', saveUnsent);
+      document.removeEventListener('visibilitychange', onHidden);
       saveUnsent();
     };
     // Only on leaving. It goes by refs.
