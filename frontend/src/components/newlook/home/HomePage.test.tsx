@@ -267,6 +267,16 @@ describe('HomePage: today', () => {
     expect(screen.getByRole('button', { name: 'Cover 1 – 2 PM' })).toBeInTheDocument();
   });
 
+  it('stops offering an hour that ends while the page is open', async () => {
+    vi.mocked(scheduleApi.listCoverageRequests).mockImplementation(() => answer([request(1, 13)]));
+    renderHome();
+    expect(await screen.findByRole('button', { name: /^Cover:/ })).toBeInTheDocument();
+    vi.setSystemTime(new Date('2026-12-30T20:00:00Z'));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(screen.queryByRole('button', { name: /^Cover:/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing needs cover now')).toBeInTheDocument();
+  });
+
   it('shows my shift, whose it was, and what I can cover', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() =>
       answer({
@@ -327,7 +337,7 @@ describe('HomePage: today', () => {
   it('starts a second load only once the first must have failed', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => new Promise(() => {}));
     renderHome();
-    await screen.findByText('Every shift is covered');
+    await screen.findByText('Nothing needs cover now');
     fireEvent(document, new Event('visibilitychange'));
     expect(scheduleApi.getOverview).toHaveBeenCalledTimes(1);
     vi.setSystemTime(NOW.getTime() + 121_000);
@@ -338,7 +348,7 @@ describe('HomePage: today', () => {
   it('does not claim there is no shift when the schedule failed to load', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => Promise.reject(new Error('offline')));
     renderHome();
-    expect(await screen.findByText('Every shift is covered')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing needs cover now')).toBeInTheDocument();
     expect(screen.queryByText('No shift today')).not.toBeInTheDocument();
   });
 

@@ -141,7 +141,7 @@ const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, t
                 ))}
               </ul>
             ) : (
-              <span className="nl-card__meta">Every shift is covered</span>
+              <span className="nl-card__meta">Nothing needs cover now</span>
             )}
             {openCount > MAX_COVER_BLOCKS && (
               <Link to={needsCoverPage} className="nl-text-button">See all {openCount}</Link>
