@@ -402,6 +402,16 @@ describe('HomePage: writing', () => {
     expect(localStorage.getItem(key)).toBe(draft);
   });
 
+  it('keeps the animal while the note is being saved', async () => {
+    vi.mocked(animalCommentsApi.create).mockImplementation(() => new Promise(() => {}));
+    const sheet = await open('Quick note');
+    await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
+    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'Ate well');
+    expect(sheet.getByRole('button', { name: 'Change' })).toBeEnabled();
+    await userEvent.click(sheet.getByRole('button', { name: /post|share|submit|save/i }));
+    expect(sheet.getByRole('button', { name: 'Change' })).toBeDisabled();
+  });
+
   it("does not carry an animal's restored draft over to another", async () => {
     localStorage.setItem(`${sessionDraftPrefix('me', 8)}1000000000000`, JSON.stringify({ sessionGoal: "Zeus's report" }));
     const sheet = await open('Log a session');

@@ -10,12 +10,16 @@ interface AnimalPickerProps {
   onChange: (id: number | undefined) => void;
   // List every name from the start, rather than only what matches the search.
   listAll?: boolean;
+  // Keeps the chosen animal.
+  disabled?: boolean;
 }
 
 const MAX_MATCHES = 8;
 
 // Finds an animal by name.
-const AnimalPicker: React.FC<AnimalPickerProps> = ({ label, placeholder, animals, value, onChange, listAll = false }) => {
+const AnimalPicker: React.FC<AnimalPickerProps> = ({
+  label, placeholder, animals, value, onChange, listAll = false, disabled = false,
+}) => {
   const inputId = useId();
   const [search, setSearch] = useState('');
   const chosen = value !== undefined ? animals?.find((a) => a.id === value) : undefined;
@@ -47,6 +51,7 @@ const AnimalPicker: React.FC<AnimalPickerProps> = ({ label, placeholder, animals
           <button
             type="button"
             className="nl-field__clear"
+            disabled={disabled}
             onClick={() => {
               setSearch('');
               onChange(undefined);

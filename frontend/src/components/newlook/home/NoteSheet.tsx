@@ -131,6 +131,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
             value={picking ? undefined : animalId}
             onChange={pick}
             listAll
+            disabled={submitting} // it is being saved to this one
           />
         )}
         {animalId !== undefined && tags && (

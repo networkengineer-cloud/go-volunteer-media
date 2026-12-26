@@ -510,6 +510,10 @@
   font-weight: 600;
 }
 
+.nl-sheet .nl-field__clear:disabled {
+  opacity: 0.5;
+}
+
 .nl-sheet .nl-field__hint {
   margin: 0;
   color: var(--nl-text-secondary);

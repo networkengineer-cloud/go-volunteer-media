@@ -166,10 +166,33 @@ describe('SessionReportForm with an earlier draft still on offer', () => {
       throw new DOMException('full', 'QuotaExceededError');
     });
     rerender(form({ animalId: ZEUS }));
-    full.mockRestore();
-    expect(goal()).toHaveValue('Yard time');
+    type('Yard time, longer');
     autosave();
-    expect(saved(ZEUS)).toEqual(['Yard time']);
+    full.mockRestore();
+    expect(goal()).toHaveValue('Yard time, longer');
+    expect(screen.queryByText(/draft saved/i)).not.toBeInTheDocument();
+    autosave();
+    expect(saved(BELLA)).toEqual([]);
+    expect(saved(ZEUS)).toEqual(['Yard time, longer']);
+  });
+
+  it('keeps the only copy when it does not fit at the other animal', () => {
+    const { rerender } = render(form());
+    type('Yard time');
+    autosave();
+    const store = localStorage.setItem.bind(localStorage);
+    const full = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key.startsWith(sessionDraftPrefix('me', ZEUS))) throw new DOMException('full', 'QuotaExceededError');
+      store(key, value);
+    });
+    rerender(form({ animalId: ZEUS }));
+    type("Zeus's yard time");
+    autosave();
+    expect(saved(BELLA)).toEqual(['Yard time']);
+    full.mockRestore();
+    autosave();
+    expect(saved(BELLA)).toEqual([]);
+    expect(saved(ZEUS)).toEqual(["Zeus's yard time"]);
   });
 
   it('never passes to another person', () => {
@@ -178,8 +201,12 @@ describe('SessionReportForm with an earlier draft still on offer', () => {
     autosave();
     user = { public_id: 'someone-else' };
     rerender(form());
-    expect(localStorage.length).toBe(0);
+    expect(goal()).toHaveValue('');
     expect(offer()).not.toBeInTheDocument();
+    autosave();
+    // Still the first person's, and only theirs.
+    expect(saved(BELLA)).toEqual(['Yard time']);
+    expect(localStorage.length).toBe(1);
   });
 
   it('restores what is stored now, not what was when the form opened', () => {

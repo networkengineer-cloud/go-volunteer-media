@@ -26,6 +26,16 @@ export function newSessionDraftKey(prefix: string): string {
   return prefix + id;
 }
 
+// False if the browser's storage is full. What was there before then stays.
+export function storeSessionDraft(key: string, draft: string): boolean {
+  try {
+    localStorage.setItem(key, draft);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Null if it is gone, or can't be read.
 export function readSessionDraft(key: string): SessionDraft | null {
   try {
@@ -45,20 +55,15 @@ export function latestSessionDraft(prefix: string): string | null {
   return null;
 }
 
-// Moves a draft to another animal of the same person. Returns its new key, or null
-// if there is no draft any more: someone else's is only removed.
+// Moves a draft to another animal. Returns the key it has now: still the old one
+// if the browser has no room for it, and null if there is no draft any more.
 export function moveSessionDraft(key: string, prefix: string): string | null {
-  const person = (of: string) => of.split(':')[1];
   const stored = localStorage.getItem(key);
+  if (!stored) return null;
   localStorage.removeItem(key); // first, as there may be no room for two
-  if (!stored || person(key) !== person(prefix)) return null;
   const moved = newSessionDraftKey(prefix);
-  try {
-    localStorage.setItem(moved, stored);
-    return moved;
-  } catch {
-    return null; // still in the form, which saves it again later
-  }
+  if (storeSessionDraft(moved, stored)) return moved;
+  return storeSessionDraft(key, stored) ? key : null;
 }
 
 // Drafts used to be kept by animal alone, so nobody can tell whose they are.

@@ -3,7 +3,7 @@ import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import {
   latestSessionDraft, moveSessionDraft, newSessionDraftKey, readSessionDraft, removeUnownedSessionDrafts,
-  sessionDraftPrefix,
+  sessionDraftPrefix, storeSessionDraft,
 } from '../utils/sessionDraft';
 import './SessionReportForm.css';
 
@@ -60,7 +60,7 @@ const getCurrentTime = (): string => {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 };
 
-const SessionReportForm: React.FC<SessionReportFormProps> = ({
+const OnePersonsForm: React.FC<SessionReportFormProps> = ({
   animalId,
   availableTags,
   onSubmit,
@@ -171,6 +171,12 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   // The key of the draft that holds what is in this form, if there is one.
   const ownDraftRef = useRef<string | null>(null);
 
+  // What is in the form moves along to another animal, and so does its draft.
+  const moveOwnDraft = (prefix: string) => {
+    const own = ownDraftRef.current;
+    if (own && !own.startsWith(prefix)) ownDraftRef.current = moveSessionDraft(own, prefix);
+  };
+
   const saveDraft = () => {
     const state = stateRef.current;
     const prefix = draftPrefixRef.current;
@@ -194,8 +200,11 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
                        state.medicalNotes || state.sessionRating > 0 || state.otherNotes ||
                        state.sessionStartTime || state.sessionEndTime;
     if (hasContent) {
+      moveOwnDraft(prefix);
       ownDraftRef.current ??= newSessionDraftKey(prefix);
-      localStorage.setItem(ownDraftRef.current, JSON.stringify(draft));
+      // No room to move it: keep the copy there is, not this animal's notes at the last one.
+      if (!ownDraftRef.current.startsWith(prefix)) return;
+      if (!storeSessionDraft(ownDraftRef.current, JSON.stringify(draft))) return;
       setDraftSaved(true);
       setTimeout(() => setDraftSaved(false), 2000); // Hide indicator after 2s
     }
@@ -221,11 +230,7 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     if (isEditMode) return; // Don't restore drafts when editing
     
     setOfferedDraft(draftPrefix && latestSessionDraft(draftPrefix));
-    if (!draftPrefix) return;
-
-    // What was typed moved along to this animal, and so does its draft.
-    const own = ownDraftRef.current;
-    if (own && !own.startsWith(draftPrefix)) ownDraftRef.current = moveSessionDraft(own, draftPrefix);
+    if (draftPrefix) moveOwnDraft(draftPrefix);
   }, [isEditMode, draftPrefix]);
 
   // Pre-fill form when editingComment changes
@@ -1218,5 +1223,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     </form>
   );
 };
+
+// Starts over for another account, so that nobody goes on with someone else's notes.
+const SessionReportForm: React.FC<SessionReportFormProps> = (props) => (
+  <OnePersonsForm key={useAuth().user?.public_id} {...props} />
+);
 
 export default SessionReportForm;
