@@ -6,6 +6,8 @@ interface SavedSession {
   animalId: number;
   animalName: string;
   savedAt: string;
+  // Its date is from before a quarantine, so the next session doesn't follow on from it.
+  isEarlier: boolean;
   date?: string;
   endTime?: string;
 }
@@ -17,9 +19,11 @@ let written: { publicId: string; groupId: number; noteId?: number; sessions: Sav
 
 const times = ({ metadata }: AnimalComment) => ({ date: metadata?.session_date, endTime: metadata?.session_end_time });
 
-export function rememberSaved(publicId: string, groupId: number, note: AnimalComment, animalName: string, isSession: boolean) {
+export function rememberSaved(
+  publicId: string, groupId: number, note: AnimalComment, animalName: string, isSession: boolean, isEarlier: boolean,
+) {
   const before = written?.publicId === publicId && written.groupId === groupId ? written.sessions : [];
-  const session = { noteId: note.id, animalId: note.animal_id, animalName, savedAt: note.created_at, ...times(note) };
+  const session = { noteId: note.id, animalId: note.animal_id, animalName, savedAt: note.created_at, isEarlier, ...times(note) };
   written = { publicId, groupId, noteId: note.id, sessions: isSession ? [...before, session] : before };
 }
 

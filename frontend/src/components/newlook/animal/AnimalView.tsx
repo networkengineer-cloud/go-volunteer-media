@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { animalCommentsApi, animalsApi, commentTagsApi } from '../../../api/client';
 import type { Animal, AnimalComment, CommentHistory, CommentTag, Group, GroupMembership } from '../../../api/client';
@@ -103,7 +104,11 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
           if (data.found) return data.offset;
         } catch (err) {
           if (signal.aborted) return;
-          console.error('Failed to find the note:', err); // a 404 if it was deleted
+          console.error('Failed to find the note:', err);
+          if (!axios.isAxiosError(err) || err.response?.status !== 404) {
+            toast.showWarning("Couldn't look for that note. These are the others.");
+            return;
+          }
         }
         toast.showWarning("That note couldn't be found. It may have been deleted.");
       },
@@ -207,11 +212,16 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     // As it is now: they may have gone home since, with the page open.
     const now = sessionsSavedToday(user?.public_id, groupId, timeZone);
     const last = now[now.length - 1];
+    const from = now.filter((s) => !s.isEarlier).pop();
     const others = now.filter((s) => s.date === todayInZone(timeZone) && s.animalId !== next.id).map((s) => s.animalId);
     setNoteTask({
       kind: 'session',
       animal: next,
-      after: last && { name: last.animalName, date: last.date, endTime: last.endTime, nth: new Set(others).size + 1 },
+      after: last && {
+        name: last.animalName,
+        nth: new Set(others).size + 1,
+        from: from && { name: from.animalName, date: from.date, endTime: from.endTime },
+      },
     });
   };
 

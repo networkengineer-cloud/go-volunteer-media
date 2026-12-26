@@ -89,6 +89,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
   const [reported, setProblem] = useState<{ error?: 'animal' | 'date' | 'empty' }>({});
   const { error } = reported;
   const problemRef = useRef<HTMLParagraphElement>(null);
+  const dateRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const fieldId = useId();
 
   useImperativeHandle(ref, () => ({
@@ -104,7 +105,10 @@ const SessionForm: React.FC<SessionFormProps> = ({
   const canSend = hasText || form.commentImage !== '';
 
   // Save is always in view, but the message may not be.
-  useEffect(() => problemRef.current?.scrollIntoView({ block: 'nearest' }), [reported]);
+  useEffect(() => {
+    problemRef.current?.scrollIntoView({ block: 'nearest' });
+    if (reported.error === 'date') dateRef.current?.focus({ preventScroll: true });
+  }, [reported]);
 
   const isTooLate = mode === 'structured' && quarantined !== undefined && (!sessionDate || sessionDate > quarantined.since);
 
@@ -138,6 +142,13 @@ const SessionForm: React.FC<SessionFormProps> = ({
   const minutes = start && end ? minutesBetween(start, end) : undefined;
   const showDateInput = otherDay || (sessionDate !== today && sessionDate !== yesterday);
 
+  const dateField = {
+    ref: dateRef,
+    id: `${fieldId}-date`,
+    'aria-invalid': (error === 'date' && isTooLate) || undefined,
+    'aria-describedby': quarantined && `${fieldId}-quarantine`,
+  };
+
   const session = (
     <>
       <div className={`nl-when ${showDateInput ? 'nl-when--other-day' : ''}`}>
@@ -145,7 +156,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
           <label htmlFor={`${fieldId}-date`} className="nl-field__label">Date</label>
           {showDateInput ? (
             <input
-              id={`${fieldId}-date`}
+              {...dateField}
               className="nl-field__input"
               type="date"
               max={quarantined?.since ?? today}
@@ -156,7 +167,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
             />
           ) : (
             <select
-              id={`${fieldId}-date`}
+              {...dateField}
               className="nl-field__input"
               value={sessionDate}
               disabled={submitting}
@@ -194,12 +205,12 @@ const SessionForm: React.FC<SessionFormProps> = ({
       </div>
 
       {error === 'date' && isTooLate ? (
-        <p ref={problemRef} className="nl-note-form__problem" role="alert">
+        <p ref={problemRef} id={`${fieldId}-quarantine`} className="nl-note-form__problem" role="alert">
           {quarantined.name} has been in bite quarantine since {shortDate(quarantined.since, thisYear)}. Pick a date up to that day, or
           write a quick note instead.
         </p>
       ) : quarantined && (
-        <p className="nl-field__hint">
+        <p id={`${fieldId}-quarantine`} className="nl-field__hint">
           {quarantined.name} has been in bite quarantine since {shortDate(quarantined.since, thisYear)}. Log sessions up to that day here.
         </p>
       )}

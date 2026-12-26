@@ -16,10 +16,12 @@ export interface SessionFormOptions {
   editingComment?: AnimalComment | null;
   // What it opens as.
   initialMode?: FormMode;
-  // What a new session starts with. Left as it is, it doesn't count as entered.
+  // What a new session starts with. Left as it is, it doesn't count as entered,
+  // and the date follows this one when it changes with the animal.
   opening?: { date?: string; startTime?: string };
   // Keeps a session that wasn't sent as a draft: also when the form goes away
-  // without a word, like on Back, and when a quick note is sent instead of it.
+  // without a word, like on Back, when sending it fails, and when a quick note
+  // is sent instead of it. There are no drafts before an animal is picked.
   keepUnsent?: boolean;
 }
 
@@ -279,6 +281,7 @@ export function useSessionForm({
         sessionStartTime: draft.sessionStartTime || '',
         sessionEndTime: draft.sessionEndTime || '',
       };
+      isOpeningDate.current = false;
       setMode('structured');
       setSessionGoal(restored.sessionGoal);
       setSessionOutcome(restored.sessionOutcome);
@@ -300,6 +303,19 @@ export function useSessionForm({
     setOfferedDraft(null);
   };
 
+  // Nobody has chosen the date yet.
+  const isOpeningDate = useRef(!editingComment);
+  const openingDate = opening?.date;
+  useEffect(() => {
+    if (!openingDate || !isOpeningDate.current) return;
+    setSessionDate(openingDate);
+    setUnchanged((before) => (before.sessionDate === openingDate ? before : { ...before, sessionDate: openingDate }));
+  }, [openingDate]);
+  const chooseSessionDate = (date: string) => {
+    isOpeningDate.current = false;
+    setSessionDate(date);
+  };
+
   // What to do with the session when the form goes away.
   const sessionState = useRef<'unsent' | 'sending' | 'discarded'>('unsent');
   const isOpen = useRef(true);
@@ -312,8 +328,10 @@ export function useSessionForm({
   };
   useEffect(() => {
     isOpen.current = true;
+    window.addEventListener('pagehide', saveUnsent); // closing the tab unmounts nothing
     return () => {
       isOpen.current = false;
+      window.removeEventListener('pagehide', saveUnsent);
       saveUnsent();
     };
     // Only on leaving. It goes by refs.
@@ -457,7 +475,7 @@ export function useSessionForm({
       await onSubmit(content, commentImage, tagIds, metadata);
     } catch (error) {
       sessionState.current = 'unsent';
-      if (!isOpen.current) saveUnsent();
+      saveUnsent(); // if the login has expired, the page goes next
       throw error;
     }
     if (mode === 'quick' && keepUnsent) return; // the session is kept on closing
@@ -523,7 +541,7 @@ export function useSessionForm({
     sessionGoal, setSessionGoal, sessionOutcome, setSessionOutcome,
     behaviorNotes, setBehaviorNotes, medicalNotes, setMedicalNotes,
     sessionRating, setSessionRating, otherNotes, setOtherNotes,
-    sessionDate, setSessionDate, sessionStartTime, setSessionStartTime, sessionEndTime, setSessionEndTime,
+    sessionDate, setSessionDate: chooseSessionDate, sessionStartTime, setSessionStartTime, sessionEndTime, setSessionEndTime,
     customTags, selectedTags, setSelectedTags, manuallySelectedTags, findTagByType,
     draftSaved, offeredDraft, handleRestoreDraft, handleDismissDraft, discard,
     handleSubmit, isFormValid, isDirty,

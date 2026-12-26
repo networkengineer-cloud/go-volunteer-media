@@ -355,6 +355,12 @@ describe('HomePage: writing', () => {
     await userEvent.click(sheet.getByRole('button', { name: 'Rex' }));
     expect(await sheet.findByLabelText('Date')).toHaveValue('2020-03-04');
     expect(sheet.getByText(/^Rex has been in bite quarantine since Mar 4, 2020/)).toBeInTheDocument();
+    // It was another animal after all.
+    await userEvent.type(sheet.getByLabelText('Goal'), 'Yard time');
+    await userEvent.click(sheet.getByRole('button', { name: 'Change' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
+    expect(sheet.getByLabelText('Date')).toHaveDisplayValue('Today');
+    expect(sheet.getByLabelText('Goal')).toHaveValue('Yard time');
   });
 
   it('takes a quick note about it, and shows the feed from the top', async () => {

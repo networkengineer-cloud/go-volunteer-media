@@ -244,13 +244,21 @@ describe('AnimalPage: notes', () => {
   });
 
   it.each([
-    ['is gone', () => Promise.reject(new Error('Request failed with status code 404'))],
+    ['is gone', () => Promise.reject(Object.assign(new Error(), { isAxiosError: true, response: { status: 404 } }))],
     ['has none of the tags', () => answer({ found: false })],
   ])('says so when that note %s, and shows the others', async (_, position) => {
     vi.mocked(animalCommentsApi.getPosition).mockImplementation(position);
     renderPage('?comment=999');
     expect(await screen.findByText(/That note couldn't be found/)).toBeInTheDocument();
     expect(await screen.findByText('Note 1')).toBeInTheDocument();
+  });
+
+  it('does not call a note deleted when the connection fails', async () => {
+    vi.mocked(animalCommentsApi.getPosition).mockRejectedValue(new Error('offline'));
+    renderPage('?comment=2');
+    expect(await screen.findByText(/Couldn't look for that note/)).toBeInTheDocument();
+    expect(await screen.findByText('Note 1')).toBeInTheDocument();
+    expect(screen.queryByText(/may have been deleted/)).not.toBeInTheDocument();
   });
 
   it('still looks for that note when the first try fails', async () => {
@@ -482,6 +490,16 @@ describe('AnimalPage: logging sessions', () => {
     expect(await sheet.findByText('Biscuit · Dec 25')).toBeInTheDocument();
     expect(sheet.getByLabelText('Start')).toHaveValue('');
     expect(sheet.queryByText(/When Juniper's ended/)).not.toBeInTheDocument();
+    await userEvent.type(sheet.getByLabelText('Goal'), 'Before the bite');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save session' }));
+    await screen.findByText(/Session saved for Biscuit/);
+    // The next one is not from that day.
+    await userEvent.click(await screen.findByRole('button', { name: /^Pepper/ }));
+    const next = within(screen.getByRole('dialog', { name: 'Log a session' }));
+    expect(await next.findByText('Picked after Biscuit')).toBeInTheDocument();
+    expect(next.getByLabelText('Date')).toHaveDisplayValue('Today');
+    expect(next.getByLabelText('Start')).toHaveValue('13:50');
+    expect(next.getByText("When Juniper's ended")).toBeInTheDocument();
   });
 
   it('goes by the corrected end of the last session', async () => {

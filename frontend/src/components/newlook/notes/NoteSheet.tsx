@@ -22,9 +22,9 @@ export type NoteTask =
       kind: 'session' | 'quick';
       // Written from its page. Without it, the sheet asks.
       animal?: Animal;
-      // Picked after saving a session for another one: whose that was, when it
-      // ended, and the how manieth animal of the day this is.
-      after?: { name: string; date?: string; endTime?: string; nth: number };
+      // Picked after saving a session for another one: whose that was, the how
+      // manieth animal of the day this is, and the session it follows on from.
+      after?: { name: string; nth: number; from?: { name: string; date?: string; endTime?: string } };
     }
   | { kind: 'edit'; note: (ActivityItem | AnimalComment) & { animal?: { id: number; name: string } } };
 
@@ -108,8 +108,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
 
   const lastDay = chosen && !note ? lastSessionDay(chosen) : undefined;
   // It follows on from the last session, unless this animal was in quarantine by then.
-  const nextDay = after?.date ?? today;
-  const opening = lastDay && lastDay < nextDay ? { date: lastDay } : { date: nextDay, startTime: after?.endTime };
+  const nextDay = after?.from?.date ?? today;
+  const opening = lastDay && lastDay < nextDay ? { date: lastDay } : { date: nextDay, startTime: after?.from?.endTime };
 
   const save = async (content: string, imageUrl: string, tagIds: number[], metadata?: SessionMetadata) => {
     if (animalId === undefined) return;
@@ -121,14 +121,19 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
         : await animalCommentsApi.create(groupId, animalId, ...args);
       if (user) {
         if (note) rememberEdited(user.public_id, data);
-        else rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured');
+        else rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured', lastDay !== undefined && lastDay < today);
       }
       if (isOpen.current) onSaved(data, mode);
       // They went to another page meanwhile, and stay there.
       else toast.showSuccess(note ? 'Changes saved' : mode === 'quick' ? 'Note saved' : 'Session saved');
     } catch (error) {
       console.error('Failed to save the note:', error);
-      toast.showError(problemOf(error, "Couldn't save the note. Please try again."));
+      if (isOpen.current) toast.showError(problemOf(error, "Couldn't save the note. Please try again."));
+      else {
+        const what = note ? 'Your changes' : mode === 'quick' ? 'Your note' : 'Your session';
+        const about = chosen ? ` for ${chosen.name}` : '';
+        toast.showError(`${what}${about} couldn't be saved.${!note && mode === 'structured' ? ' Log a session again to restore it.' : ''}`);
+      }
       throw error; // so the form keeps what was typed
     } finally {
       setBusy(false);
@@ -234,7 +239,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
           initialMode={mode}
           opening={opening}
           quarantined={lastDay && chosen ? { name: chosen.name, since: lastDay } : undefined}
-          startHint={opening.startTime && after && `When ${after.name}'s ended`}
+          startHint={opening.startTime && after?.from && `When ${after.from.name}'s ended`}
           onShown={onShown}
           animalError={picking ? 'Pick an animal first.' : undefined}
           animalField={

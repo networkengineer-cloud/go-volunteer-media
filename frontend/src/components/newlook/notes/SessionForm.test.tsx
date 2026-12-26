@@ -100,9 +100,21 @@ describe('SessionForm: a session that was not sent', () => {
     type('Goal', 'Yard time');
     await submit();
     unmount();
-    expect(drafts()).toEqual([]);
     await act(async () => fail(new Error('offline')));
     expect(drafts()).toEqual(['Yard time']);
+  });
+
+  it('is kept when sending fails or the tab closes with the form open, and forgotten once sent', async () => {
+    onSubmit.mockRejectedValueOnce(new Error('expired'));
+    render(form());
+    type('Goal', 'Yard time');
+    await submit();
+    expect(drafts()).toEqual(['Yard time']);
+    type('Goal', 'Yard time, twice');
+    act(() => window.dispatchEvent(new Event('pagehide')));
+    expect(drafts()).toEqual(['Yard time, twice']);
+    await submit();
+    expect(drafts()).toEqual([]);
   });
 
   it('is kept when a quick note is sent instead, without its tags', async () => {
@@ -131,12 +143,32 @@ describe('SessionForm: an animal in bite quarantine', () => {
       type('Date', date);
       await submit();
       expect(screen.getByRole('alert')).toHaveTextContent(/since Dec 20\. Pick a date up to that day/);
+      expect(screen.getByLabelText('Date')).toHaveFocus();
+      expect(screen.getByLabelText('Date')).toHaveAccessibleDescription(/Pick a date up to that day/);
     }
     expect(onSubmit).not.toHaveBeenCalled();
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
     type('Date', '2026-12-20');
     await submit();
     expect(onSubmit).toHaveBeenCalledWith(expect.any(String), '', [], expect.objectContaining({ session_date: '2026-12-20' }));
+  });
+
+  it('gives its date to nobody else, unless someone chose it', () => {
+    const { rerender } = render(form({ quarantined, opening: { date: '2026-12-20' } }));
+    type('Goal', 'Yard time');
+    rerender(form({ opening: { date: '2026-12-26' } }));
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-12-26');
+    type('Date', '2026-12-25');
+    rerender(form({ quarantined, opening: { date: '2026-12-20' } }));
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-12-25');
+  });
+
+  it('leaves the date of a restored draft as it was', () => {
+    localStorage.setItem(`${PREFIX}1000000000000`, JSON.stringify({ sessionGoal: 'Walk', sessionDate: '2026-12-20' }));
+    const { rerender } = render(form({ quarantined, opening: { date: '2026-12-20' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    rerender(form({ opening: { date: '2026-12-26' } }));
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-12-20');
   });
 
   it('takes a quick note on any day', async () => {
