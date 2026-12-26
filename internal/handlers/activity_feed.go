@@ -12,6 +12,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -155,6 +156,42 @@ func groupCoverageRequests(requests []models.ShiftCoverageRequest) [][]models.Sh
 	return groups
 }
 
+// isSessionSQL is true for a comment with any field of a session report, and
+// null-safe for one without metadata. The date alone doesn't count: the form
+// fills it in by itself. Empty fields are left out of the document
+// (SessionMetadata's omitempty), so a key that is there has a value. Keep in
+// step with hasSessionFields in the frontend's NoteCard.tsx.
+const isSessionSQL = `COALESCE(
+	animal_comments.metadata->>'session_goal',
+	animal_comments.metadata->>'session_outcome',
+	animal_comments.metadata->>'behavior_notes',
+	animal_comments.metadata->>'medical_notes',
+	animal_comments.metadata->>'session_rating',
+	animal_comments.metadata->>'other_notes',
+	animal_comments.metadata->>'session_start_time',
+	animal_comments.metadata->>'session_end_time'
+) IS NOT NULL`
+
+const isQuickNoteSQL = "NOT (" + isSessionSQL + ")"
+
+// parseFeedDate reads a from/to filter: an instant (RFC3339), or a plain
+// YYYY-MM-DD, which is that whole day at the shelter. Anything else is no filter.
+func parseFeedDate(value string, loc *time.Location, endOfDay bool) *time.Time {
+	if t, err := time.Parse(time.RFC3339, value); err == nil {
+		return &t
+	}
+	t, err := time.ParseInLocation("2006-01-02", value, loc)
+	if err != nil {
+		return nil
+	}
+	if endOfDay {
+		// Just before the next midnight, because the queries compare with <=.
+		// AddDate rather than 24 hours: a day the clocks change isn't that long.
+		t = t.AddDate(0, 0, 1).Add(-time.Nanosecond)
+	}
+	return &t
+}
+
 // GetGroupActivityFeed returns a unified activity feed combining updates/announcements and comments
 func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -186,7 +223,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Get filter parameters
-		filterType := c.Query("type")     // all, comments, announcements
+		filterType := c.Query("type")     // all, comments (or only its sessions, quick_notes), announcements, coverage_requests
 		filterAnimal := c.Query("animal") // animal ID
 		filterTags := c.Query("tags")     // comma-separated tag names
 		filterRating := c.Query("rating") // 1-5 or "poor" (1-2)
@@ -196,38 +233,11 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		// Initialize with empty slice to ensure we never return nil
 		activityItems := make([]ActivityItem, 0)
 
-		// Parse date filters. GroupPage.tsx's date-range filter is backed by
-		// native <input type="date"> fields, which hand back a plain
-		// YYYY-MM-DD string (no reformatting) - not RFC3339. Accepting only
-		// RFC3339 here made the filter a silent no-op for every real user:
-		// time.Parse(time.RFC3339, "2024-01-15") fails, the error was
-		// swallowed, and dateFrom/dateTo just stayed nil. RFC3339 is still
-		// tried first and accepted as-is, in case some other caller sends a
-		// precise instant.
 		var dateFrom, dateTo *time.Time
-		if filterDateFrom != "" {
-			if t, err := time.Parse(time.RFC3339, filterDateFrom); err == nil {
-				dateFrom = &t
-			} else if t, err := time.Parse("2006-01-02", filterDateFrom); err == nil {
-				dateFrom = &t
-			}
-		}
-		if filterDateTo != "" {
-			if t, err := time.Parse(time.RFC3339, filterDateTo); err == nil {
-				dateTo = &t
-			} else if t, err := time.Parse("2006-01-02", filterDateTo); err == nil {
-				// A day-only bound has no time component of its own, so
-				// "to 2024-01-15" has to mean "through the end of the
-				// 15th" - matching what a user picking that day in a date
-				// picker expects - not just its first instant (00:00),
-				// which would exclude the entire day. Advancing to one
-				// nanosecond before the next day keeps the existing
-				// `created_at <= dateTo` comparisons below inclusive of
-				// every moment on the selected day, with no changes
-				// needed at either of those call sites.
-				t = t.Add(24*time.Hour - time.Nanosecond)
-				dateTo = &t
-			}
+		if filterDateFrom != "" || filterDateTo != "" {
+			loc := shelterclock.Location(db)
+			dateFrom = parseFeedDate(filterDateFrom, loc, false)
+			dateTo = parseFeedDate(filterDateTo, loc, true)
 		}
 
 		// totalAnnouncements/totalComments are true counts, independent of
@@ -345,7 +355,8 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		var totalComments int64
 
 		// Fetch comments if not filtering for announcements only
-		if filterType == "" || filterType == "all" || filterType == "comments" {
+		if filterType == "" || filterType == "all" || filterType == "comments" ||
+			filterType == "sessions" || filterType == "quick_notes" {
 			// First get all animals in this group
 			var animals []models.Animal
 			animalQuery := db.Where("group_id = ?", groupID)
@@ -377,6 +388,13 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 				}
 				if dateTo != nil {
 					commentQuery = commentQuery.Where("created_at <= ?", dateTo)
+				}
+
+				switch filterType {
+				case "sessions":
+					commentQuery = commentQuery.Where(isSessionSQL)
+				case "quick_notes":
+					commentQuery = commentQuery.Where(isQuickNoteSQL)
 				}
 
 				// Apply tag filter if specified
@@ -543,6 +561,8 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 			"offset":  offset,
 			"hasMore": hasMore,
 			"summary": summary,
+			// So the frontend offers a filter for them only where they show up.
+			"includes_coverage_requests": coverageRequestsFeedEnabled(),
 		})
 	}
 }

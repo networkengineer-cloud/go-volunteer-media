@@ -418,6 +418,45 @@ func TestGetGroupActivityFeed_CoverageRequestsHiddenByDefault(t *testing.T) {
 	if len(items) != 0 {
 		t.Fatalf("expected type=coverage_requests to return nothing under the default-disabled flag, got %v", items)
 	}
+	if body["includes_coverage_requests"] != false {
+		t.Errorf("includes_coverage_requests = %v, want false while the flag is off", body["includes_coverage_requests"])
+	}
+
+	t.Setenv("COVERAGE_REQUESTS_FEED_ENABLED", "true")
+	if body := fetchActivityFeed(t, db, ""); body["includes_coverage_requests"] != true {
+		t.Errorf("includes_coverage_requests = %v, want true with the flag on", body["includes_coverage_requests"])
+	}
+}
+
+// A plain date is a whole day at the shelter, also on the days the clocks change.
+func TestParseFeedDate(t *testing.T) {
+	chicago, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lastNano = ".999999999Z"
+	for _, tt := range []struct {
+		value    string
+		endOfDay bool
+		want     string // UTC, "" for no filter
+	}{
+		{"2026-01-15", false, "2026-01-15T06:00:00Z"},
+		{"2026-01-15", true, "2026-01-16T05:59:59" + lastNano},
+		{"2026-03-08", true, "2026-03-09T04:59:59" + lastNano}, // 23 hours long
+		{"2026-11-01", true, "2026-11-02T05:59:59" + lastNano}, // 25 hours long
+		{"2026-01-15T12:00:00Z", true, "2026-01-15T12:00:00Z"},
+		{"", false, ""},
+		{"yesterday", true, ""},
+		{"2026-02-30", false, ""},
+	} {
+		got := ""
+		if parsed := parseFeedDate(tt.value, chicago, tt.endOfDay); parsed != nil {
+			got = parsed.UTC().Format(time.RFC3339Nano)
+		}
+		if got != tt.want {
+			t.Errorf("parseFeedDate(%q, endOfDay=%v) = %q, want %q", tt.value, tt.endOfDay, got, tt.want)
+		}
+	}
 }
 
 // TestGetGroupActivityFeed_GroupsBatchedCoverageRequestsFromSameRequester

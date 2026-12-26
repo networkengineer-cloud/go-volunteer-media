@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 )
@@ -366,6 +367,91 @@ func TestActivityFeed_Postgres_RatingFilterMatchesOriginalSemantics(t *testing.T
 	})
 }
 
+// Sessions and quick notes are both comments: what tells them apart is whether
+// the metadata has any field of a session report. The date alone doesn't count.
+func TestActivityFeed_Postgres_SessionsAndQuickNotes(t *testing.T) {
+	db := openSearchTestPostgres(t)
+	f := newActivityFeedTestFixture(t, db)
+
+	animal := models.Animal{GroupID: f.group.ID, Name: "Rex", Species: "Dog", Status: "available"}
+	if err := f.tx.Create(&animal).Error; err != nil {
+		t.Fatalf("create animal: %v", err)
+	}
+	sessions := map[string]*models.SessionMetadata{
+		"goal":     {SessionGoal: "Leash manners"},
+		"outcome":  {SessionOutcome: "Went well"},
+		"behavior": {BehaviorNotes: "Barked"},
+		"medical":  {MedicalNotes: "Limping"},
+		"rating":   {SessionRating: 4},
+		"other":    {OtherNotes: "Long nails"},
+		"start":    {SessionStartTime: "09:00"},
+		"end":      {SessionEndTime: "09:30"},
+	}
+	quickNotes := map[string]*models.SessionMetadata{
+		"no metadata":    nil,
+		"empty metadata": {},
+		"only a date":    {SessionDate: "2026-01-15"},
+	}
+	for _, notes := range []map[string]*models.SessionMetadata{sessions, quickNotes} {
+		for content, metadata := range notes {
+			comment := models.AnimalComment{AnimalID: animal.ID, UserID: f.user.ID, Content: content, Metadata: metadata}
+			if err := f.tx.Create(&comment).Error; err != nil {
+				t.Fatalf("create comment %q: %v", content, err)
+			}
+		}
+	}
+	announcement := models.Update{GroupID: f.group.ID, UserID: f.user.ID, Title: "News", Content: "announcement"}
+	if err := f.tx.Create(&announcement).Error; err != nil {
+		t.Fatalf("create announcement: %v", err)
+	}
+
+	for _, tt := range []struct {
+		query string
+		want  map[string]*models.SessionMetadata
+	}{
+		{"type=sessions", sessions},
+		{"type=quick_notes", quickNotes},
+		{"type=sessions&rating=4", map[string]*models.SessionMetadata{"rating": nil}},
+		{"type=quick_notes&rating=4", nil},
+	} {
+		t.Run(tt.query, func(t *testing.T) {
+			body := f.feedRequest(t, tt.query)
+			items := body["items"].([]interface{})
+			for _, raw := range items {
+				content := raw.(map[string]interface{})["content"].(string)
+				if _, ok := tt.want[content]; !ok {
+					t.Errorf("unexpected item %q", content)
+				}
+			}
+			if len(items) != len(tt.want) {
+				t.Errorf("got %d items, want %d", len(items), len(tt.want))
+			}
+			if got := int(body["total"].(float64)); got != len(tt.want) {
+				t.Errorf("total = %d, want %d", got, len(tt.want))
+			}
+		})
+	}
+
+	t.Run("still behind the group check", func(t *testing.T) {
+		outsider := models.User{Username: f.user.Username + "-out", Email: "out-" + f.user.Email, Password: "x"}
+		if err := f.tx.Create(&outsider).Error; err != nil {
+			t.Fatalf("create outsider: %v", err)
+		}
+		for _, query := range []string{"type=sessions", "type=quick_notes&limit=1"} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("user_id", outsider.ID)
+			c.Set("is_admin", false)
+			c.Params = gin.Params{{Key: "id", Value: itoa(f.group.ID)}}
+			c.Request = httptest.NewRequest(http.MethodGet, "/test?"+query, nil)
+			GetGroupActivityFeed(f.tx)(c)
+			if w.Code != http.StatusForbidden {
+				t.Errorf("%s: got %d, want 403", query, w.Code)
+			}
+		}
+	})
+}
+
 // TestActivityFeed_Postgres_RatingFilterExcludesAnnouncements guards against
 // the same class of bug as TestActivityFeed_Postgres_TagFilterExcludesAnnouncements:
 // announcements don't have a session rating any more than they have tags
@@ -525,13 +611,8 @@ func TestActivityFeed_Postgres_AnimalFilterExcludesAnnouncements(t *testing.T) {
 // behavior is for the same window to narrow both sides - not exclude either
 // one.
 //
-// Uses plain YYYY-MM-DD query values, not RFC3339 - that's the actual shape
-// GroupPage.tsx's date-range filter sends (its <input type="date"> fields
-// write e.target.value straight into state with no reformatting; see
-// GroupPage.tsx's date-range-inputs). An earlier version of this test used
-// RFC3339 timestamps, which happened to be the one format the handler could
-// parse - masking a real bug where every genuine UI request (always
-// YYYY-MM-DD) silently failed to parse and the filter no-opped entirely.
+// Uses plain YYYY-MM-DD query values, which mean whole days at the shelter: the
+// form the new look's filter sends. (Today's look sends RFC3339 instants.)
 //
 // Seeds an in-range comment and an in-range announcement within [from, to],
 // plus an out-of-range comment and announcement on either side of that
@@ -551,8 +632,9 @@ func TestActivityFeed_Postgres_DateRangeFilterAppliesToBothCommentsAndAnnounceme
 		t.Fatalf("create animal: %v", err)
 	}
 
-	now := time.Now().UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	loc := shelterclock.Location(f.tx)
+	now := time.Now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	fromDay := today.AddDate(0, 0, -2) // window start, at 00:00
 	toDay := today.AddDate(0, 0, -1)   // window end (a whole day, not an instant)
 
