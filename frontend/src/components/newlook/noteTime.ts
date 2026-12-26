@@ -42,6 +42,10 @@ function timeRange(start: string, end: string): string {
   return `${first} – ${to.text} ${to.period}${duration && ` (${duration})`}`;
 }
 
+// The day something was written, on the shelter's calendar.
+export const dayWritten = (createdAt: string, timeZone: string): string =>
+  shortDate(todayInZone(timeZone, new Date(createdAt)), todayInZone(timeZone).slice(0, 4));
+
 // When a note is from: the session's own date and times if it has them, else
 // when it was written, on the shelter's clock.
 export function noteTime(createdAt: string, session: SessionMetadata | null, timeZone: string): string {

@@ -1,0 +1,675 @@
+/*
+ * The new look's Home and what opens from it. Every rule carries an ancestor or
+ * a second class (.nl-home, .nl-sheet, .nl-field) to outrank index.css, which
+ * styles all buttons, links, inputs and headings.
+ */
+.nl-home {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-home .nl-home__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nl-home__side,
+.nl-home__viewing-as {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.nl-home__side:empty,
+.nl-today {
+  display: none;
+}
+
+.nl-home .nl-home__viewing-as .preview-as-role-banner {
+  margin: 0;
+}
+
+.nl-home .nl-home__viewing-as .group-select {
+  width: 100%;
+  max-width: none;
+  background-color: var(--nl-card);
+  border-color: var(--nl-control-border);
+  color: var(--nl-heading);
+}
+
+/* --- The bar above the feed --- */
+
+.nl-home__main {
+  display: grid;
+  grid-template-areas:
+    'actions actions'
+    'filter summary'
+    'feed feed';
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 8px;
+  align-items: center;
+}
+
+/* A row only while it is open: an empty one would still have its gap. */
+.nl-home__main:has(.nl-home__search--open) {
+  grid-template-areas:
+    'search search'
+    'actions actions'
+    'filter summary'
+    'feed feed';
+}
+
+.nl-home__search {
+  display: none;
+  grid-area: search;
+  min-width: 0;
+}
+
+.nl-home__search--open {
+  display: block;
+}
+
+.nl-home .nl-home__search .group-search {
+  margin: 0;
+}
+
+.nl-home .nl-home__search .group-search__type {
+  display: none;
+}
+
+.nl-home .nl-home__search .group-search__input {
+  min-height: 44px;
+  background: var(--nl-page);
+  border-color: var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-heading);
+  /* Smaller, and iOS zooms in on focus. */
+  font-size: 16px;
+}
+
+.nl-home__actions {
+  display: flex;
+  grid-area: actions;
+  gap: 8px;
+}
+
+.nl-home .nl-home__actions .nl-button--main {
+  flex: 2;
+}
+
+.nl-home .nl-home__actions .nl-button {
+  min-height: 48px;
+}
+
+.nl-home .nl-home__actions .nl-button:not(.nl-button--main) {
+  flex: 1;
+}
+
+.nl-home .nl-home__filter {
+  grid-area: filter;
+}
+
+.nl-home__summary {
+  grid-area: summary;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-home__feed {
+  display: flex;
+  flex-direction: column;
+  grid-area: feed;
+  gap: 12px;
+  min-width: 0;
+}
+
+.nl-home .nl-home__message {
+  align-items: center;
+  padding: 24px 14px;
+  text-align: center;
+}
+
+.nl-home .nl-home__message p {
+  margin: 0;
+}
+
+/* --- Buttons, here and in the sheets --- */
+
+.nl-home .nl-button,
+.nl-sheet .nl-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  background: none;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 12px;
+  color: var(--nl-heading);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nl-home .nl-button svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.nl-home .nl-button:hover {
+  border-color: var(--nl-link);
+}
+
+.nl-home .nl-button.nl-button--main,
+.nl-sheet .nl-button.nl-button--main {
+  background: var(--nl-button);
+  border-color: var(--nl-button);
+  color: var(--nl-button-text);
+  font-weight: 700;
+}
+
+.nl-home .nl-button.nl-button--small {
+  flex: none;
+  border-radius: 10px;
+}
+
+.nl-sheet .nl-button.nl-button--danger {
+  background: var(--nl-danger-bg);
+  border-color: var(--nl-danger-border);
+  color: var(--nl-danger-text);
+}
+
+.nl-sheet .nl-sheet__footer .nl-button {
+  width: 100%;
+  min-height: 50px;
+  font-size: 16px;
+}
+
+.nl-home .nl-button:disabled,
+.nl-sheet .nl-button:disabled,
+.nl-sheet .nl-text-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.nl-home .nl-text-button,
+.nl-sheet .nl-text-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--nl-link);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.nl-sheet .nl-text-button.nl-text-button--danger {
+  color: var(--nl-danger-text);
+}
+
+.nl-home .nl-button:focus-visible,
+.nl-home .nl-text-button:focus-visible,
+.nl-home .nl-strip:focus-visible,
+.nl-home .nl-today__news:focus-visible,
+.nl-sheet .nl-button:focus-visible,
+.nl-sheet .nl-text-button:focus-visible,
+.nl-sheet .nl-chip:focus-visible,
+.nl-sheet .nl-chip:has(input:focus-visible) {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+/* --- Cards --- */
+
+.nl-home .nl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  line-height: 1.45;
+}
+
+.nl-home .nl-card__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 15px;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.nl-home .nl-card__label {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.nl-home .nl-card__meta,
+.nl-sheet .nl-card__meta {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-home .nl-news__text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.nl-home .nl-news__image,
+.nl-sheet .nl-news__image {
+  align-self: flex-start;
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+/* A short label ends where the text above it does. */
+.nl-home .nl-news__footer .nl-text-button {
+  justify-content: flex-end;
+}
+
+/* The 44px of its button would leave a gap under the text. */
+.nl-home .nl-news__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: -8px;
+}
+
+.nl-home .nl-request {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-home .nl-request__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-home .nl-request__status {
+  color: var(--nl-okay-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nl-home .nl-request__status--covered {
+  color: var(--nl-link);
+}
+
+/* --- Today: one line on phones --- */
+
+.nl-home .nl-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 12px;
+  color: var(--nl-text-secondary);
+  text-decoration: none;
+}
+
+.nl-home .nl-strip__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.nl-home .nl-strip strong {
+  color: var(--nl-heading);
+}
+
+.nl-home .nl-strip__chevron {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.nl-today__shift {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nl-home .nl-today__time {
+  color: var(--nl-heading);
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.nl-home .nl-today__covers {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-cover {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nl-cover__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.nl-cover__what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nl-home .nl-cover__time {
+  color: var(--nl-heading);
+  font-size: 15px;
+}
+
+.nl-home .nl-today__news {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--nl-heading);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.nl-home .nl-today__news:hover {
+  color: var(--nl-link);
+}
+
+/* --- Fields in the sheets --- */
+
+.nl-sheet .nl-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 4px;
+}
+
+.nl-sheet .nl-fields__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.nl-sheet .nl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.nl-sheet .nl-field__label {
+  margin: 0;
+  padding: 0;
+  color: var(--nl-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A legend isn't a flex item, so the gap doesn't reach it. */
+.nl-sheet legend.nl-field__label {
+  margin-bottom: 8px;
+}
+
+.nl-sheet .nl-field__clearable {
+  position: relative;
+  display: flex;
+}
+
+.nl-sheet .nl-field__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--nl-page);
+  border: 1px solid var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-heading);
+  font: inherit;
+  /* Smaller, and iOS zooms in on focus. */
+  font-size: 16px;
+}
+
+.nl-sheet .nl-field__input::placeholder {
+  color: var(--nl-text-secondary);
+}
+
+.nl-sheet .nl-field__input:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 1px;
+}
+
+[data-theme='dark'] .nl-sheet .nl-field__input {
+  /* The browser's own date picker and its icon, which no token reaches. */
+  color-scheme: dark;
+}
+
+.nl-sheet .nl-field__clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 12px;
+  background: none;
+  border: none;
+  color: var(--nl-link);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nl-sheet .nl-field__hint {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-sheet .nl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-sheet .nl-chips--scroll {
+  max-height: 240px;
+  /* Keeps focus outlines from being clipped. */
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.nl-sheet .nl-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  background: none;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nl-sheet .nl-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nl-sheet .nl-chip:has(input:checked) {
+  background: var(--nl-good-bg);
+  border-color: var(--nl-saved-border);
+  color: var(--nl-good-text);
+}
+
+.nl-sheet .nl-sheet-text {
+  margin: 8px 0;
+  color: var(--nl-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-sheet .nl-confirm__question {
+  margin: 0 0 10px;
+  color: var(--nl-heading);
+  font-weight: 600;
+}
+
+.nl-sheet .nl-confirm__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+/* Today's form is a card of its own; the sheet is one already. */
+.nl-sheet .nl-note-form .session-report-form {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+/* Side by side, the two times don't fit in a phone's sheet. */
+.nl-sheet .nl-note-form .session-time-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 900px) {
+  .nl-sheet .nl-note-form .session-time-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nl-home {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+    padding: 24px 32px;
+  }
+
+  .nl-home__side,
+  .nl-today {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .nl-home .nl-strip {
+    display: none;
+  }
+
+  .nl-home .nl-today .nl-card {
+    padding: 16px;
+  }
+
+  .nl-home__main,
+  .nl-home__main:has(.nl-home__search--open) {
+    grid-template-areas:
+      'search search filter'
+      'actions summary summary'
+      'feed feed feed';
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 14px 10px;
+    grid-column: 2;
+  }
+
+  .nl-home__search {
+    display: block;
+  }
+
+  .nl-home .nl-home__filter {
+    align-self: start;
+    border-radius: 10px;
+  }
+
+  .nl-home .nl-home__actions .nl-button:not(.nl-button--main) {
+    flex: none;
+  }
+
+  .nl-home__summary {
+    text-align: right;
+  }
+
+  .nl-home__feed {
+    gap: 14px;
+  }
+
+  .nl-home .nl-page-action {
+    margin-left: 0;
+  }
+
+  .nl-home .nl-page-action .nl-page-action__button {
+    min-height: 48px;
+    border-radius: 12px;
+  }
+
+  .nl-sheet .nl-sheet__footer .nl-button {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}

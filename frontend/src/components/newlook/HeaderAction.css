@@ -17,6 +17,11 @@
   outline-offset: -4px;
 }
 
+.nl-bar__action-slot {
+  display: flex;
+  gap: 8px;
+}
+
 .nl-page-action {
   display: none;
 }

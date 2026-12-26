@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import './SessionReportForm.css';
+import { sessionDraftKey } from '../utils/sessionDraft';
 
 interface SessionReportFormProps {
   animalId: number;
@@ -9,6 +10,8 @@ interface SessionReportFormProps {
   submitting: boolean;
   editingComment?: AnimalComment | null;
   onCancelEdit?: () => void;
+  // What it opens as. The form has its own switch between the two.
+  initialMode?: FormMode;
 }
 
 type FormMode = 'quick' | 'structured';
@@ -38,9 +41,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   submitting,
   editingComment,
   onCancelEdit,
+  initialMode = 'structured',
 }) => {
   const isEditMode = !!editingComment;
-  const [mode, setMode] = useState<FormMode>('structured');
+  const [mode, setMode] = useState<FormMode>(initialMode);
   const [commentText, setCommentText] = useState('');
   const [commentImage, setCommentImage] = useState('');
   const [selectedTags, setSelectedTags] = useState<number[]>([]);
@@ -114,7 +118,7 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   }, [mode, sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
 
   // Draft management helper functions
-  const getDraftKey = () => `session_draft_${animalId}`;
+  const getDraftKey = () => sessionDraftKey(animalId);
 
   const saveDraft = () => {
     const state = stateRef.current;
