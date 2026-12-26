@@ -212,6 +212,25 @@ It stays off, with every route a 404, until you do this for an environment:
 [docs/MCP.md](docs/MCP.md) has each step in detail, including how to find your
 `public_id` and how to switch it off again.
 
+### Offering the "Try the new look" switch (optional)
+
+The switch in Settings stays hidden until you do this for an environment. It
+only remembers the choice on that device for now; the new look comes later.
+
+1. In LaunchDarkly, create the boolean flag `new-look-toggle`. In the
+   environment, add an individual target for each person (context kind `user`,
+   key their `public_id`) serving **true**, set the default rule to **false**
+   and turn targeting **on**. [docs/MCP.md](docs/MCP.md#setup) explains how to
+   find a `public_id`.
+2. If the environment doesn't have it yet, add its server-side SDK key to the
+   HCP Terraform workspace as the sensitive variable `launchdarkly_sdk_key`,
+   then plan and apply.
+3. Open Settings as a targeted person. "Try the new look" is there; for
+   everyone else it isn't.
+
+The switch appears or goes when someone next opens Settings or reloads the page,
+not live. To take the switch away from everyone, turn the flag off.
+
 ## Monitoring (Grafana Cloud)
 
 When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the API sends traces, metrics and

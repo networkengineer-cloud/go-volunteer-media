@@ -559,8 +559,18 @@ func TestSelfServicePasswordChange(t *testing.T) {
 		handler := AdminResetUserPassword(db)
 		handler(c)
 
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("Expected status %d, got %d. Body: %s", http.StatusUnauthorized, w.Code, w.Body.String())
+		// A 401 would sign the user out of every open tab.
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected status %d, got %d. Body: %s", http.StatusBadRequest, w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "Current password is incorrect") {
+			t.Errorf("Expected the reason in the response, got %s", w.Body.String())
+		}
+
+		var after models.User
+		db.First(&after, user.ID)
+		if err := auth.CheckPassword(after.Password, "password123"); err != nil {
+			t.Error("The password should be unchanged")
 		}
 	})
 

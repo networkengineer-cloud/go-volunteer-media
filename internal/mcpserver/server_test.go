@@ -84,7 +84,7 @@ func newTestApp(t *testing.T, db *gorm.DB) *testApp {
 		t.Fatalf("New: %v", err)
 	}
 	authRequired := middleware.AuthRequired(db)
-	router.GET("/api/me", authRequired, handlers.GetCurrentUser(db))
+	router.GET("/api/me", authRequired, handlers.GetCurrentUser(db, flags))
 	a.server.RegisterRoutes(router, authRequired, func(c *gin.Context) { c.String(http.StatusOK, "page") })
 	return a
 }

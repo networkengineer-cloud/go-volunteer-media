@@ -54,7 +54,8 @@ func TestUserResponsesIncludePublicID(t *testing.T) {
 
 	t.Run("GET /me", func(t *testing.T) {
 		var got userBody
-		call(t, GetCurrentUser, member, http.MethodGet, "", "", &got)
+		getCurrentUser := func(db *gorm.DB) gin.HandlerFunc { return GetCurrentUser(db, noFlags) }
+		call(t, getCurrentUser, member, http.MethodGet, "", "", &got)
 		assertMember(t, got)
 	})
 	t.Run("PUT /me/profile", func(t *testing.T) {

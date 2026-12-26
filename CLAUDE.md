@@ -103,7 +103,9 @@ before touching authorization.
 
 - `App.tsx` — all ~19 routes, each wrapped in a protection component.
 - `api/client.ts` (~1,200 lines) — the single typed axios client. Reads
-  `localStorage['token']`, redirects to `/login` on 401. Every backend call
+  `localStorage['token']`, redirects to `/login` on 401, which signs out every
+  open tab, so a handler must not answer 401 to a signed-in user's wrong input
+  (a mistyped current password is a 400). Every backend call
   goes through here; add a typed method rather than calling axios directly.
 - `pages/` — one component + one CSS file per screen. `pages/group/` holds the
   scheduling sub-components (`ScheduleTab`, `ScheduleOverview`,
@@ -112,6 +114,9 @@ before touching authorization.
   `ProtocolViewer`/`ProtocolPdfViewer`/`ProtocolDocxViewer`, `VideoUpload`…).
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),
   `ToastContext`. Consume via the `hooks/` wrappers (`useAuth`, `useToast`…).
+  Tabs share one login, so `AuthContext` watches the stored token: when another
+  tab signs in as someone else this tab reloads, and when it logs out this tab
+  does too.
 - `utils/`, `types/` — date/animal helpers and shared TS types.
 
 Vite dev server proxies `/api` and `/uploads` to `localhost:8080`.
@@ -204,8 +209,21 @@ when unset; a configured API key alone is not enough. When a feature
 the frontend — that class of bug cost a prod debugging session in #315.
 
 Per-user rollouts use LaunchDarkly through `internal/featureflag`
-(`LAUNCHDARKLY_SDK_KEY`, unset means off). The only flag is `mcp-pilot`: while
-it is off, every route in `internal/mcpserver` must be a 404.
+(`LAUNCHDARKLY_SDK_KEY`, unset means off). The browser never contacts
+LaunchDarkly: there is no React SDK, client-side ID or CSP entry, so report a
+flag the frontend needs through an API response. The flags:
+
+- `mcp-pilot`: while it is off, every route in `internal/mcpserver` must be a 404.
+- `new-look-toggle`: `GET /api/me` returns it as `new_look_available`, which
+  shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
+  gate. The switch is stored per device under the user's `public_id`
+  (`frontend/src/utils/newLook.ts`) and changes nothing yet. Whatever renders
+  the new look must ask `newLookChosen(user)`, which checks the flag as well as
+  the choice, so turning the flag off also ends it for people who opted in.
+  Flag changes are not live. The switch picks them up when someone opens
+  Settings, which fetches `/api/me` itself. `useAuth()`'s `user` is not
+  refetched then, so `newLookChosen(useAuth().user)` picks them up only on a
+  page reload or the next login.
 
 Optional integrations degrade rather than fail: no `VOYAGE_API_KEY` → search is
 keyword-only; no email config → password reset and notifications are disabled;

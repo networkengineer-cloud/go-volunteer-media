@@ -61,6 +61,7 @@ export const groupAdminApi = {
 };
 import axios from 'axios';
 import { clearPreviewRoleState } from '../utils/previewRole';
+import { markSessionExpired } from '../utils/sessionToken';
 
 const api = axios.create({
   baseURL: '/api',
@@ -79,8 +80,16 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      // Clear invalid token
+    // From /login it means a wrong password, not that a session has ended.
+    if (error.response?.status === 401 && error.config?.url !== '/login') {
+      // The refused token may have been replaced while this request was pending
+      // (another tab logged in, or the password changed). Keep the new one.
+      const stored = localStorage.getItem('token');
+      const sent = error.config?.headers?.Authorization;
+      if (stored && sent && sent !== 'Bearer ' + stored) return Promise.reject(error);
+
+      // Clear invalid token. Other tabs act as soon as it goes, so say why first.
+      markSessionExpired(true);
       localStorage.removeItem('token');
       clearPreviewRoleState();
 
@@ -134,6 +143,8 @@ export interface User {
   deleted_at?: string | null;
   requires_password_setup?: boolean; // True if user hasn't completed initial password setup
   last_login?: string;
+  // Only on GET /me: whether to offer the "Try the new look" switch (see utils/newLook)
+  new_look_available?: boolean;
   // Lockout fields — only present in admin-scoped responses
   locked_until?: string | null;
   failed_login_attempts?: number;

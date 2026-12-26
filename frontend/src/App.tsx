@@ -27,24 +27,32 @@ import UserProfilePage from './pages/UserProfilePage';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminApiTokensPage from './pages/AdminApiTokensPage';
 import AuthorizeClaudePage from './pages/AuthorizeClaudePage';
+import { sessionHasExpired } from './utils/sessionToken';
 import './App.css';
+
+// Goes to the login page. If the session expired, it says so and login comes back
+// here, as when this tab makes the refused request itself (api/client.ts).
+const ToLogin: React.FC<{ comeBack?: boolean }> = ({ comeBack = false }) => {
+  const { pathname, search } = useLocation();
+  const [from] = useState(pathname + search);
+  const [expired] = useState(sessionHasExpired);
+  useEffect(() => {
+    if (expired || comeBack) sessionStorage.setItem('redirectAfterLogin', from);
+  }, [expired, comeBack, from]);
+  return <Navigate to={expired ? '/login?expired=true' : '/login'} />;
+};
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+  return isAuthenticated ? <>{children}</> : <ToLogin />;
 };
 
-// Like PrivateRoute, but comes back to this page (with its query) after login.
+// Like PrivateRoute, but always comes back to this page (with its query) after login.
 const ReturnAfterLoginRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
-  const { pathname, search } = useLocation();
-  const needsLogin = !isLoading && !isAuthenticated;
-  useEffect(() => {
-    if (needsLogin) sessionStorage.setItem('redirectAfterLogin', pathname + search);
-  }, [needsLogin, pathname, search]);
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+  return isAuthenticated ? <>{children}</> : <ToLogin comeBack />;
 };
 
 // Leaves the login page: back to the page that needed the login, if any.
@@ -63,7 +71,7 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isAdmin, isLoading } = useAuth();
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (!isAuthenticated) return <ToLogin />;
   if (!isAdmin) return <Navigate to="/dashboard" />;
   return <>{children}</>;
 };
@@ -98,7 +106,7 @@ const GroupAdminRouteInner: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [groupId, isAdmin]);
 
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (!isAuthenticated) return <ToLogin />;
   if (hasAccess === null) return <LoadingSpinner label="Loading" />;
   if (!hasAccess) return <Navigate to="/dashboard" />;
   return <>{children}</>;
@@ -115,7 +123,7 @@ const UsersRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isGroupAdmin = isAuthenticated && user ? (user.is_group_admin || false) : false;
 
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (!isAuthenticated) return <ToLogin />;
   if (!isAdmin && !isGroupAdmin) return <Navigate to="/dashboard" />;
   return <>{children}</>;
 };

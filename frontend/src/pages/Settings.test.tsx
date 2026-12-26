@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
@@ -6,16 +6,20 @@ import Settings from './Settings';
 import { authApi, settingsApi } from '../api/client';
 import type { AxiosResponse } from 'axios';
 import { AuthProvider } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
+import { newLookKey } from '../utils/newLook';
 import { ToastProvider } from '../contexts/ToastContext';
 import { SiteSettingsProvider } from '../contexts/SiteSettingsContext';
 
 // Mock the API client
 vi.mock('../api/client', () => ({
   authApi: {
+    login: vi.fn(),
     getCurrentUser: vi.fn(),
     getEmailPreferences: vi.fn(),
     updateEmailPreferences: vi.fn(),
     updateCurrentUserProfile: vi.fn(),
+    changePassword: vi.fn(),
   },
   settingsApi: {
     getAll: vi.fn(),
@@ -234,6 +238,25 @@ describe('Settings', () => {
     });
   });
 
+  describe('Changing the password', () => {
+    it('says why it was refused and keeps what was typed', async () => {
+      vi.mocked(authApi.changePassword).mockRejectedValue({
+        response: { status: 400, data: { error: 'Current password is incorrect' } },
+      });
+
+      localStorage.setItem('token', 't');
+      const user = userEvent.setup();
+      renderSettings();
+      await user.type(await screen.findByLabelText('Current Password'), 'mistyped');
+      await user.type(screen.getByLabelText('New Password'), 'newpassword456');
+      await user.type(screen.getByLabelText('Confirm New Password'), 'newpassword456');
+      await user.click(screen.getByRole('button', { name: /^change password$/i }));
+
+      expect(await screen.findByText('Current password is incorrect')).toBeInTheDocument();
+      expect(screen.getByLabelText('New Password')).toHaveValue('newpassword456');
+    });
+  });
+
   describe('Navigation', () => {
     it('should navigate to dashboard when back button is clicked', async () => {
       vi.mocked(authApi.getEmailPreferences).mockResolvedValue({
@@ -268,6 +291,130 @@ describe('Settings', () => {
 
       const checkbox = screen.getByLabelText(/receive announcement emails/i);
       expect(checkbox).toHaveAttribute('id', 'email-notifications');
+    });
+  });
+
+  describe('Try the new look', () => {
+    const ann = '00000000-0000-4000-8000-00000000000a';
+    const ben = '00000000-0000-4000-8000-00000000000b';
+
+    const signedInAs = (publicId: string, newLookAvailable?: boolean) =>
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        data: {
+          id: 1,
+          public_id: publicId,
+          username: 'testuser',
+          email: 'test@example.com',
+          is_admin: false,
+          new_look_available: newLookAvailable,
+        },
+      } as AxiosResponse);
+
+    const findSwitch = () => screen.findByRole('checkbox', { name: /try the new look/i });
+    const querySwitch = () => screen.queryByRole('checkbox', { name: /try the new look/i });
+    const settingsLoaded = () => screen.findByRole('button', { name: /save profile/i });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([false, undefined])('is hidden when new_look_available is %s, even after opting in', async (available) => {
+      localStorage.setItem(newLookKey(ann), 'on');
+      signedInAs(ann, available);
+      renderSettings();
+      await settingsLoaded();
+      expect(querySwitch()).not.toBeInTheDocument();
+    });
+
+    it('saves the choice at once on this device, under the public_id', async () => {
+      signedInAs(ann, true);
+      const user = userEvent.setup();
+      const { unmount } = renderSettings();
+
+      expect(await findSwitch()).not.toBeChecked();
+      await user.click(await findSwitch());
+      expect(await findSwitch()).toBeChecked();
+      expect(localStorage).toHaveLength(1);
+      expect(localStorage.getItem(newLookKey(ann))).toBe('on');
+      expect(authApi.updateEmailPreferences).not.toHaveBeenCalled();
+      expect(authApi.updateCurrentUserProfile).not.toHaveBeenCalled();
+
+      unmount();
+      renderSettings();
+      expect(await findSwitch()).toBeChecked();
+      await user.click(await findSwitch());
+      expect(await findSwitch()).not.toBeChecked();
+      expect(localStorage).toHaveLength(0);
+    });
+
+    it('is gone after logout, and the next person sees only their own', async () => {
+      const App = () => {
+        const { isAuthenticated, login, logout } = useAuth();
+        return isAuthenticated ? (
+          <>
+            <button onClick={logout}>Log out</button>
+            <Settings />
+          </>
+        ) : (
+          <button onClick={() => login('next', 'password')}>Log in</button>
+        );
+      };
+      vi.mocked(authApi.login).mockResolvedValue({ data: { token: 't', user: {} } } as AxiosResponse);
+      const user = userEvent.setup();
+      render(
+        <BrowserRouter>
+          <AuthProvider>
+            <SiteSettingsProvider>
+              <ToastProvider>
+                <App />
+              </ToastProvider>
+            </SiteSettingsProvider>
+          </AuthProvider>
+        </BrowserRouter>
+      );
+      const logIn = async () => user.click(await screen.findByRole('button', { name: 'Log in' }));
+      const logOut = () => user.click(screen.getByRole('button', { name: 'Log out' }));
+
+      signedInAs(ann, true);
+      await logIn();
+      await user.click(await findSwitch());
+      expect(await findSwitch()).toBeChecked();
+      await logOut();
+      expect(querySwitch()).not.toBeInTheDocument();
+
+      // Ben isn't offered it.
+      signedInAs(ben, false);
+      await logIn();
+      await settingsLoaded();
+      expect(querySwitch()).not.toBeInTheDocument();
+      await logOut();
+
+      // Now he is, but Ann's choice isn't his.
+      signedInAs(ben, true);
+      await logIn();
+      expect(await findSwitch()).not.toBeChecked();
+      await logOut();
+
+      signedInAs(ann, true);
+      await logIn();
+      expect(await findSwitch()).toBeChecked();
+    });
+
+    it('still shows Settings when device storage is blocked, and says the choice was not saved', async () => {
+      signedInAs(ann, true);
+      const blocked = () => {
+        throw new DOMException('blocked', 'SecurityError');
+      };
+      vi.spyOn(localStorage, 'getItem').mockImplementation(blocked);
+      vi.spyOn(localStorage, 'setItem').mockImplementation(blocked);
+
+      const user = userEvent.setup();
+      renderSettings();
+      await user.click(await findSwitch());
+
+      expect(await screen.findByText(/didn't let us save/i)).toBeInTheDocument();
+      expect(await findSwitch()).not.toBeChecked();
+      expect(await settingsLoaded()).toBeEnabled();
     });
   });
 });
