@@ -8,7 +8,7 @@ import {
 } from '../../../api/client';
 import type { ActivityItem, Animal, CoverageRequestListItem, Group } from '../../../api/client';
 import { ToastProvider } from '../../../contexts/ToastContext';
-import { sessionDraftKey } from '../../../utils/sessionDraft';
+import { sessionDraftPrefix } from '../../../utils/sessionDraft';
 import HomePage from './HomePage';
 
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 1, public_id: 'me', username: 'me' } }) }));
@@ -311,6 +311,14 @@ describe('HomePage: today', () => {
     expect(screen.queryByText('1 – 2 PM')).not.toBeInTheDocument();
   });
 
+  it('starts no second load while the first is still going', async () => {
+    vi.mocked(scheduleApi.getOverview).mockImplementation(() => new Promise(() => {}));
+    renderHome();
+    await screen.findByText('Every shift is covered');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(scheduleApi.getOverview).toHaveBeenCalledTimes(1);
+  });
+
   it('does not claim there is no shift when the schedule failed to load', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => Promise.reject(new Error('offline')));
     renderHome();
@@ -380,14 +388,32 @@ describe('HomePage: writing', () => {
 
   it('keeps what was typed when the animal is changed, and the draft of the first', async () => {
     const draft = JSON.stringify({ sessionGoal: 'An earlier report' });
-    localStorage.setItem(sessionDraftKey('me', 5), draft);
+    const key = `${sessionDraftPrefix('me', 5)}1000000000000`;
+    localStorage.setItem(key, draft);
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
     await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'Ate well');
     await userEvent.click(sheet.getByRole('button', { name: 'Change' }));
     await userEvent.click(sheet.getByRole('button', { name: 'Zeus' }));
     expect(sheet.getByRole('textbox', { name: /comment/i })).toHaveValue('Ate well');
-    expect(localStorage.getItem(sessionDraftKey('me', 5))).toBe(draft);
+    expect(localStorage.getItem(key)).toBe(draft);
+  });
+
+  it("does not carry an animal's restored draft over to another", async () => {
+    localStorage.setItem(`${sessionDraftPrefix('me', 8)}1000000000000`, JSON.stringify({ sessionGoal: "Zeus's report" }));
+    const sheet = await open('Log a session');
+    const change = async (to: string) => {
+      await userEvent.click(sheet.getByRole('button', { name: 'Change' }));
+      await userEvent.click(sheet.getByRole('button', { name: to }));
+    };
+    const goal = () => sheet.getByLabelText('Session goal', { selector: '#session-goal' });
+    await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
+    await userEvent.type(await sheet.findByLabelText('Session goal', { selector: '#session-goal' }), 'x');
+    await change('Zeus');
+    await userEvent.click(sheet.getByRole('button', { name: 'Restore Draft' }));
+    expect(goal()).toHaveValue("Zeus's report");
+    await change('Bella');
+    expect(goal()).toHaveValue('');
   });
 
   it('lets people edit only their own notes', async () => {

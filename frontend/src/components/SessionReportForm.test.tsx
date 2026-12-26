@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { AnimalComment } from '../api/client';
-import { sessionDraftKey } from '../utils/sessionDraft';
+import { sessionDraftPrefix } from '../utils/sessionDraft';
 import SessionReportForm from './SessionReportForm';
 import type { SessionReportFormHandle } from './SessionReportForm';
 
@@ -14,10 +14,14 @@ const BELLA = 5;
 const ZEUS = 8;
 const AUTOSAVE_MS = 30_000;
 
-const key = (animalId: number) => sessionDraftKey('me', animalId);
-const saved = (animalId: number) => JSON.parse(localStorage.getItem(key(animalId)) ?? 'null');
+// The goals of the drafts that are kept for an animal, oldest first.
+const saved = (animalId: number) =>
+  Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!)
+    .filter((key) => key.startsWith(sessionDraftPrefix('me', animalId)))
+    .sort()
+    .map((key) => JSON.parse(localStorage.getItem(key)!).sessionGoal);
 const saveEarlierDraft = (animalId: number, sessionGoal: string) =>
-  localStorage.setItem(key(animalId), JSON.stringify({ sessionGoal }));
+  localStorage.setItem(`${sessionDraftPrefix('me', animalId)}1000000000000`, JSON.stringify({ sessionGoal }));
 
 const form = (props: Partial<ComponentProps<typeof SessionReportForm>> = {}) => (
   <SessionReportForm animalId={BELLA} availableTags={[]} onSubmit={vi.fn().mockResolvedValue(undefined)} submitting={false} {...props} />
@@ -40,7 +44,7 @@ describe('SessionReportForm drafts', () => {
     const { unmount } = render(form());
     type('Yard time');
     autosave();
-    expect(saved(BELLA)).toMatchObject({ sessionGoal: 'Yard time' });
+    expect(saved(BELLA)).toEqual(['Yard time']);
     unmount();
 
     user = { public_id: 'someone-else' };
@@ -68,8 +72,8 @@ describe('SessionReportForm drafts', () => {
     type('Yard time');
     rerender(form({ animalId: ZEUS }));
     autosave();
-    expect(saved(BELLA)).toBeNull();
-    expect(saved(ZEUS)).toMatchObject({ sessionGoal: 'Yard time' });
+    expect(saved(BELLA)).toEqual([]);
+    expect(saved(ZEUS)).toEqual(['Yard time']);
   });
 
   it('are offered for the animal the form is about now', () => {
@@ -87,38 +91,67 @@ describe('SessionReportForm drafts', () => {
     const { container, unmount } = render(form({ initialMode: 'quick' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ate well' } });
     await act(async () => fireEvent.submit(container.querySelector('form')!));
-    expect(saved(BELLA)).toMatchObject({ sessionGoal: 'Muzzle training' });
+    expect(saved(BELLA)).toEqual(['Muzzle training']);
     unmount();
 
     const again = render(form());
     fireEvent.click(screen.getByRole('button', { name: 'Restore Draft' }));
     await act(async () => fireEvent.submit(again.container.querySelector('form')!));
-    expect(saved(BELLA)).toBeNull();
+    expect(saved(BELLA)).toEqual([]);
   });
 });
 
 describe('SessionReportForm with an earlier draft still on offer', () => {
-  it('does not write over it, and says what restoring does', () => {
+  it('keeps both, and says what restoring does', () => {
     saveEarlierDraft(BELLA, 'Muzzle training');
     render(form());
     expect(screen.queryByText(/replaces what you entered/)).not.toBeInTheDocument();
     type('Yard time');
     autosave();
-    expect(saved(BELLA)).toEqual({ sessionGoal: 'Muzzle training' });
+    autosave();
+    expect(saved(BELLA)).toEqual(['Muzzle training', 'Yard time']);
     expect(screen.getByText(/replaces what you entered/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    autosave();
-    expect(saved(BELLA)).toMatchObject({ sessionGoal: 'Yard time' });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Draft' }));
+    expect(goal()).toHaveValue('Muzzle training');
+    expect(saved(BELLA)).toEqual(['Muzzle training']);
   });
 
-  it('keeps it when a note is moved to its animal', () => {
+  it('dismisses only that one', () => {
+    saveEarlierDraft(BELLA, 'Muzzle training');
+    render(form());
+    type('Yard time');
+    autosave();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(saved(BELLA)).toEqual(['Yard time']);
+  });
+
+  it('keeps both when a note is moved to its animal', () => {
     saveEarlierDraft(ZEUS, 'Muzzle training');
     const { rerender } = render(form());
     type('Yard time');
-    rerender(form({ animalId: ZEUS }));
     autosave();
-    expect(saved(ZEUS)).toEqual({ sessionGoal: 'Muzzle training' });
+    rerender(form({ animalId: ZEUS }));
+    expect(saved(BELLA)).toEqual([]);
+    autosave();
+    expect(saved(ZEUS)).toEqual(['Muzzle training', 'Yard time']);
+  });
+
+  it('two tabs each keep their own', () => {
+    render(form());
+    type('Yard time');
+    autosave();
+    localStorage.setItem(`${sessionDraftPrefix('me', BELLA)}${Date.now() + 5}`, '{"sessionGoal":"Other tab"}');
+    type('Yard time, longer');
+    autosave();
+    expect(saved(BELLA)).toEqual(['Yard time, longer', 'Other tab']);
+  });
+
+  it('is not offered when nobody can read it', () => {
+    localStorage.setItem(`${sessionDraftPrefix('me', BELLA)}1000000000000`, '{oops');
+    render(form());
+    expect(offer()).not.toBeInTheDocument();
+    expect(saved(BELLA)).toEqual([]);
   });
 });
 
@@ -126,9 +159,9 @@ it('SessionReportForm forgets a draft that was erased again', () => {
   render(form());
   type('Yard time');
   autosave();
-  expect(saved(BELLA)).not.toBeNull();
+  expect(saved(BELLA)).toHaveLength(1);
   type('');
-  expect(saved(BELLA)).toBeNull();
+  expect(saved(BELLA)).toEqual([]);
 });
 
 describe('SessionReportForm handle', () => {
@@ -138,12 +171,12 @@ describe('SessionReportForm handle', () => {
     saveEarlierDraft(BELLA, 'Muzzle training');
     render(form({ ref }));
     act(() => ref.current!.discardDraft());
-    expect(saved(BELLA)).not.toBeNull();
+    expect(saved(BELLA)).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     type('Yard time');
     autosave();
     act(() => ref.current!.discardDraft());
-    expect(saved(BELLA)).toBeNull();
+    expect(saved(BELLA)).toEqual([]);
   });
 
   it('is not dirty when a draft was only looked at', () => {

@@ -31,7 +31,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
   const note = task.kind === 'edit' ? task.note : undefined;
   const [animalId, setAnimalId] = useState(note?.animal_id);
   const [picking, setPicking] = useState(!note);
-  const [formFor, setFormFor] = useState(animalId);
+  const [formNumber, setFormNumber] = useState(0);
   const [tags, setTags] = useState<CommentTag[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const formRef = useRef<SessionReportFormHandle>(null);
@@ -91,10 +91,8 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
   const pick = (id: number | undefined) => {
     setPicking(id === undefined);
     if (id === undefined || id === animalId) return;
-    // What is typed moves along to the other animal, so its draft must not be
-    // offered at this one. An untouched form starts over.
-    if (formRef.current?.isDirty()) formRef.current.discardDraft();
-    else setFormFor(id);
+    // What is typed moves along to the other animal. An untouched form starts over.
+    if (!formRef.current?.isDirty()) setFormNumber(formNumber + 1);
     setAnimalId(id);
   };
 
@@ -138,7 +136,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
         {animalId !== undefined && tags && (
           <div className="nl-note-form" hidden={picking}>
             <SessionReportForm
-              key={formFor}
+              key={formNumber}
               ref={formRef}
               animalId={animalId}
               availableTags={tags}

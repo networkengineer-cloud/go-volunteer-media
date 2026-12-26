@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useImperativeHandle, useRef, useMemo } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
-import { removeUnownedSessionDrafts, sessionDraftKey } from '../utils/sessionDraft';
+import {
+  latestSessionDraft, newSessionDraftKey, removeUnownedSessionDrafts, sessionDraftPrefix,
+} from '../utils/sessionDraft';
 import './SessionReportForm.css';
 
 interface SessionReportFormProps {
@@ -85,7 +87,8 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   const [sessionStartTime, setSessionStartTime] = useState('');
   const [sessionEndTime, setSessionEndTime] = useState('');
   const [draftSaved, setDraftSaved] = useState(false);
-  const [showRestoreDraft, setShowRestoreDraft] = useState(false);
+  // An earlier draft for this animal that nobody restored or dismissed yet
+  const [offeredDraft, setOfferedDraft] = useState<ReturnType<typeof latestSessionDraft>>(null);
   // The session as the form was opened with, or as a draft was restored.
   const [unchanged, setUnchanged] = useState<SessionFields>(() => {
     const session = editingComment?.metadata;
@@ -158,21 +161,19 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   }, [mode, sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
 
   // Draft management helper functions
-  const draftKey = publicId ? sessionDraftKey(publicId, animalId) : null;
+  const draftPrefix = publicId ? sessionDraftPrefix(publicId, animalId) : null;
   // The autosave below outlives a render, and the animal can change meanwhile.
-  const draftKeyRef = useRef(draftKey);
+  const draftPrefixRef = useRef(draftPrefix);
   useEffect(() => {
-    draftKeyRef.current = draftKey;
-  }, [draftKey]);
+    draftPrefixRef.current = draftPrefix;
+  }, [draftPrefix]);
   // The key of the draft that holds what is in this form, if there is one.
   const ownDraftRef = useRef<string | null>(null);
 
   const saveDraft = () => {
     const state = stateRef.current;
-    const key = draftKeyRef.current;
-    if (state.mode !== 'structured' || !key) return; // Only save drafts for structured mode
-    // An earlier draft that nobody restored or dismissed yet is not ours to replace.
-    if (localStorage.getItem(key) && ownDraftRef.current !== key) return;
+    const prefix = draftPrefixRef.current;
+    if (state.mode !== 'structured' || !prefix) return; // Only save drafts for structured mode
     
     const draft = {
       sessionGoal: state.sessionGoal,
@@ -192,21 +193,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
                        state.medicalNotes || state.sessionRating > 0 || state.otherNotes ||
                        state.sessionStartTime || state.sessionEndTime;
     if (hasContent) {
-      localStorage.setItem(key, JSON.stringify(draft));
-      ownDraftRef.current = key;
+      ownDraftRef.current ??= newSessionDraftKey(prefix);
+      localStorage.setItem(ownDraftRef.current, JSON.stringify(draft));
       setDraftSaved(true);
       setTimeout(() => setDraftSaved(false), 2000); // Hide indicator after 2s
-    }
-  };
-
-  const restoreDraft = () => {
-    const saved = draftKey && localStorage.getItem(draftKey);
-    if (!saved) return null;
-    
-    try {
-      return JSON.parse(saved);
-    } catch {
-      return null;
     }
   };
 
@@ -229,8 +219,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   useEffect(() => {
     if (isEditMode) return; // Don't restore drafts when editing
     
-    setShowRestoreDraft(Boolean(restoreDraft()));
-  }, [isEditMode, draftKey]);
+    // What was typed moved along to this animal, so the last one's draft of it goes.
+    if (draftPrefix && !ownDraftRef.current?.startsWith(draftPrefix)) discardDraft();
+    setOfferedDraft(draftPrefix ? latestSessionDraft(draftPrefix) : null);
+  }, [isEditMode, draftPrefix]);
 
   // Pre-fill form when editingComment changes
   useEffect(() => {
@@ -282,8 +274,8 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   }, [mode, isEditMode]); // Only depend on mode and isEditMode, saveDraft uses ref for current values
 
   const handleRestoreDraft = () => {
-    const draft = restoreDraft();
-    if (draft) {
+    if (offeredDraft) {
+      const { key, draft } = offeredDraft;
       const restored: SessionFields = {
         sessionGoal: draft.sessionGoal || '',
         sessionOutcome: draft.sessionOutcome || '',
@@ -306,15 +298,15 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
       setSessionStartTime(restored.sessionStartTime);
       setSessionEndTime(restored.sessionEndTime);
       setUnchanged(restored);
-      ownDraftRef.current = draftKey;
-      setShowRestoreDraft(false);
+      discardDraft();
+      ownDraftRef.current = key;
+      setOfferedDraft(null);
     }
   };
 
   const handleDismissDraft = () => {
-    if (draftKey) localStorage.removeItem(draftKey);
-    ownDraftRef.current = null;
-    setShowRestoreDraft(false);
+    if (offeredDraft) localStorage.removeItem(offeredDraft.key);
+    setOfferedDraft(null);
   };
 
   // Auto-tag logic
@@ -539,7 +531,7 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   return (
     <form onSubmit={handleSubmit} className="session-report-form">
       {/* Draft Restore Prompt */}
-      {showRestoreDraft && (
+      {offeredDraft && (
         <div className="draft-restore-prompt" role="alert">
           <div className="draft-prompt-content">
             <span className="draft-icon">📝</span>
