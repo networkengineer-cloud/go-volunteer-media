@@ -19,6 +19,7 @@ vi.mock('../api/client', () => ({
     getEmailPreferences: vi.fn(),
     updateEmailPreferences: vi.fn(),
     updateCurrentUserProfile: vi.fn(),
+    changePassword: vi.fn(),
   },
   settingsApi: {
     getAll: vi.fn(),
@@ -234,6 +235,25 @@ describe('Settings', () => {
       await waitFor(() => {
         expect(screen.getByRole('button', { name: /^saving\.\.\.$/i })).toBeDisabled();
       });
+    });
+  });
+
+  describe('Changing the password', () => {
+    it('says why it was refused and keeps what was typed', async () => {
+      vi.mocked(authApi.changePassword).mockRejectedValue({
+        response: { status: 400, data: { error: 'Current password is incorrect' } },
+      });
+
+      localStorage.setItem('token', 't');
+      const user = userEvent.setup();
+      renderSettings();
+      await user.type(await screen.findByLabelText('Current Password'), 'mistyped');
+      await user.type(screen.getByLabelText('New Password'), 'newpassword456');
+      await user.type(screen.getByLabelText('Confirm New Password'), 'newpassword456');
+      await user.click(screen.getByRole('button', { name: /^change password$/i }));
+
+      expect(await screen.findByText('Current password is incorrect')).toBeInTheDocument();
+      expect(screen.getByLabelText('New Password')).toHaveValue('newpassword456');
     });
   });
 

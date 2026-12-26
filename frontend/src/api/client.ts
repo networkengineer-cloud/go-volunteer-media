@@ -79,7 +79,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    // From /login it means a wrong password, not that a session has ended.
+    if (error.response?.status === 401 && error.config?.url !== '/login') {
       // The refused token may have been replaced while this request was pending
       // (another tab logged in, or the password changed). Keep the new one.
       const stored = localStorage.getItem('token');

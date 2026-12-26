@@ -103,7 +103,9 @@ before touching authorization.
 
 - `App.tsx` — all ~19 routes, each wrapped in a protection component.
 - `api/client.ts` (~1,200 lines) — the single typed axios client. Reads
-  `localStorage['token']`, redirects to `/login` on 401. Every backend call
+  `localStorage['token']`, redirects to `/login` on 401, which signs out every
+  open tab, so a handler must not answer 401 to a signed-in user's wrong input
+  (a mistyped current password is a 400). Every backend call
   goes through here; add a typed method rather than calling axios directly.
 - `pages/` — one component + one CSS file per screen. `pages/group/` holds the
   scheduling sub-components (`ScheduleTab`, `ScheduleOverview`,

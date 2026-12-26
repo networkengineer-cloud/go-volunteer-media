@@ -687,7 +687,8 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 				return
 			}
 			if err := auth.CheckPassword(user.Password, req.CurrentPassword); err != nil {
-				c.JSON(http.StatusUnauthorized, gin.H{"error": "Current password is incorrect"})
+				// Not a 401: the app takes that to mean the session has expired and signs out.
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Current password is incorrect"})
 				return
 			}
 		}

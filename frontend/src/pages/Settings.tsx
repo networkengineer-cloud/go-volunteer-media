@@ -208,11 +208,7 @@ const Settings: React.FC = () => {
     } catch (err: unknown) {
       console.error('Failed to change password:', err);
       const axiosError = err as { response?: { status?: number; data?: { error?: string } } };
-      if (axiosError.response?.status === 401) {
-        showToast('Current password is incorrect', 'error');
-      } else {
-        showToast(axiosError.response?.data?.error || 'Failed to change password', 'error');
-      }
+      showToast(axiosError.response?.data?.error || 'Failed to change password', 'error');
     } finally {
       setSavingPassword(false);
     }

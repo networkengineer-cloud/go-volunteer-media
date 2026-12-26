@@ -109,3 +109,22 @@ test('a reload that cancels /me leaves the new person signed in', async ({ page:
   await expect(annsTab).toHaveURL(/\/settings/);
   expect(await annsTab.evaluate(() => localStorage.getItem('token'))).toBe(token);
 });
+
+test('a mistyped current password signs nobody out', async ({ page, context }) => {
+  await login(page, testUsers.volunteer);
+  await page.goto('/settings');
+  const otherTab = await context.newPage();
+  await otherTab.goto('/settings');
+  await otherTab.locator('#email').fill('half-typed');
+
+  await page.locator('#current-password').fill('not-my-password');
+  await page.locator('#new-password').fill('newpassword456');
+  await page.locator('#confirm-password').fill('newpassword456');
+  await page.getByRole('button', { name: /^change password$/i }).click();
+
+  await expect(page.getByText('Current password is incorrect')).toBeVisible();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(page.locator('#new-password')).toHaveValue('newpassword456');
+  await expect(otherTab).toHaveURL(/\/settings/);
+  await expect(otherTab.locator('#email')).toHaveValue('half-typed');
+});
