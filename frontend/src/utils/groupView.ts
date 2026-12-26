@@ -6,6 +6,16 @@ export type GroupView = (typeof GROUP_VIEWS)[number];
 
 export const groupViewPath = (groupId: number | string, view: GroupView) => `/groups/${groupId}?view=${view}`;
 
+// The new look's tabs within the schedule: ?view=schedule&tab=. Without one it is Who's on.
+const SCHEDULE_TABS = ['mine', 'cover', 'hours'] as const;
+export type ScheduleTabName = 'on' | (typeof SCHEDULE_TABS)[number];
+
+export const resolveScheduleTab = (param: string | null): ScheduleTabName =>
+  SCHEDULE_TABS.find((tab) => tab === param) ?? 'on';
+
+export const scheduleTabPath = (groupId: number | string, tab: ScheduleTabName) =>
+  `${groupViewPath(groupId, 'schedule')}${tab === 'on' ? '' : `&tab=${tab}`}`;
+
 interface Viewer {
   // Null while the group is loading: the tab then gets the benefit of the doubt.
   group: Pick<Group, 'has_protocols' | 'scheduling_enabled'> | null;

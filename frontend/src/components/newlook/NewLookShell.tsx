@@ -73,7 +73,7 @@ const NewLookShell: React.FC = () => {
       : undefined;
 
   // A new page or tab opens at its top. Back is left to the browser.
-  const place = `${pathname} ${view}`;
+  const place = `${pathname} ${view} ${new URLSearchParams(search).get('tab')}`;
   const lastPlace = useRef(place);
   useLayoutEffect(() => {
     if (lastPlace.current === place) return;

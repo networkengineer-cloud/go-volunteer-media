@@ -20,9 +20,12 @@ export interface ScheduleTabProps {
   groupId: number;
   canManageMembers: boolean;
   currentUserId: number;
+  // Leaves out the switch to the other views and the coverage request, which the
+  // new look's schedule has itself.
+  regularHoursOnly?: boolean;
 }
 
-const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, currentUserId }) => {
+const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, currentUserId, regularHoursOnly = false }) => {
   const toast = useToast();
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
@@ -259,29 +262,31 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
 
   return (
     <div className="schedule-tab">
-      <div className="schedule-tab__view-toggle" role="group" aria-label="Schedule view">
-        <button
-          type="button"
-          className={`schedule-tab__view-toggle-btn ${viewMode === 'individual' ? 'schedule-tab__view-toggle-btn--active' : ''}`}
-          onClick={() => setViewMode('individual')}
-        >
-          Individual
-        </button>
-        <button
-          type="button"
-          className={`schedule-tab__view-toggle-btn ${viewMode === 'overview' ? 'schedule-tab__view-toggle-btn--active' : ''}`}
-          onClick={() => setViewMode('overview')}
-        >
-          Overview
-        </button>
-        <button
-          type="button"
-          className={`schedule-tab__view-toggle-btn ${viewMode === 'needs-coverage' ? 'schedule-tab__view-toggle-btn--active' : ''}`}
-          onClick={() => setViewMode('needs-coverage')}
-        >
-          Needs Coverage
-        </button>
-      </div>
+      {!regularHoursOnly && (
+        <div className="schedule-tab__view-toggle" role="group" aria-label="Schedule view">
+          <button
+            type="button"
+            className={`schedule-tab__view-toggle-btn ${viewMode === 'individual' ? 'schedule-tab__view-toggle-btn--active' : ''}`}
+            onClick={() => setViewMode('individual')}
+          >
+            Individual
+          </button>
+          <button
+            type="button"
+            className={`schedule-tab__view-toggle-btn ${viewMode === 'overview' ? 'schedule-tab__view-toggle-btn--active' : ''}`}
+            onClick={() => setViewMode('overview')}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            className={`schedule-tab__view-toggle-btn ${viewMode === 'needs-coverage' ? 'schedule-tab__view-toggle-btn--active' : ''}`}
+            onClick={() => setViewMode('needs-coverage')}
+          >
+            Needs Coverage
+          </button>
+        </div>
+      )}
 
       {viewMode === 'overview' && (
         <ScheduleOverview
@@ -299,7 +304,7 @@ const ScheduleTab: React.FC<ScheduleTabProps> = ({ groupId, canManageMembers, cu
 
       {viewMode === 'individual' && (
         <>
-          {selectedUserId === null && (
+          {selectedUserId === null && !regularHoursOnly && (
             <button
               type="button"
               className="btn-secondary schedule-tab__request-range"

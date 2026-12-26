@@ -28,6 +28,7 @@ import type { GroupView } from '../utils/groupView';
 import HeaderAction from '../components/newlook/HeaderAction';
 import { PlusIcon } from '../components/newlook/icons';
 import HomePage from '../components/newlook/home/HomePage';
+import SchedulePage from '../components/newlook/schedule/SchedulePage';
 import MorePage from '../components/newlook/MorePage';
 import ScheduleTab from './group/ScheduleTab';
 import './GroupPage.css';
@@ -707,16 +708,28 @@ const GroupPage: React.FC = () => {
     </div>
   );
 
-  if (newLook && viewMode === 'activity') {
+  if (newLook && (viewMode === 'activity' || viewMode === 'schedule')) {
     // Until the group after a switch has loaded, `group` is still the last one.
     if (group.id !== Number(id)) return <SkeletonLoader variant="comment" count={5} />;
+    const viewingAsControl = viewingAs && <div className="nl-viewing-as">{viewingAs}{viewingAsBanner}</div>;
+    if (viewMode === 'schedule') {
+      return (
+        <SchedulePage
+          key={group.id}
+          groupId={group.id}
+          userId={user?.id ?? 0}
+          canManage={canManage}
+          viewingAs={viewingAsControl}
+        />
+      );
+    }
     return (
       <HomePage
         key={group.id}
         group={group}
         canManage={canManage}
         isMember={Boolean(displayMembership?.is_member || displayMembership?.is_site_admin)}
-        viewingAs={viewingAs && <div className="nl-home__viewing-as">{viewingAs}{viewingAsBanner}</div>}
+        viewingAs={viewingAsControl}
       />
     );
   }

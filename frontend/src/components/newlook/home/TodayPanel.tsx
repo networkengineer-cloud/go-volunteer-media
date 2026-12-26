@@ -1,15 +1,13 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import axios from 'axios';
-import { scheduleApi } from '../../../api/client';
 import type { ActivityItem, CoverageRequestListItem } from '../../../api/client';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
-import { useToast } from '../../../hooks/useToast';
 import { formatDateLabel } from '../../../pages/group/scheduleGrid';
 import { blockTime, hoursTime } from '../../../pages/group/shiftBlocks';
-import { groupViewPath } from '../../../utils/groupView';
-import BottomSheet from '../BottomSheet';
+import { scheduleTabPath } from '../../../utils/groupView';
 import { dayWritten } from '../noteTime';
+import HourSheet from '../schedule/HourSheet';
+import { requestedShifts } from '../schedule/shifts';
 import type { MyHour, Today } from './useToday';
 
 const MAX_COVER_BLOCKS = 3;
@@ -27,7 +25,7 @@ function shiftNote(block: MyHour[]): string {
 interface CoverBlockProps {
   block: CoverageRequestListItem[];
   isMine: boolean;
-  onCover: (hours: CoverageRequestListItem[]) => void;
+  onCover: () => void;
 }
 
 const CoverBlock: React.FC<CoverBlockProps> = ({ block, isMine, onCover }) => {
@@ -52,7 +50,7 @@ const CoverBlock: React.FC<CoverBlockProps> = ({ block, isMine, onCover }) => {
             type="button"
             className="nl-button nl-button--main nl-button--small"
             aria-label={`${label}: ${date}, ${hoursTime(free)}, for ${block[0].requested_by_name}`}
-            onClick={() => onCover(free)}
+            onClick={onCover}
           >
             {label}
           </button>
@@ -73,58 +71,6 @@ const CoverBlock: React.FC<CoverBlockProps> = ({ block, isMine, onCover }) => {
   );
 };
 
-interface CoverSheetProps {
-  groupId: number;
-  hours: CoverageRequestListItem[];
-  onDone: () => void;
-  onClose: () => void;
-}
-
-const CoverSheet: React.FC<CoverSheetProps> = ({ groupId, hours, onDone, onClose }) => {
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const name = hours[0].requested_by_name;
-
-  const cover = async () => {
-    setBusy(true);
-    try {
-      const { data } = await scheduleApi.claimCoverageRequestsBatch(groupId, hours.map((h) => h.id));
-      if (data.skipped.length === 0) {
-        toast.showSuccess(`You're covering ${hoursTime(hours)} for ${name}`);
-      } else if (data.claimed.length > 0) {
-        toast.showWarning(`You're covering ${hoursTime(data.claimed)} for ${name}. The rest is no longer free.`);
-      } else {
-        toast.showError("These hours aren't free any more.");
-      }
-    } catch (error) {
-      console.error('Failed to cover the shift:', error);
-      const message = axios.isAxiosError(error) && error.response?.data?.error;
-      toast.showError(message || "Couldn't save this. Please try again.");
-    }
-    onDone();
-  };
-
-  return (
-    <BottomSheet
-      isOpen
-      onClose={() => !busy && onClose()}
-      title={`Cover for ${name}?`}
-      footer={
-        <div className="nl-confirm__buttons">
-          <button type="button" className="nl-button" disabled={busy} onClick={onClose}>Not now</button>
-          <button type="button" className="nl-button nl-button--main" disabled={busy} onClick={cover}>
-            Cover {hoursTime(hours)}
-          </button>
-        </div>
-      }
-    >
-      <p className="nl-sheet-text">
-        {formatDateLabel(hours[0].date)}, {hoursTime(hours)}
-      </p>
-    </BottomSheet>
-  );
-};
-
 interface TodayPanelProps {
   groupId: number;
   userId: number | undefined;
@@ -139,13 +85,13 @@ const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, t
   const timeZone = useShelterTimeZone();
   const [covering, setCovering] = useState<CoverageRequestListItem[] | null>(null);
   const { shifts, needsCover, news } = today;
-  const schedule = groupViewPath(groupId, 'schedule');
+  const needsCoverPage = scheduleTabPath(groupId, 'cover');
   const openCount = needsCover?.length ?? 0;
 
   return (
     <>
       {Boolean(shifts?.length || openCount) && (
-        <Link to={schedule} className="nl-strip">
+        <Link to={shifts?.length ? scheduleTabPath(groupId, 'on') : needsCoverPage} className="nl-strip">
           <span className="nl-strip__text">
             {shifts?.length ? (
               <>
@@ -184,7 +130,7 @@ const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, t
                     key={block[0].id}
                     block={block}
                     isMine={block[0].requested_by_user_id === userId}
-                    onCover={setCovering}
+                    onCover={() => setCovering(block)}
                   />
                 ))}
               </ul>
@@ -192,7 +138,7 @@ const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, t
               <span className="nl-card__meta">Every shift is covered</span>
             )}
             {openCount > MAX_COVER_BLOCKS && (
-              <Link to={schedule} className="nl-text-button">See all {openCount}</Link>
+              <Link to={needsCoverPage} className="nl-text-button">See all {openCount}</Link>
             )}
           </section>
         )}
@@ -209,9 +155,10 @@ const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, t
       </div>
 
       {covering && (
-        <CoverSheet
+        <HourSheet
           groupId={groupId}
-          hours={covering}
+          action="cover"
+          hours={requestedShifts(covering)}
           onClose={() => setCovering(null)}
           onDone={() => {
             setCovering(null);

@@ -24,8 +24,7 @@
   white-space: nowrap;
 }
 
-.nl-home__side,
-.nl-home__viewing-as {
+.nl-home__side {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -35,18 +34,6 @@
 .nl-home__side:empty,
 .nl-today {
   display: none;
-}
-
-.nl-home .nl-home__viewing-as .preview-as-role-banner {
-  margin: 0;
-}
-
-.nl-home .nl-home__viewing-as .group-select {
-  width: 100%;
-  max-width: none;
-  background-color: var(--nl-card);
-  border-color: var(--nl-control-border);
-  color: var(--nl-heading);
 }
 
 /* --- The bar above the feed --- */

@@ -282,11 +282,11 @@ describe('HomePage: today', () => {
 
     // Mine has no button.
     await userEvent.click(screen.getByRole('button', { name: /^Cover/ }));
-    const sheet = within(screen.getByRole('dialog', { name: 'Cover for Sam Reed?' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Cover this shift?' }));
     expect(scheduleApi.claimCoverageRequestsBatch).not.toHaveBeenCalled();
     await userEvent.click(sheet.getByRole('button', { name: 'Cover 3 – 5 PM' }));
     expect(scheduleApi.claimCoverageRequestsBatch).toHaveBeenCalledWith(7, [2, 3]);
-    expect(await screen.findByText("You're covering 3 – 4 PM for Sam Reed. The rest is no longer free.")).toBeInTheDocument();
+    expect(await screen.findByText("You're covering Wed, Dec 30, 3 – 4 PM for Sam Reed. 4 – 5 PM wasn't saved: taken")).toBeInTheDocument();
     await waitFor(() => expect(scheduleApi.listCoverageRequests).toHaveBeenCalledTimes(2));
   });
 

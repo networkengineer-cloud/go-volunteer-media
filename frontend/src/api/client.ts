@@ -753,6 +753,23 @@ export interface ScheduleOverviewResponse {
   slots: ScheduleOverviewSlot[];
 }
 
+// One dated hour of your own. 'covered' is one that someone else has taken.
+export interface UpcomingShift {
+  date: string;
+  hour: number;
+  cadence?: ScheduleCadence;
+  status: ScheduleOverviewMember['status'] | 'covered';
+  priority?: CoverageRequestPriority;
+  coverage_request_id?: number;
+  covering_for?: Author;
+  covered_by?: Author;
+}
+
+export interface UpcomingShiftsResponse {
+  through: string;
+  shifts: UpcomingShift[];
+}
+
 export type CoverageRequestPriority = 'normal' | 'optional';
 
 export interface CoverageRequest {
@@ -841,6 +858,12 @@ export const scheduleApi = {
     }),
   updateMine: (groupId: number, slots: ScheduleSlot[], effectiveDate?: string) =>
     api.put<ScheduleResponse>(`/groups/${groupId}/schedule/me`, scheduleUpdateBody(slots, effectiveDate)),
+  // Your own dated hours from today, that many weeks ahead (4 if omitted, 53 at most).
+  getMyUpcoming: (groupId: number, options?: { signal?: AbortSignal; weeks?: number }) =>
+    api.get<UpcomingShiftsResponse>(`/groups/${groupId}/schedule/me/upcoming`, {
+      params: options?.weeks ? { weeks: options.weeks } : undefined,
+      signal: options?.signal,
+    }),
   getForMember: (groupId: number, userId: number, options?: { signal?: AbortSignal; date?: string }) =>
     api.get<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, {
       params: options?.date ? { date: options.date } : undefined,
