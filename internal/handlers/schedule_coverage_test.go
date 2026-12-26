@@ -2974,6 +2974,41 @@ func TestCoverageRequests_AreBounded(t *testing.T) {
 	}
 }
 
+func TestReopenCoverageRequest_ByRequesterOnceClaimantIsDeleted(t *testing.T) {
+	db := SetupTestDB(t)
+	requester, claimant, group := setupCoverageTestGroup(t, db)
+	bystander := CreateTestUser(t, db, "bystander", "bystander@example.com", "password123", false)
+	AddUserToGroupWithAdmin(t, db, bystander.ID, group.ID, false)
+	date, _ := time.Parse("2006-01-02", nextWeekday(time.Tuesday))
+	row := createOpenCoverageRequest(t, db, group.ID, requester.ID, 2, 10, date)
+	if w := performClaimCoverageRequest(db, claimant.ID, group.ID, row.ID); w.Code != http.StatusOK {
+		t.Fatalf("claim: got %d: %s", w.Code, w.Body)
+	}
+	reopen := func(callerID uint) int {
+		return performReopenCoverageRequest(db, callerID, false, group.ID, row.ID).Code
+	}
+
+	if got := reopen(requester.ID); got != http.StatusForbidden {
+		t.Errorf("the requester while someone covers: got %d, want 403", got)
+	}
+	if err := db.Delete(claimant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := reopen(bystander.ID); got != http.StatusForbidden {
+		t.Errorf("another member: got %d, want 403", got)
+	}
+	if got := reopen(requester.ID); got != http.StatusOK {
+		t.Fatalf("the requester once the claimant is gone: got %d, want 200", got)
+	}
+	var updated models.ShiftCoverageRequest
+	if err := db.First(&updated, row.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != models.CoverageRequestOpen || updated.ClaimedByUserID != nil {
+		t.Errorf("got status %s, claimed by %v", updated.Status, updated.ClaimedByUserID)
+	}
+}
+
 func TestReopenCoverageRequest_IsLimited(t *testing.T) {
 	db := SetupTestDB(t)
 	requester, claimant, group := setupCoverageTestGroup(t, db)

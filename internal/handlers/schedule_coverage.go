@@ -1800,7 +1800,9 @@ func notifyRequesterOfClaimBatch(db *gorm.DB, emailService *email.Service, group
 // claimed), but it reappears in their name on the Needs Coverage list and
 // the schedule overview exactly like a freshly-created request would, so
 // no other code path needs to know the difference. A group admin may also
-// reopen a claim on the claimant's behalf (e.g. an unresponsive volunteer).
+// reopen a claim on the claimant's behalf (e.g. an unresponsive volunteer),
+// and so may the original requester once the claimant's account is deleted:
+// nobody is coming then, and there is no claimant left to do it.
 func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeService *groupme.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		rawDB := db
@@ -1844,7 +1846,16 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 
 		isAdminCaller := callerCan(c, db, authz.ManageSchedule, groupIDParam)
 		isOwnClaim := reqRow.ClaimedByUserID != nil && *reqRow.ClaimedByUserID == callerUserID
-		if !isOwnClaim && !isAdminCaller {
+		claimantIsGone := false
+		if !isOwnClaim && !isAdminCaller && reqRow.RequestedByUserID == callerUserID && reqRow.ClaimedByUserID != nil {
+			var claimants int64
+			if err := db.Model(&models.User{}).Where("id = ?", *reqRow.ClaimedByUserID).Count(&claimants).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reopen coverage request"})
+				return
+			}
+			claimantIsGone = claimants == 0
+		}
+		if !isOwnClaim && !isAdminCaller && !claimantIsGone {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot reopen this coverage request"})
 			return
 		}
@@ -1856,8 +1867,8 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 		// Conditional update, gated on the state actually authorized above,
 		// closes the race with a concurrent cancel/reopen landing between the
 		// read above and this write, same technique used throughout this
-		// file. An admin may reopen any claimed request; a non-admin
-		// claimant may only reopen their own.
+		// file. An admin may reopen any claimed request; anyone else only
+		// while the claimant checked above still has it.
 		//
 		// notified_at is stamped (if still NULL) in this same UPDATE, so the
 		// row never becomes open-and-unannounced, not even for a moment. A
@@ -1878,7 +1889,7 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 				Updates(reopenUpdates)
 		} else {
 			result = db.Model(&models.ShiftCoverageRequest{}).
-				Where("id = ? AND claimed_by_user_id = ? AND status = ?", reqRow.ID, callerUserID, models.CoverageRequestClaimed).
+				Where("id = ? AND claimed_by_user_id = ? AND status = ?", reqRow.ID, *reqRow.ClaimedByUserID, models.CoverageRequestClaimed).
 				Updates(reopenUpdates)
 		}
 		if result.Error != nil {
