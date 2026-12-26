@@ -83,7 +83,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       await page.getByRole('button', { name: 'Quick note' }).click();
       const sheet = page.getByRole('dialog', { name: 'Quick note' });
       await sheet.getByRole('list', { name: 'Animal matches' }).getByRole('button').first().click();
-      await sheet.getByRole('textbox', { name: /comment/i }).fill(text);
+      await sheet.getByRole('textbox', { name: 'Note' }).fill(text);
       await sheet.getByRole('button', { name: /post|share|submit|save/i }).click();
       const response = await created;
       const { id } = await response.json();
@@ -95,7 +95,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 
         await notes(page).first().getByRole('button', { name: /edit/i }).click();
         const edit = page.getByRole('dialog', { name: 'Edit note' });
-        await edit.getByRole('textbox', { name: /comment/i }).fill(`${text} again`);
+        await edit.getByRole('textbox', { name: 'Note' }).fill(`${text} again`);
         await edit.getByRole('button', { name: /save|update/i }).click();
         await expect(notes(page).first()).toContainText(`${text} again`);
       } finally {

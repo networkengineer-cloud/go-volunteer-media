@@ -1,10 +1,9 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { animalsApi, animalCommentsApi, commentTagsApi, groupsApi, scriptsApi } from '../api/client';
+import { animalsApi, animalCommentsApi, commentTagsApi, groupsApi } from '../api/client';
 import type { Animal, AnimalComment, CommentTag, CommentHistory, Group, GroupMembership, SessionMetadata, Script } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
-import { useShellTitle } from '../hooks/useShellTitle';
 import { formatCalendarDate, formatQuarantineEndDate, calculateAge, formatAge } from '../utils/dateUtils';
 import { formatDisplayName } from '../utils/formatName';
 import { formatAnimalStatus } from '../utils/animalUtils';
@@ -19,7 +18,10 @@ import { ScriptViewer } from '../components/ScriptsList';
 import SessionReportForm from '../components/SessionReportForm';
 import SessionCommentDisplay from '../components/SessionCommentDisplay';
 import CommentHistoryModal from '../components/CommentHistoryModal';
+import ManageScriptsModal from '../components/ManageScriptsModal';
 import Modal from '../components/Modal';
+import AnimalPage from '../components/newlook/animal/AnimalPage';
+import { useNewLook } from '../hooks/useNewLook';
 import './AnimalDetailPage.css';
 import '../components/ScriptsList.css';
 
@@ -32,14 +34,13 @@ const scrollElementIntoView = (el: Element | null, block: ScrollLogicalPosition)
   el?.scrollIntoView({ behavior: 'smooth', block });
 };
 
-const AnimalDetailPage: React.FC = () => {
+const TodaysAnimalPage: React.FC = () => {
   const { groupId, id } = useParams<{ groupId: string; id: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { isAdmin, user } = useAuth();
   const toast = useToast();
   const [animal, setAnimal] = useState<Animal | null>(null);
-  useShellTitle(animal?.name);
   const [group, setGroup] = useState<Group | null>(null);
   const [membership, setMembership] = useState<GroupMembership | null>(null);
   const [comments, setComments] = useState<AnimalComment[]>([]);
@@ -69,11 +70,7 @@ const AnimalDetailPage: React.FC = () => {
   const [showProtocolModal, setShowProtocolModal] = useState(false);
   const [viewingScript, setViewingScript] = useState<Script | null>(null);
   const [manageScriptsOpen, setManageScriptsOpen] = useState(false);
-  const [groupScripts, setGroupScripts] = useState<Script[]>([]);
-  const [savingScripts, setSavingScripts] = useState(false);
-  const [selectedScriptIds, setSelectedScriptIds] = useState<Set<number>>(new Set());
   const [trainerNotesExpanded, setTrainerNotesExpanded] = useState(false);
-  const [scriptFilter, setScriptFilter] = useState('');
   const commentsTopRef = useRef<HTMLDivElement>(null);
   const COMMENTS_PER_PAGE = 10;
   const commentsRequestIdRef = useRef(0);
@@ -843,17 +840,7 @@ const AnimalDetailPage: React.FC = () => {
                     {(isAdmin || membership?.is_group_admin || membership?.is_site_admin) && (
                       <button
                         className="btn-manage-scripts"
-                        onClick={async () => {
-                          try {
-                            const res = await scriptsApi.getAll(Number(groupId));
-                            setGroupScripts(res.data);
-                            setSelectedScriptIds(new Set((animal.scripts || []).map((s) => s.id)));
-                            setScriptFilter('');
-                            setManageScriptsOpen(true);
-                          } catch {
-                            toast.showError('Failed to load group scripts');
-                          }
-                        }}
+                        onClick={() => setManageScriptsOpen(true)}
                         aria-label="Manage scripts for this animal"
                       >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -1337,125 +1324,14 @@ const AnimalDetailPage: React.FC = () => {
           {viewingScript && <ScriptViewer script={viewingScript} />}
         </Modal>
 
-        {/* Manage Scripts Modal */}
-        <Modal
-          isOpen={manageScriptsOpen}
-          onClose={() => { setManageScriptsOpen(false); setScriptFilter(''); }}
-          title="Manage Scripts"
-          size="medium"
-        >
-          {groupScripts.length > 0 && (
-            <div style={{ marginBottom: '1rem' }}>
-              <span className="manage-scripts-count">
-                {selectedScriptIds.size} of {groupScripts.length} selected
-              </span>
-            </div>
-          )}
-          {groupScripts.length > 0 && (
-            <div className="manage-scripts-search" style={{ marginBottom: '1rem' }}>
-              <input
-                type="search"
-                className="manage-scripts-search-input"
-                placeholder="Filter scripts…"
-                value={scriptFilter}
-                onChange={(e) => setScriptFilter(e.target.value)}
-                aria-label="Filter scripts by name"
-              />
-            </div>
-          )}
-          {(() => {
-            const filteredGroupScripts = scriptFilter.trim()
-              ? groupScripts.filter(
-                  (s) =>
-                    s.title.toLowerCase().includes(scriptFilter.toLowerCase()) ||
-                    (s.description || '').toLowerCase().includes(scriptFilter.toLowerCase())
-                )
-              : groupScripts;
-
-            if (groupScripts.length === 0) {
-              return (
-                <p style={{ color: 'var(--text-secondary)' }}>
-                  No scripts available in this group. Upload scripts from the Scripts tab first.
-                </p>
-              );
-            }
-            if (filteredGroupScripts.length === 0) {
-              return (
-                <p style={{ color: 'var(--text-secondary)', padding: '0.5rem 0' }}>
-                  No scripts match &ldquo;{scriptFilter}&rdquo;.
-                </p>
-              );
-            }
-            return (
-              <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
-                <legend style={{ fontWeight: 600, marginBottom: '0.75rem', fontSize: '0.9375rem' }}>
-                  Select scripts to assign:
-                </legend>
-                {filteredGroupScripts.map((script) => (
-                  <label
-                    key={script.id}
-                    style={{
-                      display: 'flex', alignItems: 'flex-start', gap: '0.75rem',
-                      padding: '0.625rem 0', cursor: 'pointer',
-                      borderBottom: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedScriptIds.has(script.id)}
-                      onChange={(e) => {
-                        setSelectedScriptIds((prev) => {
-                          const next = new Set(prev);
-                          if (e.target.checked) next.add(script.id); else next.delete(script.id);
-                          return next;
-                        });
-                      }}
-                      style={{ marginTop: '2px', flexShrink: 0 }}
-                    />
-                    <div>
-                      <div style={{ fontWeight: 500 }}>{script.title}</div>
-                      {script.description && (
-                        <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                          {script.description}
-                        </div>
-                      )}
-                    </div>
-                  </label>
-                ))}
-              </fieldset>
-            );
-          })()}
-          <div className="modal__actions">
-            <button
-              className="btn-secondary"
-              onClick={() => { setManageScriptsOpen(false); setScriptFilter(''); }}
-              disabled={savingScripts}
-            >
-              Cancel
-            </button>
-            <button
-              className="btn-primary"
-              disabled={savingScripts || groupScripts.length === 0}
-              onClick={async () => {
-                try {
-                  setSavingScripts(true);
-                  await scriptsApi.setAnimalScripts(Number(groupId), Number(id), Array.from(selectedScriptIds));
-                  const res = await animalsApi.getById(Number(groupId), Number(id));
-                  setAnimal(res.data);
-                  setManageScriptsOpen(false);
-                  setScriptFilter('');
-                  toast.showSuccess('Protocol scripts updated');
-                } catch {
-                  toast.showError('Failed to update scripts. Please try again.');
-                } finally {
-                  setSavingScripts(false);
-                }
-              }}
-            >
-              {savingScripts ? 'Saving…' : 'Save Changes'}
-            </button>
-          </div>
-        </Modal>
+        {manageScriptsOpen && (
+          <ManageScriptsModal
+            groupId={Number(groupId)}
+            animal={animal}
+            onSaved={setAnimal}
+            onClose={() => setManageScriptsOpen(false)}
+          />
+        )}
         {showHistoryModal && (
           <CommentHistoryModal history={commentHistory} onClose={() => setShowHistoryModal(false)} />
         )}
@@ -1471,6 +1347,14 @@ const AnimalDetailPage: React.FC = () => {
       />
     </div>
   );
+};
+
+const AnimalDetailPage: React.FC = () => {
+  const { groupId, id } = useParams();
+  const { user } = useAuth();
+  if (!useNewLook()) return <TodaysAnimalPage />;
+  // Starts over for another animal or account, so that neither shows the other's notes.
+  return <AnimalPage key={`${user?.public_id} ${groupId} ${id}`} groupId={Number(groupId)} animalId={Number(id)} />;
 };
 
 export default AnimalDetailPage;

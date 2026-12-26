@@ -9,7 +9,7 @@ import {
 import type { FeedFilters, FeedShow, FeedTag } from '../../../utils/feedFilters';
 import BottomSheet from '../BottomSheet';
 import { RATINGS } from '../ratings';
-import AnimalPicker from './AnimalPicker';
+import AnimalPicker from '../AnimalPicker';
 
 const SHOW_LABELS: Record<FeedShow, string> = {
   everything: 'Everything',

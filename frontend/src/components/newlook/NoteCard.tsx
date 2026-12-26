@@ -9,13 +9,22 @@ import './NoteCard.css';
 
 interface NoteCardProps {
   // A comment, or a comment from the activity feed.
-  note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user' | 'tags'> & { image_url?: string };
+  note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user' | 'tags'> & { image_url?: string; is_edited?: boolean };
   // In the feed, whose note it is: the card is headed by the animal, and a long
   // note is cut. Left out on the animal's own page, where the author heads it.
   animal?: { name: string; image_url?: string; href: string };
   // Written by the person looking at it.
   isOwn?: boolean;
   onEdit?: () => void;
+  // To scroll to.
+  id?: string;
+  // Stands out: just written, or looked for.
+  highlight?: 'new' | 'found';
+  // The author's profile, when they head the card.
+  authorHref?: string;
+  // For those who may see earlier versions, or delete other people's notes.
+  onHistory?: () => void;
+  onDelete?: () => void;
 }
 
 // The feed's "sessions" filter goes by the same fields: isSessionSQL in
@@ -78,20 +87,29 @@ const LongText: React.FC<{ label: string; children: string }> = ({ label, childr
 
 // One note, whether a session report or a plain comment, in the feed or on the
 // animal's page.
-const NoteCard: React.FC<NoteCardProps> = ({ note, animal, isOwn = false, onEdit }) => {
+const NoteCard: React.FC<NoteCardProps> = ({
+  note, animal, isOwn = false, onEdit, id, highlight, authorHref, onHistory, onDelete,
+}) => {
   const timeZone = useShelterTimeZone();
   const session = note.metadata && hasSessionFields(note.metadata) ? note.metadata : null;
   const rating = session?.session_rating ? RATINGS[session.session_rating] : undefined;
   const author = isOwn ? 'You' : note.user ? formatDisplayName(note.user) : 'Unknown';
-  const time = noteTime(note.created_at, session, timeZone);
+  const time = [
+    noteTime(note.created_at, session, timeZone), highlight === 'new' && 'just now', !animal && note.is_edited && 'edited',
+  ].filter(Boolean).join(' · ');
   const Outcome = animal ? LongText : Labelled;
-  const canEdit = isOwn && onEdit;
+  const actions = [
+    { label: 'History', run: onHistory },
+    { label: 'Delete', run: onDelete },
+    { label: 'Edit', run: isOwn ? onEdit : undefined },
+  ].filter(({ run }) => run);
+  const heading = animal ? { name: animal.name, href: animal.href } : { name: author, href: authorHref };
   // The form adds these two by itself to a note with that escalation, which says it already.
   const shownAsEscalation = [session?.behavior_notes && 'behavior', session?.medical_notes && 'medical'];
   const tags = (note.tags ?? []).filter((tag) => !shownAsEscalation.includes(tag.name.toLowerCase()));
 
   return (
-    <article className="nl-note">
+    <article id={id} className={`nl-note ${highlight ? `nl-note--${highlight}` : ''}`}>
       <div className="nl-note__header">
         {animal && (
           animal.image_url
@@ -100,7 +118,7 @@ const NoteCard: React.FC<NoteCardProps> = ({ note, animal, isOwn = false, onEdit
         )}
         <div className="nl-note__heading">
           <h3 className={`nl-note__name ${!animal && isOwn ? 'nl-note__name--own' : ''}`}>
-            {animal ? <Link to={animal.href} className="nl-note__link">{animal.name}</Link> : author}
+            {heading.href ? <Link to={heading.href} className="nl-note__link">{heading.name}</Link> : heading.name}
           </h3>
           <span className="nl-note__meta">{animal ? `${author} · ${time}` : time}</span>
         </div>
@@ -123,17 +141,17 @@ const NoteCard: React.FC<NoteCardProps> = ({ note, animal, isOwn = false, onEdit
         </ul>
       )}
 
-      {(session?.behavior_notes || session?.medical_notes || canEdit) && (
+      {(session?.behavior_notes || session?.medical_notes || actions.length > 0) && (
         <div className="nl-note__footer">
           <div className="nl-note__escalations">
             {session?.behavior_notes && <Labelled label="Behavior escalation">{session.behavior_notes}</Labelled>}
             {session?.medical_notes && <Labelled label="Medical escalation">{session.medical_notes}</Labelled>}
           </div>
-          {canEdit && (
-            <button type="button" className="nl-note__edit" onClick={onEdit}>
-              Edit
+          {actions.map(({ label, run }) => (
+            <button key={label} type="button" className="nl-note__edit" onClick={run}>
+              {label}
             </button>
-          )}
+          ))}
         </div>
       )}
     </article>

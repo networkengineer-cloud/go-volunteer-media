@@ -1,0 +1,13 @@
+.nl-animal-photo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: var(--nl-line);
+  border-radius: 50%;
+  color: var(--nl-text-secondary);
+  font-weight: 700;
+  object-fit: cover;
+}

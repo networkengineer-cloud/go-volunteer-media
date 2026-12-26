@@ -1019,13 +1019,14 @@ export const animalCommentsApi = {
     limit?: number;
     offset?: number;
     order?: 'asc' | 'desc';
+    signal?: AbortSignal;
   }) => {
     const params: Record<string, string | number> = {};
     if (options?.tagFilter) params.tags = options.tagFilter;
     if (options?.limit) params.limit = options.limit;
     if (options?.offset) params.offset = options.offset;
     if (options?.order) params.order = options.order;
-    return api.get<PaginatedCommentsResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments', { params });
+    return api.get<PaginatedCommentsResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments', { params, signal: options?.signal });
   },
   create: (groupId: number, animalId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata) =>
     api.post<AnimalComment>('/groups/' + groupId + '/animals/' + animalId + '/comments', {
@@ -1053,11 +1054,12 @@ export const animalCommentsApi = {
   getPosition: (groupId: number, animalId: number, commentId: number, options?: {
     tagFilter?: string;
     order?: 'asc' | 'desc';
+    signal?: AbortSignal;
   }) => {
     const params: Record<string, string> = {};
     if (options?.tagFilter) params.tags = options.tagFilter;
     if (options?.order) params.order = options.order;
-    return api.get<CommentPositionResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments/' + commentId + '/position', { params });
+    return api.get<CommentPositionResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments/' + commentId + '/position', { params, signal: options?.signal });
   },
 };
 

@@ -2,12 +2,15 @@ import React, { useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '../../hooks/useDialog';
 import { CloseIcon } from './icons';
+import './controls.css';
 import './BottomSheet.css';
 
 interface BottomSheetProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  // Under the title, like the animal and the day.
+  subtitle?: string;
   // Beside the title, like "Clear all".
   action?: React.ReactNode;
   // Stays in view below the content while that scrolls, like the Save button.
@@ -17,7 +20,7 @@ interface BottomSheetProps {
 
 // The new look's dialog: a sheet from the bottom on phones, centered on desktop.
 // It behaves like Modal.
-const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, title, action, footer, children }) => {
+const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, title, subtitle, action, footer, children }) => {
   const sheetRef = useDialog(isOpen, onClose);
   const titleId = useId();
 
@@ -39,9 +42,12 @@ const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, title, actio
           <CloseIcon />
         </button>
         <div className="nl-sheet__header">
-          <h2 id={titleId} className="nl-sheet__title">
-            {title}
-          </h2>
+          <div>
+            <h2 id={titleId} className="nl-sheet__title">
+              {title}
+            </h2>
+            {subtitle && <span className="nl-sheet__subtitle">{subtitle}</span>}
+          </div>
           {action}
         </div>
         <div className="nl-sheet__content">{children}</div>

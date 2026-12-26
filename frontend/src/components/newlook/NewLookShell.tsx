@@ -102,7 +102,8 @@ const NewLookShell: React.FC = () => {
   // person came from, or up a level if they opened the page directly.
   const hasBack = !view || ['protocols', 'members', 'documents'].includes(view);
   const goBack = () => {
-    const openedDirectly = key === 'default';
+    // The router numbers its entries. A page that replaced its own address is still the first.
+    const openedDirectly = key === 'default' || window.history.state?.idx === 0;
     if (openedDirectly) navigate(to(animalPage ? 'animals' : 'more'), { replace: true });
     else navigate(-1);
   };

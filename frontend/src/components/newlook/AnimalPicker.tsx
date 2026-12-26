@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import type { Animal } from '../../../api/client';
+import type { Animal } from '../../api/client';
 
 interface AnimalPickerProps {
   label: string;

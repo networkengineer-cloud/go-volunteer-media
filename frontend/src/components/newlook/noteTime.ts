@@ -2,7 +2,7 @@ import type { SessionMetadata } from '../../api/client';
 import { todayInZone } from '../../utils/shelterTime';
 
 // "Dec 27", with the year when it isn't this one.
-function shortDate(isoDate: string, thisYear: string): string {
+export function shortDate(isoDate: string, thisYear: string): string {
   const [year, month, day] = isoDate.split('-').map(Number);
   return new Date(year, month - 1, day).toLocaleDateString('en-US', {
     month: 'short',
@@ -25,9 +25,20 @@ const clock = (time: string) => {
   };
 };
 
-// "45 min", "1 hr", "1 hr 30 min". An end before the start is past midnight.
-function length(start: string, end: string): string {
-  const total = (minutesOf(end) - minutesOf(start) + 24 * 60) % (24 * 60);
+const DAY = 24 * 60;
+
+// The time so many minutes later, or earlier.
+export function shiftTime(time: string, minutes: number): string {
+  const total = (minutesOf(time) + minutes + DAY) % DAY;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+// How many minutes a session took. An end before the start is past midnight.
+export const minutesBetween = (start: string, end: string) => (minutesOf(end) - minutesOf(start) + DAY) % DAY;
+
+// "45 min", "1 hr", "1 hr 30 min".
+export function length(start: string, end: string): string {
+  const total = minutesBetween(start, end);
   const hours = Math.floor(total / 60);
   const minutes = total % 60;
   return [hours && `${hours} hr`, minutes && `${minutes} min`].filter(Boolean).join(' ');

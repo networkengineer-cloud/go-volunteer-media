@@ -87,7 +87,7 @@ beforeEach(() => {
   vi.mocked(animalsApi.getAll).mockImplementation(() =>
     answer([
       animal(5, 'Bella'),
-      animal(6, 'Rex', { status: 'bite_quarantine' }),
+      animal(6, 'Rex', { status: 'bite_quarantine', quarantine_start_date: '2020-03-04T00:00:00Z' }),
       animal(8, 'Zeus', { status: 'bite_quarantine', quarantine_approval_status: 'granted' }),
       animal(9, 'Olde', { status: 'archived' }),
     ]),
@@ -200,7 +200,7 @@ describe('HomePage: feed', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quick note' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Zeus' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Quick note' }));
-    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'x');
+    await userEvent.type(await sheet.findByRole('textbox', { name: 'Note' }), 'x');
     await userEvent.click(sheet.getByRole('button', { name: /post|share|submit|save/i }));
     await waitFor(() => expect(screen.queryByText('Note 20')).not.toBeInTheDocument());
     await act(async () => release());
@@ -233,7 +233,7 @@ describe('HomePage: feed', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quick note' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Zeus' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Quick note' }));
-    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'x');
+    await userEvent.type(await sheet.findByRole('textbox', { name: 'Note' }), 'x');
     items = [note(2), note(1)];
     await userEvent.click(sheet.getByRole('button', { name: /post|share|submit|save/i }));
     await screen.findByText('Note 2');
@@ -349,16 +349,25 @@ describe('HomePage: writing', () => {
     return within(screen.getByRole('dialog', { name: button }));
   };
 
-  it('offers no session with an animal in bite quarantine that is not cleared', async () => {
+  it('offers a session with an animal in bite quarantine for the time before', async () => {
     const sheet = await open('Log a session');
-    expect(sheet.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bella', 'Zeus']);
+    expect(sheet.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bella', 'Rex', 'Zeus']);
+    await userEvent.click(sheet.getByRole('button', { name: 'Rex' }));
+    expect(await sheet.findByLabelText('Date')).toHaveValue('2020-03-04');
+    expect(sheet.getByText(/^Rex has been in bite quarantine since Mar 4, 2020/)).toBeInTheDocument();
+    // It was another animal after all.
+    await userEvent.type(sheet.getByLabelText('Goal'), 'Yard time');
+    await userEvent.click(sheet.getByRole('button', { name: 'Change' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
+    expect(sheet.getByLabelText('Date')).toHaveDisplayValue('Today');
+    expect(sheet.getByLabelText('Goal')).toHaveValue('Yard time');
   });
 
-  it('still takes a quick note about it, and shows the feed from the top', async () => {
+  it('takes a quick note about it, and shows the feed from the top', async () => {
     vi.mocked(animalCommentsApi.create).mockImplementation(() => answer(note(2)));
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Rex' }));
-    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'Ate well');
+    await userEvent.type(await sheet.findByRole('textbox', { name: 'Note' }), 'Ate well');
     items = [note(2), note(1)];
     await userEvent.click(sheet.getByRole('button', { name: /post|share|submit|save/i }));
 
@@ -370,7 +379,7 @@ describe('HomePage: writing', () => {
   it('asks before throwing away what was typed', async () => {
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
-    const text = await sheet.findByRole('textbox', { name: /comment/i });
+    const text = await sheet.findByRole('textbox', { name: 'Note' });
     await userEvent.type(text, 'Ate well');
 
     await userEvent.keyboard('{Escape}');
@@ -384,7 +393,7 @@ describe('HomePage: writing', () => {
   it('asks as well when only a button was tapped', async () => {
     const sheet = await open('Log a session');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
-    await userEvent.click((await sheet.findAllByRole('button', { name: 'Now' }))[0]);
+    await userEvent.click((await sheet.findAllByRole('button', { name: 'Ends now' }))[0]);
     await userEvent.keyboard('{Escape}');
     expect(sheet.getByText('Close without saving?')).toBeInTheDocument();
   });
@@ -395,10 +404,10 @@ describe('HomePage: writing', () => {
     localStorage.setItem(key, draft);
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
-    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'Ate well');
+    await userEvent.type(await sheet.findByRole('textbox', { name: 'Note' }), 'Ate well');
     await userEvent.click(sheet.getByRole('button', { name: 'Change' }));
     await userEvent.click(sheet.getByRole('button', { name: 'Zeus' }));
-    expect(sheet.getByRole('textbox', { name: /comment/i })).toHaveValue('Ate well');
+    expect(sheet.getByRole('textbox', { name: 'Note' })).toHaveValue('Ate well');
     expect(localStorage.getItem(key)).toBe(draft);
   });
 
@@ -406,7 +415,7 @@ describe('HomePage: writing', () => {
     vi.mocked(animalCommentsApi.create).mockImplementation(() => new Promise(() => {}));
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
-    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'Ate well');
+    await userEvent.type(await sheet.findByRole('textbox', { name: 'Note' }), 'Ate well');
     expect(sheet.getByRole('button', { name: 'Change' })).toBeEnabled();
     await userEvent.click(sheet.getByRole('button', { name: /post|share|submit|save/i }));
     expect(sheet.getByRole('button', { name: 'Change' })).toBeDisabled();
@@ -419,11 +428,11 @@ describe('HomePage: writing', () => {
       await userEvent.click(sheet.getByRole('button', { name: 'Change' }));
       await userEvent.click(sheet.getByRole('button', { name: to }));
     };
-    const goal = () => sheet.getByLabelText('Session goal', { selector: '#session-goal' });
+    const goal = () => sheet.getByLabelText('Goal');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
-    await userEvent.type(await sheet.findByLabelText('Session goal', { selector: '#session-goal' }), 'x');
+    await userEvent.type(await sheet.findByLabelText('Goal'), 'x');
     await change('Zeus');
-    await userEvent.click(sheet.getByRole('button', { name: 'Restore Draft' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Restore' }));
     expect(goal()).toHaveValue("Zeus's report");
     await change('Bella');
     expect(goal()).toHaveValue('');
@@ -436,7 +445,7 @@ describe('HomePage: writing', () => {
     await screen.findByText('Mine');
     await userEvent.click(screen.getByRole('button', { name: /edit/i }));
     const sheet = within(screen.getByRole('dialog', { name: 'Edit note' }));
-    const text = await sheet.findByRole('textbox', { name: /comment/i });
+    const text = await sheet.findByRole('textbox', { name: 'Note' });
     await waitFor(() => expect(text).toHaveValue('Mine'));
     await userEvent.type(text, ', better');
     await userEvent.click(sheet.getByRole('button', { name: /save|update/i }));
