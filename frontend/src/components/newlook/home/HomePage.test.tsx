@@ -311,12 +311,15 @@ describe('HomePage: today', () => {
     expect(screen.queryByText('1 – 2 PM')).not.toBeInTheDocument();
   });
 
-  it('starts no second load while the first is still going', async () => {
+  it('starts a second load only once the first must have failed', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => new Promise(() => {}));
     renderHome();
     await screen.findByText('Every shift is covered');
     fireEvent(document, new Event('visibilitychange'));
     expect(scheduleApi.getOverview).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(NOW.getTime() + 121_000);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(scheduleApi.getOverview).toHaveBeenCalledTimes(2);
   });
 
   it('does not claim there is no shift when the schedule failed to load', async () => {

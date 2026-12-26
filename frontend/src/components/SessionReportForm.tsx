@@ -2,7 +2,7 @@ import React, { useState, useEffect, useImperativeHandle, useRef, useMemo } from
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import {
-  latestSessionDraft, newSessionDraftKey, removeUnownedSessionDrafts, sessionDraftPrefix,
+  latestSessionDraft, newSessionDraftKey, readSessionDraft, removeUnownedSessionDrafts, sessionDraftPrefix,
 } from '../utils/sessionDraft';
 import './SessionReportForm.css';
 
@@ -87,8 +87,8 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   const [sessionStartTime, setSessionStartTime] = useState('');
   const [sessionEndTime, setSessionEndTime] = useState('');
   const [draftSaved, setDraftSaved] = useState(false);
-  // An earlier draft for this animal that nobody restored or dismissed yet
-  const [offeredDraft, setOfferedDraft] = useState<ReturnType<typeof latestSessionDraft>>(null);
+  // The key of an earlier draft for this animal that nobody restored or dismissed yet
+  const [offeredDraft, setOfferedDraft] = useState<string | null>(null);
   // The session as the form was opened with, or as a draft was restored.
   const [unchanged, setUnchanged] = useState<SessionFields>(() => {
     const session = editingComment?.metadata;
@@ -219,9 +219,17 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   useEffect(() => {
     if (isEditMode) return; // Don't restore drafts when editing
     
-    // What was typed moved along to this animal, so the last one's draft of it goes.
-    if (draftPrefix && !ownDraftRef.current?.startsWith(draftPrefix)) discardDraft();
-    setOfferedDraft(draftPrefix ? latestSessionDraft(draftPrefix) : null);
+    if (!draftPrefix) return;
+    setOfferedDraft(latestSessionDraft(draftPrefix));
+
+    // What was typed moved along to this animal, and so does its draft.
+    const own = ownDraftRef.current;
+    const stored = own && localStorage.getItem(own);
+    if (own && stored && !own.startsWith(draftPrefix)) {
+      ownDraftRef.current = newSessionDraftKey(draftPrefix);
+      localStorage.setItem(ownDraftRef.current, stored);
+      localStorage.removeItem(own);
+    }
   }, [isEditMode, draftPrefix]);
 
   // Pre-fill form when editingComment changes
@@ -274,8 +282,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   }, [mode, isEditMode]); // Only depend on mode and isEditMode, saveDraft uses ref for current values
 
   const handleRestoreDraft = () => {
-    if (offeredDraft) {
-      const { key, draft } = offeredDraft;
+    setOfferedDraft(null);
+    // As it is now: another tab may have written more, or posted it.
+    const draft = offeredDraft && readSessionDraft(offeredDraft);
+    if (draft) {
       const restored: SessionFields = {
         sessionGoal: draft.sessionGoal || '',
         sessionOutcome: draft.sessionOutcome || '',
@@ -299,13 +309,12 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
       setSessionEndTime(restored.sessionEndTime);
       setUnchanged(restored);
       discardDraft();
-      ownDraftRef.current = key;
-      setOfferedDraft(null);
+      ownDraftRef.current = offeredDraft;
     }
   };
 
   const handleDismissDraft = () => {
-    if (offeredDraft) localStorage.removeItem(offeredDraft.key);
+    if (offeredDraft) localStorage.removeItem(offeredDraft);
     setOfferedDraft(null);
   };
 

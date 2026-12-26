@@ -6,6 +6,9 @@ import { toBlocks } from '../../../pages/group/shiftBlocks';
 import { formatDisplayName } from '../../../utils/formatName';
 import { todayInZone } from '../../../utils/shelterTime';
 
+// The server gives up on an answer by then, so nothing more will come.
+const LOAD_TIMEOUT_MS = 120_000;
+
 export interface MyHour {
   date: string;
   hour: number;
@@ -29,14 +32,15 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
   const timeZone = useShelterTimeZone();
   const [loaded, setLoaded] = useState<Today & { groupId: number }>({ ...NOTHING_YET, groupId });
   const controllerRef = useRef<AbortController | null>(null);
-  // The last load: the day it was for, and whether any part of it failed.
-  const lastLoadRef = useRef({ day: '', failed: false });
+  // The last load: the day it was for, and from when it may be tried again
+  // because it failed or hangs (never, once all of it is there).
+  const lastLoadRef = useRef({ day: '', retryFrom: 0 });
 
   const refresh = useCallback(() => {
     controllerRef.current?.abort();
     const { signal } = (controllerRef.current = new AbortController());
     const today = todayInZone(timeZone);
-    const load = { day: today, failed: false };
+    const load = { day: today, retryFrom: Date.now() + LOAD_TIMEOUT_MS };
     lastLoadRef.current = load;
     const show = (part: Partial<Today>) =>
       setLoaded((shown) => ({ ...(shown.groupId === groupId ? shown : NOTHING_YET), ...part, groupId }));
@@ -73,7 +77,7 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
       if (signal.aborted) return;
       const errors = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
       if (errors.length > 0) console.error("Failed to load part of today's overview:", errors);
-      load.failed = errors.length > 0;
+      load.retryFrom = errors.length > 0 ? 0 : Infinity;
     });
   }, [groupId, userId, hasSchedule, timeZone]);
 
@@ -88,7 +92,7 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
     const check = () => {
       if (document.hidden) return;
       const isNewDay = lastLoadRef.current.day !== todayInZone(timeZone);
-      if (!isNewDay && !lastLoadRef.current.failed) return;
+      if (!isNewDay && Date.now() < lastLoadRef.current.retryFrom) return;
       if (isNewDay) setLoaded((shown) => ({ ...shown, shifts: null, needsCover: null }));
       refresh();
     };

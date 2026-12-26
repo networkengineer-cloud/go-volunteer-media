@@ -26,16 +26,21 @@ export function newSessionDraftKey(prefix: string): string {
   return prefix + id;
 }
 
-export function latestSessionDraft(prefix: string): { key: string; draft: SessionDraft } | null {
+// Null if it is gone, or can't be read.
+export function readSessionDraft(key: string): SessionDraft | null {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function latestSessionDraft(prefix: string): string | null {
   const ids = storedKeys().filter((key) => key.startsWith(prefix)).map((key) => Number(key.slice(prefix.length)));
   for (const id of ids.sort((a, b) => b - a)) {
     const key = prefix + id;
-    try {
-      const draft = JSON.parse(localStorage.getItem(key) ?? 'null');
-      if (draft) return { key, draft };
-    } catch {
-      localStorage.removeItem(key); // nobody can read it any more
-    }
+    if (readSessionDraft(key)) return key;
+    localStorage.removeItem(key);
   }
   return null;
 }

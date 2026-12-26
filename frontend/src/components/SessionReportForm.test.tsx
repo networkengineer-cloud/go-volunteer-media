@@ -132,8 +132,8 @@ describe('SessionReportForm with an earlier draft still on offer', () => {
     type('Yard time');
     autosave();
     rerender(form({ animalId: ZEUS }));
+    // At once, not only with the next autosave.
     expect(saved(BELLA)).toEqual([]);
-    autosave();
     expect(saved(ZEUS)).toEqual(['Muzzle training', 'Yard time']);
   });
 
@@ -145,6 +145,21 @@ describe('SessionReportForm with an earlier draft still on offer', () => {
     type('Yard time, longer');
     autosave();
     expect(saved(BELLA)).toEqual(['Yard time, longer', 'Other tab']);
+  });
+
+  it('restores what is stored now, not what was when the form opened', () => {
+    saveEarlierDraft(BELLA, 'Muzzle training');
+    const { unmount } = render(form());
+    saveEarlierDraft(BELLA, 'Muzzle training, longer');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Draft' }));
+    expect(goal()).toHaveValue('Muzzle training, longer');
+    unmount();
+
+    render(form());
+    localStorage.clear(); // the other tab posted it
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Draft' }));
+    expect(goal()).toHaveValue('');
+    expect(offer()).not.toBeInTheDocument();
   });
 
   it('is not offered when nobody can read it', () => {
