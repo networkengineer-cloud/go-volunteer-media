@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import {
   animalCommentsApi, animalsApi, commentTagsApi, groupsApi, scheduleApi, updatesApi,
@@ -11,7 +11,7 @@ import { ToastProvider } from '../../../contexts/ToastContext';
 import { sessionDraftKey } from '../../../utils/sessionDraft';
 import HomePage from './HomePage';
 
-vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 1, username: 'me' } }) }));
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 1, public_id: 'me', username: 'me' } }) }));
 vi.mock('../../../hooks/useShelterTimeZone', () => ({ useShelterTimeZone: () => 'America/Chicago' }));
 vi.mock('../../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/client')>();
@@ -181,6 +181,66 @@ describe('HomePage: feed', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  it('drops a page that a reload overtook, rather than leave a gap', async () => {
+    const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => note(from + i));
+    let release = () => {};
+    feed.mockImplementation((_, query) => {
+      if (query?.limit === 1) return answer({ items: [], total: 0, hasMore: false });
+      if (!query?.offset) return answer({ items: page(1, 20), total: 60, hasMore: true });
+      return new Promise((resolve) => {
+        release = () => resolve({ data: { items: page(21, 20), total: 60, hasMore: true } } as never);
+      });
+    });
+    vi.mocked(animalCommentsApi.create).mockImplementation(() => answer(note(99)));
+    renderHome();
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+
+    // Two notes are gone by the time of the reload.
+    feed.mockImplementation(() => answer({ items: page(1, 18), total: 58, hasMore: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Quick note' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Zeus' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Quick note' }));
+    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'x');
+    await userEvent.click(sheet.getByRole('button', { name: /post|share|submit|save/i }));
+    await waitFor(() => expect(screen.queryByText('Note 20')).not.toBeInTheDocument());
+    await act(async () => release());
+    expect(screen.queryByText('Note 21')).not.toBeInTheDocument();
+  });
+
+  it('goes back to where someone was, but a new note is shown at the top', async () => {
+    const Elsewhere = () => {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Back</button>;
+    };
+    render(
+      <MemoryRouter initialEntries={['/groups/7']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/groups/7" element={<HomePage group={group} canManage={false} isMember />} />
+            <Route path="*" element={<Elsewhere />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText('Note 1');
+    vi.stubGlobal('scrollY', 900);
+    fireEvent.click(screen.getByRole('link', { name: 'Bella' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await screen.findByText('Note 1');
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 900);
+
+    vi.mocked(animalCommentsApi.create).mockImplementation(() => answer(note(2)));
+    await userEvent.click(screen.getByRole('button', { name: 'Quick note' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Zeus' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Quick note' }));
+    await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'x');
+    items = [note(2), note(1)];
+    await userEvent.click(sheet.getByRole('button', { name: /post|share|submit|save/i }));
+    await screen.findByText('Note 2');
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+    vi.unstubAllGlobals();
+  });
+
   it('says when it failed, and tries again', async () => {
     feed.mockImplementation(() => Promise.reject(new Error('offline')));
     renderHome();
@@ -230,6 +290,18 @@ describe('HomePage: today', () => {
     await waitFor(() => expect(scheduleApi.listCoverageRequests).toHaveBeenCalledTimes(2));
   });
 
+  it("does not show yesterday's shift on a page left open overnight", async () => {
+    vi.mocked(scheduleApi.getOverview).mockImplementation(() =>
+      answer({ week_start: '2026-12-28', slots: [{ date: WED, day_of_week: 3, hour: 13, members: [member(1, 'normal')] }] }),
+    );
+    renderHome();
+    expect(await screen.findByText('1 – 2 PM')).toBeInTheDocument();
+    vi.setSystemTime(new Date('2026-12-31T15:00:00Z'));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText('No shift today')).toBeInTheDocument();
+    expect(screen.queryByText('1 – 2 PM')).not.toBeInTheDocument();
+  });
+
   it('does not claim there is no shift when the schedule failed to load', async () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => Promise.reject(new Error('offline')));
     renderHome();
@@ -275,12 +347,11 @@ describe('HomePage: writing', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('asks before throwing away what was typed, and then forgets its draft', async () => {
+  it('asks before throwing away what was typed', async () => {
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
     const text = await sheet.findByRole('textbox', { name: /comment/i });
     await userEvent.type(text, 'Ate well');
-    localStorage.setItem(sessionDraftKey(5), '{}');
 
     await userEvent.keyboard('{Escape}');
     await userEvent.click(sheet.getByRole('button', { name: 'Keep writing' }));
@@ -288,19 +359,26 @@ describe('HomePage: writing', () => {
     await userEvent.keyboard('{Escape}');
     await userEvent.click(sheet.getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(localStorage.getItem(sessionDraftKey(5))).toBeNull();
   });
 
-  it('keeps what was typed when the animal is changed', async () => {
+  it('asks as well when only a button was tapped', async () => {
+    const sheet = await open('Log a session');
+    await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
+    await userEvent.click((await sheet.findAllByRole('button', { name: 'Now' }))[0]);
+    await userEvent.keyboard('{Escape}');
+    expect(sheet.getByText('Close without saving?')).toBeInTheDocument();
+  });
+
+  it('keeps what was typed when the animal is changed, and the draft of the first', async () => {
+    const draft = JSON.stringify({ sessionGoal: 'An earlier report' });
+    localStorage.setItem(sessionDraftKey('me', 5), draft);
     const sheet = await open('Quick note');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
     await userEvent.type(await sheet.findByRole('textbox', { name: /comment/i }), 'Ate well');
-    localStorage.setItem(sessionDraftKey(5), '{}');
     await userEvent.click(sheet.getByRole('button', { name: 'Change' }));
     await userEvent.click(sheet.getByRole('button', { name: 'Zeus' }));
     expect(sheet.getByRole('textbox', { name: /comment/i })).toHaveValue('Ate well');
-    // Bella would otherwise be offered Zeus's note.
-    expect(localStorage.getItem(sessionDraftKey(5))).toBeNull();
+    expect(localStorage.getItem(sessionDraftKey('me', 5))).toBe(draft);
   });
 
   it('lets people edit only their own notes', async () => {

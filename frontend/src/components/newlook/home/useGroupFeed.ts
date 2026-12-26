@@ -40,6 +40,7 @@ export function useGroupFeed(groupId: number, filters: FeedFilters) {
   const [version, setVersion] = useState(0);
   const requests = useRef(new AbortController());
   const scrollTo = useRef<number | null>(null);
+  const reloading = useRef(false);
 
   // What was loaded for another group or filter is not shown.
   const current = feed?.source === source ? feed : null;
@@ -56,8 +57,12 @@ export function useGroupFeed(groupId: number, filters: FeedFilters) {
   useEffect(() => {
     const controller = new AbortController();
     requests.current = controller;
-    const returningTo = placeRef.current;
-    const limit = Math.min(Math.max(returningTo?.count ?? 0, PAGE_SIZE), MAX_LIMIT);
+    // A reload keeps as much as there is, and where someone is by now.
+    const isReload = reloading.current;
+    reloading.current = false;
+    const returningTo = isReload ? undefined : placeRef.current;
+    const wanted = isReload ? countRef.current : (returningTo?.count ?? 0);
+    const limit = Math.min(Math.max(wanted, PAGE_SIZE), MAX_LIMIT);
 
     groupsApi
       .getActivityFeed(groupId, {
@@ -111,7 +116,8 @@ export function useGroupFeed(groupId: number, filters: FeedFilters) {
         signal: requests.current.signal,
       });
       setFeed((shown) => {
-        if (shown?.source !== source) return shown;
+        // A reload may have come first. This page no longer follows on then.
+        if (shown?.source !== source || shown.items.length !== count) return shown;
         // Something posted since moves the rest down, so a page can overlap the last.
         const known = new Set(shown.items.map(itemKey));
         const items = [...shown.items, ...data.items.filter((item) => !known.has(itemKey(item)))];
@@ -124,9 +130,9 @@ export function useGroupFeed(groupId: number, filters: FeedFilters) {
     }
   };
 
-  // Loads again from the top. The notes stay on the page meanwhile.
+  // Loads the same notes again, with what is new. They stay on the page meanwhile.
   const reload = useCallback(() => {
-    placeRef.current = undefined;
+    reloading.current = true;
     setVersion((v) => v + 1);
   }, []);
 

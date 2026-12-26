@@ -218,22 +218,27 @@ const GroupPage: React.FC = () => {
   const [filterDateFrom, setFilterDateFrom] = useState<string>('');
   const [filterDateTo, setFilterDateTo] = useState<string>('');
 
-  // Load group data and membership info
+  // Load group data and membership info. An answer that comes after a switch to
+  // another group is ignored: it would put the last group on this one's page.
+  const latestGroupRef = useRef<number | null>(null);
   const loadGroupData = async (groupId: number) => {
+    latestGroupRef.current = groupId;
     try {
       setError('');
       const [groupRes, membershipRes] = await Promise.all([
         groupsApi.getById(groupId),
         groupsApi.getMembership(groupId)
       ]);
+      if (latestGroupRef.current !== groupId) return;
       setGroup(groupRes.data);
       setMembership(membershipRes.data);
     } catch (error) {
+      if (latestGroupRef.current !== groupId) return;
       console.error('Failed to load group data:', error);
       const err = error as { response?: { data?: { error?: string } } };
       setError(err.response?.data?.error || 'Failed to load group information. Please try again.');
     } finally {
-      setLoading(false);
+      if (latestGroupRef.current === groupId) setLoading(false);
     }
   };
 

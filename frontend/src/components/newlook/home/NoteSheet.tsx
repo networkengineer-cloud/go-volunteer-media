@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { animalCommentsApi, commentTagsApi } from '../../../api/client';
 import type { ActivityItem, Animal, AnimalComment, CommentTag, SessionMetadata } from '../../../api/client';
 import { useToast } from '../../../hooks/useToast';
-import { sessionDraftKey } from '../../../utils/sessionDraft';
 import SessionReportForm from '../../SessionReportForm';
+import type { SessionReportFormHandle } from '../../SessionReportForm';
 import BottomSheet from '../BottomSheet';
 import AnimalPicker from './AnimalPicker';
 import ConfirmFooter from './ConfirmFooter';
@@ -34,7 +34,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
   const [formFor, setFormFor] = useState(animalId);
   const [tags, setTags] = useState<CommentTag[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [changed, setChanged] = useState(false);
+  const formRef = useRef<SessionReportFormHandle>(null);
   const [askingToClose, setAskingToClose] = useState(false);
 
   useEffect(() => {
@@ -88,25 +88,19 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
     }
   };
 
-  // The form saves a draft for its animal every 30 seconds. Left behind for an
-  // animal the note turned out not to be about, it would be offered there.
-  const forgetDraft = () => {
-    if (!note && changed && animalId !== undefined) localStorage.removeItem(sessionDraftKey(animalId));
-  };
-
   const pick = (id: number | undefined) => {
     setPicking(id === undefined);
     if (id === undefined || id === animalId) return;
-    forgetDraft();
+    // What is typed moves along to the other animal, so its draft must not be
+    // offered at this one. An untouched form starts over.
+    if (!formRef.current?.isDirty()) setFormFor(id);
+    formRef.current?.discardDraft();
     setAnimalId(id);
-    // What is typed moves along to the other animal. An untouched form starts
-    // over instead, so that it offers that animal's own draft.
-    if (!changed) setFormFor(id);
   };
 
   const close = () => {
     if (submitting) return;
-    if (changed) setAskingToClose(true);
+    if (formRef.current?.isDirty()) setAskingToClose(true);
     else onClose();
   };
 
@@ -123,7 +117,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
             confirmLabel="Discard"
             onCancel={() => setAskingToClose(false)}
             onConfirm={() => {
-              forgetDraft();
+              formRef.current?.discardDraft();
               onClose();
             }}
           />
@@ -142,9 +136,10 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals, onSaved, 
           />
         )}
         {animalId !== undefined && tags && (
-          <div className="nl-note-form" hidden={picking} onChange={() => setChanged(true)}>
+          <div className="nl-note-form" hidden={picking}>
             <SessionReportForm
               key={formFor}
+              ref={formRef}
               animalId={animalId}
               availableTags={tags}
               onSubmit={save}

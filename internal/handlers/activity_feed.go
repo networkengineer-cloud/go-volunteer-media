@@ -382,12 +382,13 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 			if len(animalIDs) > 0 {
 				commentQuery := db.Where("animal_id IN ?", animalIDs)
 
-				// Apply date filters
+				// Apply date filters. With the table's name, because
+				// applyTagFilter joins one that has a created_at too.
 				if dateFrom != nil {
-					commentQuery = commentQuery.Where("created_at >= ?", dateFrom)
+					commentQuery = commentQuery.Where("animal_comments.created_at >= ?", dateFrom)
 				}
 				if dateTo != nil {
-					commentQuery = commentQuery.Where("created_at <= ?", dateTo)
+					commentQuery = commentQuery.Where("animal_comments.created_at <= ?", dateTo)
 				}
 
 				switch filterType {

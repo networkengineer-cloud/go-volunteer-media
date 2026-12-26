@@ -76,6 +76,23 @@ export function useToday(groupId: number, userId: number | undefined, hasSchedul
     return () => controllerRef.current?.abort();
   }, [refresh]);
 
+  // Phones keep a page for days, and yesterday's shift would still be "today".
+  useEffect(() => {
+    let day = todayInZone(timeZone);
+    const checkDay = () => {
+      if (document.hidden || todayInZone(timeZone) === day) return;
+      day = todayInZone(timeZone);
+      setLoaded({ ...NOTHING_YET, groupId });
+      refresh();
+    };
+    const timer = setInterval(checkDay, 60_000);
+    document.addEventListener('visibilitychange', checkDay);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkDay);
+    };
+  }, [refresh, groupId, timeZone]);
+
   const today: Today = loaded.groupId === groupId ? loaded : NOTHING_YET;
   return { today, refresh };
 }

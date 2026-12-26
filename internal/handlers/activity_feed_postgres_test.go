@@ -851,3 +851,33 @@ func TestActivityFeed_Postgres_TagFilterExcludesAnnouncements(t *testing.T) {
 		t.Fatalf("expected total=1 (only the tagged comment counted, announcement excluded), got %d", got)
 	}
 }
+
+// The comment_tags table that the tag filter joins has a created_at as well.
+func TestActivityFeed_Postgres_TagFilterWithDates(t *testing.T) {
+	db := openSearchTestPostgres(t)
+	f := newActivityFeedTestFixture(t, db)
+
+	animal := models.Animal{GroupID: f.group.ID, Name: "Rex", Species: "Dog", Status: "available"}
+	if err := f.tx.Create(&animal).Error; err != nil {
+		t.Fatalf("create animal: %v", err)
+	}
+	tag := models.CommentTag{GroupID: f.group.ID, Name: "medical"}
+	if err := f.tx.Create(&tag).Error; err != nil {
+		t.Fatalf("create tag: %v", err)
+	}
+	for content, day := range map[string]int{"early": 5, "wanted": 15, "late": 25} {
+		comment := models.AnimalComment{
+			AnimalID: animal.ID, UserID: f.user.ID, Content: content, Tags: []models.CommentTag{tag},
+			CreatedAt: time.Date(2026, 1, day, 18, 0, 0, 0, time.UTC),
+		}
+		if err := f.tx.Create(&comment).Error; err != nil {
+			t.Fatalf("create comment: %v", err)
+		}
+	}
+
+	body := f.feedRequest(t, "tags=medical&from=2026-01-10&to=2026-01-20")
+	items := body["items"].([]interface{})
+	if len(items) != 1 || items[0].(map[string]interface{})["content"] != "wanted" {
+		t.Errorf("got %v, want only the comment inside the dates", items)
+	}
+}
