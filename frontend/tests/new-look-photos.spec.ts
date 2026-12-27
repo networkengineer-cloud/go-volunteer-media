@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { loginAsVolunteer } from './helpers/auth';
 import { busiestGroup } from './helpers/groups';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * Adding photos of an animal in the new look: on its photos page, and with a
@@ -19,13 +20,6 @@ interface Stored { id: number; image_url: string; caption: string; width: number
 
 const auth = async (page: Page) => ({ Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem('token'))}` });
 
-async function toggleNewLook(page: Page, on: boolean) {
-  await page.goto('/settings');
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked({ checked: on });
-}
-
 // Signs in with the new look on. new-look-animal.spec.ts writes about the first
 // four available animals, so these are others.
 async function openGroup(page: Page) {
@@ -34,7 +28,7 @@ async function openGroup(page: Page) {
     await route.fulfill({ response, json: { ...(await response.json()), new_look_available: true } });
   });
   await loginAsVolunteer(page);
-  await toggleNewLook(page, true);
+  await turnOnNewLook(page);
   const group = await busiestGroup(page);
   const response = await page.request.get(`/api/groups/${group}/animals?status=all`, { headers: await auth(page) });
   const animals = ((await response.json()) as Listed[]).filter((a) => a.status === 'available').slice(4);
@@ -398,7 +392,9 @@ test("new look: with the switch off, the photos address has today's gallery", as
   await page.goto(photosPage(group, animal));
   await expect(tabs).toBeVisible();
 
-  await toggleNewLook(page, false);
+  await page.goto('/settings');
+  await page.locator('label', { has: page.getByRole('switch', { name: 'Try the new look' }) }).click();
+  await expect(page.getByRole('checkbox', { name: 'Try the new look' })).not.toBeChecked();
   await page.goto(photosPage(group, animal));
   await expect(page.getByRole('heading', { level: 1, name: `${animal.name}'s Photos` })).toBeVisible();
   await expect(page.getByRole('button', { name: '+ Upload Media' })).toBeVisible();

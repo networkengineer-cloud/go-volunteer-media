@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import Settings from './Settings';
@@ -7,7 +7,7 @@ import { authApi, settingsApi } from '../api/client';
 import type { AxiosResponse } from 'axios';
 import { AuthProvider } from '../contexts/AuthContext';
 import { useAuth } from '../hooks/useAuth';
-import { newLookKey } from '../utils/newLook';
+import { newLookKey, saveNewLookChoice } from '../utils/newLook';
 import { ToastProvider } from '../contexts/ToastContext';
 import { SiteSettingsProvider } from '../contexts/SiteSettingsContext';
 import { ThemeProvider } from '../contexts/ThemeContext';
@@ -74,14 +74,14 @@ describe('Settings', () => {
     } as AxiosResponse);
   });
 
-  const renderSettings = () => {
+  const renderSettings = (page = <Settings />) => {
     return render(
       <BrowserRouter>
         <ThemeProvider>
           <AuthProvider>
             <SiteSettingsProvider>
               <ToastProvider>
-                <Settings />
+                {page}
               </ToastProvider>
             </SiteSettingsProvider>
           </AuthProvider>
@@ -241,6 +241,16 @@ describe('Settings', () => {
     });
   });
 
+  it('saves a phone number written like the hint, with a space', async () => {
+    vi.mocked(authApi.updateCurrentUserProfile).mockResolvedValue({ data: {} } as never);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.type(await screen.findByLabelText('Phone Number'), '(123) 456-7890');
+    expect(screen.queryByText(/must be in format/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save Profile' }));
+    expect(authApi.updateCurrentUserProfile).toHaveBeenCalledWith(expect.objectContaining({ phone_number: '(123) 456-7890' }));
+  });
+
   describe('Changing the password', () => {
     it('says why it was refused and keeps what was typed', async () => {
       vi.mocked(authApi.changePassword).mockRejectedValue({
@@ -335,8 +345,9 @@ describe('Settings', () => {
         },
       } as AxiosResponse);
 
-    const findSwitch = () => screen.findByRole('checkbox', { name: /try the new look/i });
-    const querySwitch = () => screen.queryByRole('checkbox', { name: /try the new look/i });
+    // A checkbox on today's page and a switch on the new look's.
+    const findSwitch = () => screen.findByLabelText(/try the new look/i);
+    const querySwitch = () => screen.queryByLabelText(/try the new look/i);
     const settingsLoaded = () => screen.findByRole('button', { name: /save profile/i });
 
     afterEach(() => {
@@ -370,6 +381,59 @@ describe('Settings', () => {
       await user.click(await findSwitch());
       expect(await findSwitch()).not.toBeChecked();
       expect(localStorage).toHaveLength(0);
+    });
+
+    it('waits until changes are saved, which the other page would lose', async () => {
+      signedInAs(ann, true);
+      vi.mocked(authApi.updateCurrentUserProfile).mockResolvedValue({ data: {} } as never);
+      const user = userEvent.setup();
+      renderSettings();
+      await user.type(await screen.findByLabelText('First Name'), 'Ann');
+      await user.click(await findSwitch());
+      expect(await screen.findByText(/save your changes first/i)).toBeInTheDocument();
+      expect(await findSwitch()).not.toBeChecked();
+      expect(localStorage).toHaveLength(0);
+
+      await user.click(screen.getByRole('button', { name: 'Save Profile' }));
+      await screen.findByText('Profile updated successfully!');
+      await user.type(screen.getByLabelText('New Password'), 'x');
+      await user.click(await findSwitch());
+      expect(await findSwitch()).not.toBeChecked();
+      await user.clear(screen.getByLabelText('New Password'));
+      // The browser can have filled this in.
+      await user.type(screen.getByLabelText('Current Password'), 'x');
+      await user.click(await findSwitch());
+      expect(await findSwitch()).toBeChecked();
+    });
+
+    it.each([true, false])('keeps what is typed when another tab switches the look (from on: %s)', async (on) => {
+      const switchTo = (value: boolean) => act(() => { saveNewLookChoice(ann, value); });
+      signedInAs(ann, true);
+      localStorage.setItem('token', 't');
+      if (on) localStorage.setItem(newLookKey(ann), 'on');
+      const user = userEvent.setup();
+      // As the routes do, once it is known who is signed in.
+      const App = () => (useAuth().user ? <Settings /> : null);
+      renderSettings(<App />);
+      const name = await screen.findByLabelText(/^first name$/i);
+      await user.type(name, 'Ann');
+      switchTo(!on);
+      expect(name).toBeInTheDocument();
+      expect(name).toHaveValue('Ann');
+    });
+
+    it('also does so after its own switch was used', async () => {
+      signedInAs(ann, true);
+      localStorage.setItem('token', 't');
+      const user = userEvent.setup();
+      const App = () => (useAuth().user ? <Settings /> : null);
+      renderSettings(<App />);
+      await user.click(await findSwitch());
+      const name = await screen.findByRole('textbox', { name: 'First name' });
+      await user.type(name, 'Ann');
+      act(() => { saveNewLookChoice(ann, false); });
+      expect(name).toBeInTheDocument();
+      expect(name).toHaveValue('Ann');
     });
 
     it('is gone after logout, and the next person sees only their own', async () => {

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { animalsApi } from '../../../api/client';
 import type { Animal } from '../../../api/client';
 import { animalFacts, statusLabel } from '../animal/facts';
-import Notice from './Notice';
+import Notice from '../Notice';
 
 const TYPING_MS = 400;
 const MAX_SHOWN = 3;

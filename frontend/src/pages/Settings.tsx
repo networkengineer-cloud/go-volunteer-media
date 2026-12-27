@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../api/client';
+import SettingsPage from '../components/newlook/settings/SettingsPage';
 import { useAuth } from '../hooks/useAuth';
+import { useNewLook } from '../hooks/useNewLook';
 import { useToast } from '../hooks/useToast';
 import { useSiteSettings } from '../hooks/useSiteSettings';
 import { useTheme } from '../hooks/useTheme';
 import type { ThemePreference } from '../contexts/ThemeContext';
 import { getPasswordStrength } from '../utils/passwordStrength';
+import { isPhoneNumber } from '../utils/phoneNumber';
 import { newLookChosen, saveNewLookChoice } from '../utils/newLook';
 import './Settings.css';
 
@@ -24,7 +27,14 @@ const EyeOffIcon = () => (
   </svg>
 );
 
-const Settings: React.FC = () => {
+interface TodaysSettingsProps {
+  // Whether the new look was turned off just now, on its own page.
+  justSwitched: boolean;
+  // Called when the switch between the looks was used and the choice is saved.
+  onSwitch: () => void;
+}
+
+const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch }) => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -52,6 +62,17 @@ const Settings: React.FC = () => {
   // response loaded below, not useAuth(), so a flag change shows on opening Settings.
   const [newLookPublicId, setNewLookPublicId] = useState<string | null>(null);
   const [newLook, setNewLook] = useState(false);
+  // What the server has, to tell whether switching to the new look would lose something.
+  const saved = useRef<Record<string, string | boolean>>({});
+  const profile = {
+    first_name: firstName,
+    last_name: lastName,
+    email,
+    phone_number: phoneNumber,
+    hide_email: hideEmail,
+    hide_phone_number: hidePhoneNumber,
+  };
+  const preferences = { emailNotificationsEnabled, showLengthOfStay };
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -63,9 +84,7 @@ const Settings: React.FC = () => {
       return true; // Phone is optional
     }
     
-    // Accept various US phone formats: (123) 456-7890, 123-456-7890, 1234567890, +1-123-456-7890, etc.
-    const phoneRegex = /^(\+?1[-.]?)?(\([0-9]{3}\)|[0-9]{3})[-.]?[0-9]{3}[-.]?[0-9]{4}$/;
-    if (!phoneRegex.test(phone)) {
+    if (!isPhoneNumber(phone)) {
       setPhoneError('Phone number must be in format (123) 456-7890 or similar');
       return false;
     }
@@ -93,6 +112,16 @@ const Settings: React.FC = () => {
       setShowLengthOfStay(prefsRes.data.show_length_of_stay || false);
       setNewLookPublicId(userRes.data.new_look_available ? userRes.data.public_id : null);
       setNewLook(newLookChosen(userRes.data));
+      saved.current = {
+        first_name: userRes.data.first_name || '',
+        last_name: userRes.data.last_name || '',
+        email: userRes.data.email,
+        phone_number: userRes.data.phone_number || '',
+        hide_email: userRes.data.hide_email || false,
+        hide_phone_number: userRes.data.hide_phone_number || false,
+        emailNotificationsEnabled: prefsRes.data.email_notifications_enabled || false,
+        showLengthOfStay: prefsRes.data.show_length_of_stay || false,
+      };
       setError('');
     } catch (err: unknown) {
       console.error('Failed to load settings:', err);
@@ -117,14 +146,8 @@ const Settings: React.FC = () => {
     setSuccess('');
 
     try {
-      await authApi.updateCurrentUserProfile({
-        first_name: firstName,
-        last_name: lastName,
-        email,
-        phone_number: phoneNumber,
-        hide_email: hideEmail,
-        hide_phone_number: hidePhoneNumber,
-      });
+      await authApi.updateCurrentUserProfile(profile);
+      saved.current = { ...saved.current, ...profile };
       showToast('Profile updated successfully!', 'success');
     } catch (err: unknown) {
       console.error('Failed to save profile:', err);
@@ -142,6 +165,7 @@ const Settings: React.FC = () => {
 
     try {
       await authApi.updateEmailPreferences(emailNotificationsEnabled, showLengthOfStay);
+      saved.current = { ...saved.current, ...preferences };
       showToast('Email preferences saved successfully!', 'success');
     } catch (err: unknown) {
       console.error('Failed to save preferences:', err);
@@ -159,6 +183,7 @@ const Settings: React.FC = () => {
 
     try {
       await authApi.updateEmailPreferences(emailNotificationsEnabled, showLengthOfStay);
+      saved.current = { ...saved.current, ...preferences };
       showToast('Display preferences saved successfully!', 'success');
     } catch (err: unknown) {
       console.error('Failed to save display preferences:', err);
@@ -170,8 +195,15 @@ const Settings: React.FC = () => {
   };
 
   const handleNewLookChange = (publicId: string, on: boolean) => {
+    const isUnsaved = Object.entries({ ...profile, ...preferences }).some(([field, value]) => value !== saved.current[field]);
+    // Not the current password, which browsers can fill in by themselves.
+    if (on && (isUnsaved || newPassword || confirmPassword)) {
+      showToast('Save your changes first. Switching would lose them.', 'error');
+      return;
+    }
     if (saveNewLookChoice(publicId, on)) {
       setNewLook(on);
+      onSwitch();
     } else {
       showToast("Your browser didn't let us save this choice on this device", 'error');
     }
@@ -554,6 +586,7 @@ const Settings: React.FC = () => {
                     id="new-look"
                     type="checkbox"
                     checked={newLook}
+                    autoFocus={justSwitched}
                     onChange={(e) => handleNewLookChange(newLookPublicId, e.target.checked)}
                   />
                   <span className="toggle-slider"></span>
@@ -713,6 +746,23 @@ const Settings: React.FC = () => {
       </div>
     </div>
   );
+};
+
+// Only the switch on the page itself changes the page: turning the look on or off
+// in another tab must not lose what was typed here.
+const SettingsInLook: React.FC = () => {
+  const { user } = useAuth();
+  const [page, setPage] = useState({ newLook: useNewLook(), justSwitched: false });
+  const props = {
+    justSwitched: page.justSwitched,
+    onSwitch: () => setPage({ newLook: newLookChosen(user), justSwitched: true }),
+  };
+  return page.newLook ? <SettingsPage {...props} /> : <TodaysSettings {...props} />;
+};
+
+const Settings: React.FC = () => {
+  const { user } = useAuth();
+  return <SettingsInLook key={user?.public_id} />;
 };
 
 export default Settings;

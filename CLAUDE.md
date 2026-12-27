@@ -149,6 +149,11 @@ before touching authorization.
   A photo opens in `photos/PhotoViewer`. A note has all its photos in
   `image_urls` and the first in `image_url`, which is the only one today's look
   shows: read them with `noteImages`.
+  `settings/SettingsPage` is My settings there; `pages/Settings` picks between the two
+  looks. After a save it calls `updateUser` from `useAuth()`, or the rest of the app keeps
+  the old name and choices until a reload.
+  A field with its label, hint and problem is `Field`, a colored message on the page is
+  `Notice`, and an on/off choice is `Switch`.
   A list that loads in pages uses `usePagedList`, which brings
   Back to the same place.
   Colors are the `--nl-*` tokens in `src/newLook.css`.
@@ -260,7 +265,8 @@ flag the frontend needs through an API response. The flags:
   gate. The switch is stored per device under the user's `public_id`
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
   group's Home, its schedule, its animals, an animal's page and photos,
-  adding and editing an animal, and announcements; the other pages are today's.
+  adding and editing an animal, announcements, and My settings; the other pages
+  are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { loginAsVolunteer } from './helpers/auth';
 import { busiestGroup } from './helpers/groups';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * An animal's page in the new look, and logging sessions from it. The rest of
@@ -22,10 +23,7 @@ async function openGroup(page: Page) {
     await route.fulfill({ response, json: { ...(await response.json()), new_look_available: true } });
   });
   await loginAsVolunteer(page);
-  await page.goto('/settings');
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked();
+  await turnOnNewLook(page);
   const group = await busiestGroup(page);
   const response = await page.request.get(`/api/groups/${group}/animals?status=all`, { headers: { Authorization: `Bearer ${await token(page)}` } });
   const animals = ((await response.json()) as Listed[]).filter((a) => a.status === 'available');

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { loginAsVolunteer } from './helpers/auth';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * The "Try the new look" switch in Settings.
@@ -26,19 +27,14 @@ test('the switch is hidden without the flag', async ({ page }) => {
 test('the choice survives a reload, and the switch goes when the flag does', async ({ page }) => {
   await offerNewLook(page, true);
   await loginAsVolunteer(page);
-  await page.goto('/settings');
+  await turnOnNewLook(page);
 
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await expect(toggle).not.toBeChecked();
-  // The checkbox itself has no size; people click the slider drawn over it.
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked();
-
+  const toggle = page.getByRole('switch', { name: 'Try the new look' });
   await page.reload();
   await expect(toggle).toBeChecked();
 
   await offerNewLook(page, false);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save Profile' })).toBeVisible();
-  await expect(toggle).toHaveCount(0);
+  await expect(page.getByText('Try the new look')).toHaveCount(0);
 });

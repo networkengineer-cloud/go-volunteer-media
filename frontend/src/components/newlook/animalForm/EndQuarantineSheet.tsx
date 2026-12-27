@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import BottomSheet from '../BottomSheet';
 import type { AnimalDraft } from './draft';
-import Field from './Field';
+import Field from '../Field';
 
 interface EndQuarantineSheetProps {
   draft: AnimalDraft;

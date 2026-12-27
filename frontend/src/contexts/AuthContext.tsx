@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useCallback, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { authApi } from '../api/client';
 import type { User } from '../api/client';
@@ -16,6 +16,8 @@ interface AuthContextType {
   logout: () => void;
   // Keeps user.default_group_id right after a switch; doesn't save it (see useSwitchGroup).
   setDefaultGroupId: (groupId: number) => void;
+  // Keeps user right after a save of their settings, if they are still signed in; doesn't save it.
+  updateUser: (publicId: string, changes: Partial<User>) => void;
   isAuthenticated: boolean;
   isAdmin: boolean;
   isGroupAdmin: boolean;
@@ -192,6 +194,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser((current) => current && { ...current, default_group_id: groupId });
   };
 
+  // Always the same function, so that effects and loads can depend on it.
+  const updateUser = useCallback((publicId: string, changes: Partial<User>) => {
+    setUser((current) => (current?.public_id === publicId ? { ...current, ...changes } : current));
+  }, []);
+
   const retryLoading = () => {
     setIsLoading(true);
     setLoadFailed(false);
@@ -222,6 +229,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         register,
         logout,
         setDefaultGroupId,
+        updateUser,
         isAuthenticated: !!token && !!user,
         isAdmin: user?.is_admin || false,
         isGroupAdmin: user?.is_group_admin || false,

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { loginAsGroupAdmin, testUsers } from './helpers/auth';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * Adding, editing and deleting an animal in the new look, against the real API.
@@ -117,10 +118,7 @@ async function openNewLook(page: Page) {
     await route.fulfill({ response, json: { ...(await response.json()), new_look_available: true } });
   });
   await loginAsGroupAdmin(page);
-  await page.goto('/settings');
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked();
+  await turnOnNewLook(page);
 }
 
 const animalsList = () => `/groups/${group}?view=animals`;

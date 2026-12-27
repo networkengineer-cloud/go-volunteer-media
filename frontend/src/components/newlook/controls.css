@@ -207,6 +207,13 @@
   margin-bottom: 8px;
 }
 
+:is(.nl-page, .nl-sheet) .nl-field__labels {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
 :is(.nl-page, .nl-sheet) .nl-field__clearable {
   position: relative;
   display: flex;
@@ -263,6 +270,22 @@
   margin: 0;
   color: var(--nl-text-secondary);
   font-size: 13px;
+}
+
+.nl-field__quiet {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:is(.nl-page, .nl-sheet) .nl-field__problem {
+  color: var(--nl-danger-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:is(.nl-page, .nl-sheet) .nl-field__input[aria-invalid] {
+  border-color: var(--nl-danger-border);
 }
 
 .nl-sheet .nl-chips {
@@ -514,6 +537,60 @@
   border-color: var(--tag);
   color: var(--nl-heading);
   color: color-mix(in srgb, var(--tag) 35%, var(--nl-heading));
+}
+
+/* --- Notices --- */
+
+.nl-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.nl-notice > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.nl-notice > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+:is(.nl-page, .nl-sheet) .nl-notice p {
+  margin: 0;
+}
+
+.nl-notice--info {
+  background: var(--nl-info-bg);
+  color: var(--nl-info-text);
+}
+
+.nl-notice--okay {
+  background: var(--nl-okay-bg);
+  color: var(--nl-okay-text);
+}
+
+.nl-notice--danger {
+  background: var(--nl-danger-bg);
+  border-color: var(--nl-danger-border);
+  color: var(--nl-danger-text);
+}
+
+:is(.nl-page, .nl-sheet) .nl-notice .nl-button {
+  align-self: flex-start;
+  margin-top: 4px;
+  border-color: currentColor;
+  color: inherit;
 }
 
 /* --- What was just saved --- */

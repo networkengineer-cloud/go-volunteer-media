@@ -65,6 +65,7 @@ const mockAdminAuth = {
   login: vi.fn(),
   logout: vi.fn(),
   setDefaultGroupId: vi.fn(),
+  updateUser: vi.fn(),
   register: vi.fn(),
 };
 
@@ -78,6 +79,7 @@ const mockRegularAuth = {
   login: vi.fn(),
   logout: vi.fn(),
   setDefaultGroupId: vi.fn(),
+  updateUser: vi.fn(),
   register: vi.fn(),
 };
 

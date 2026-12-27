@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertIcon, WarningIcon } from '../icons';
+import { AlertIcon, WarningIcon } from './icons';
+import './controls.css';
 
 interface NoticeProps {
   tone: 'info' | 'okay' | 'danger';
@@ -10,7 +11,7 @@ interface NoticeProps {
 }
 
 const Notice: React.FC<NoticeProps> = ({ tone, title, role = 'status', children }) => (
-  <div className={`nl-animal-form__notice nl-animal-form__notice--${tone}`} role={role}>
+  <div className={`nl-notice nl-notice--${tone}`} role={role}>
     {tone === 'info' ? <AlertIcon /> : <WarningIcon />}
     <div>
       {title && <strong>{title}</strong>}

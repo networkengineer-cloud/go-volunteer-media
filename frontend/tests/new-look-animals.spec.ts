@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { loginAsGroupAdmin, loginAsVolunteer } from './helpers/auth';
 import { busiestGroup } from './helpers/groups';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * The new look's list of animals, and writing, reading and deleting an
@@ -20,10 +21,7 @@ async function open(page: Page, login: typeof loginAsVolunteer, view: string) {
     await route.fulfill({ response, json: { ...(await response.json()), new_look_available: true } });
   });
   await login(page);
-  await page.goto('/settings');
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked();
+  await turnOnNewLook(page);
   const group = await busiestGroup(page);
   await page.goto(`/groups/${group}?view=${view}`);
   return group;

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { loginAsVolunteer } from './helpers/auth';
 import { busiestGroup } from './helpers/groups';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * The new look's schedule: the day on a phone, the week on desktop, and my own
@@ -54,10 +55,7 @@ async function openSchedule(page: Page) {
   await json(page, '**/schedule/coverage-requests/claim-batch', { claimed: [16, 17].map((hour) => ({ id: hour, date: DATE, hour })), skipped: [] });
 
   await loginAsVolunteer(page);
-  await page.goto('/settings');
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked();
+  await turnOnNewLook(page);
   const group = await busiestGroup(page);
   await page.goto(`/groups/${group}?view=schedule&date=${DATE}`);
   await expect(page.getByRole('link', { name: "Who's on" })).toHaveAttribute('aria-current', 'page');

@@ -478,6 +478,9 @@ func TestGetCurrentUser(t *testing.T) {
 				if resp["email"] != "test@example.com" {
 					t.Errorf("Expected email 'test@example.com', got %v", resp["email"])
 				}
+				if resp["show_length_of_stay"] != false {
+					t.Errorf("Expected show_length_of_stay false, got %v", resp["show_length_of_stay"])
+				}
 			},
 		},
 		{

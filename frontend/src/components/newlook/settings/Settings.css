@@ -1,0 +1,224 @@
+/*
+ * My settings in the new look. .nl-settings and .nl-sheet outrank index.css,
+ * which styles all buttons, inputs and headings.
+ */
+.nl-settings {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-settings .nl-settings__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nl-settings .nl-settings__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-settings .nl-settings__message p {
+  margin: 0;
+}
+
+.nl-settings__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nl-settings .nl-settings__profile {
+  gap: 10px;
+}
+
+.nl-settings .nl-field {
+  gap: 4px;
+}
+
+/* White in daylight and the page's color in the dark, which no token is. */
+.nl-settings .nl-field__input {
+  background: var(--nl-card);
+}
+
+[data-theme='dark'] .nl-settings .nl-field__input {
+  background: var(--nl-page);
+}
+
+.nl-settings .nl-settings__switches {
+  gap: 0;
+  padding: 0 14px;
+}
+
+.nl-settings .nl-settings__switches .nl-switch {
+  min-height: 52px;
+}
+
+.nl-settings .nl-settings__switches .nl-switch + .nl-switch {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-settings .nl-settings__switches strong {
+  font-weight: 500;
+}
+
+.nl-settings .nl-settings__new-look {
+  border-color: var(--nl-saved-border);
+}
+
+.nl-settings .nl-settings__new-look .nl-switch {
+  min-height: 64px;
+}
+
+.nl-settings .nl-settings__new-look strong {
+  font-weight: 600;
+}
+
+/* --- Saving --- */
+
+.nl-settings .nl-settings__form--saving :is(.nl-card, .nl-rows) {
+  opacity: 0.6;
+}
+
+.nl-settings__save {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  margin: 6px -16px -16px;
+  padding: 12px 16px;
+  background: var(--nl-nav);
+  border-top: 1px solid var(--nl-line);
+  scroll-margin-bottom: 90px;
+}
+
+/* On a line of its own. */
+.nl-settings__save .nl-notice {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+}
+
+.nl-settings .nl-settings__save .nl-button {
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.nl-settings .nl-settings__save [aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.nl-settings__header-state {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nl-settings__header-state svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 899px) {
+  /* Or what gets the focus could be under the bottom nav. Taller phones need more, see below. */
+  .nl-settings :is(input, select, button) {
+    scroll-margin-bottom: 90px;
+  }
+
+  /* The header above shows it. */
+  .nl-settings__state--above {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Always in view above the bottom nav, but not on a phone on its side. */
+@media (max-width: 899px) and (min-height: 600px) {
+  .nl-settings__save {
+    position: sticky;
+    bottom: 76px;
+    z-index: 1;
+  }
+
+  .nl-settings :is(input, select, .nl-row) {
+    scroll-margin-bottom: 170px;
+  }
+
+  .nl-settings .nl-settings__form--notice :is(input, select, .nl-row) {
+    scroll-margin-bottom: 330px;
+  }
+}
+
+.nl-settings__state {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (min-width: 900px) {
+  .nl-settings {
+    padding: 24px 32px;
+  }
+
+  .nl-settings .nl-settings__heading {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0 0 16px;
+    color: var(--nl-heading);
+    clip-path: none;
+    font-size: 24px;
+    letter-spacing: normal;
+  }
+
+  .nl-settings__save {
+    justify-content: flex-end;
+    margin: 6px 0 0;
+    padding: 0;
+    background: none;
+    border: none;
+  }
+
+  .nl-settings .nl-settings__save .nl-button {
+    flex: none;
+    min-width: 180px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
+
+/* --- Password --- */
+
+.nl-sheet__footer .nl-notice {
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.nl-sheet .nl-settings__password .nl-field__input:read-only {
+  opacity: 0.6;
+}
+
+.nl-sheet .nl-settings__password .nl-field__input {
+  padding-right: 64px;
+}
+
+.nl-sheet .nl-settings__save-password[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}

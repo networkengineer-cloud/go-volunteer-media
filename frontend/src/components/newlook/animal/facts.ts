@@ -9,11 +9,11 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(isoDay(
 
 const AT_THE_SHELTER = ['available', 'bite_quarantine', 'under_vet_care', 'under_behavior_mod'];
 
-// Breed, age and days at the shelter, as far as they are known.
-export function animalFacts(animal: Animal, today: string): { facts: string[]; daysHere?: number } {
+// Breed, age and, unless left out, days at the shelter, as far as they are known.
+export function animalFacts(animal: Animal, today: string, withDays = true): { facts: string[]; daysHere?: number } {
   const { years, months } = calculateAge(animal.estimated_birth_date, animal.age);
   const age = animal.estimated_birth_date || animal.age ? formatAge(years, months) : '';
-  const days = animal.arrival_date && AT_THE_SHELTER.includes(animal.status) ? daysBetween(animal.arrival_date, today) : -1;
+  const days = withDays && animal.arrival_date && AT_THE_SHELTER.includes(animal.status) ? daysBetween(animal.arrival_date, today) : -1;
   const facts = [animal.breed, age].filter(Boolean);
   if (days < 0) return { facts };
   return { facts: [...facts, `${days} ${days === 1 ? 'day' : 'days'}`], daysHere: days };

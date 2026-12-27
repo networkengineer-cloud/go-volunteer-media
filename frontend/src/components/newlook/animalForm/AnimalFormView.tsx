@@ -20,7 +20,7 @@ import DeleteAnimal from './DeleteAnimal';
 import { CHECKED_FIELDS, draftOf, EMPTY_DRAFT, leavesQuarantine, problemsOf, withStatus } from './draft';
 import type { AnimalDraft } from './draft';
 import EndQuarantineSheet from './EndQuarantineSheet';
-import Notice from './Notice';
+import Notice from '../Notice';
 import PhotoSection from './PhotoSection';
 import ProtocolSection from './ProtocolSection';
 import { findOut, NameTaken, saveAnimal, Unanswered, whatFailed } from './saveAnimal';

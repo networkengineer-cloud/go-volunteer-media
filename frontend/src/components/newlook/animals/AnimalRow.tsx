@@ -22,9 +22,11 @@ interface AnimalRowProps {
   // "1 of 2", when others have the same name.
   namesake?: string;
   today: string;
+  // How long it is at the shelter: a choice in My settings.
+  showDays: boolean;
 }
 
-const AnimalRow: React.FC<AnimalRowProps> = ({ groupId, animal, namesake, today }) => (
+const AnimalRow: React.FC<AnimalRowProps> = ({ groupId, animal, namesake, today, showDays }) => (
   <li>
     <Link to={`/groups/${groupId}/animals/${animal.id}/view`} className="nl-animals__row">
       <AnimalPhoto animal={animal} />
@@ -35,7 +37,7 @@ const AnimalRow: React.FC<AnimalRowProps> = ({ groupId, animal, namesake, today 
           <StatusPill status={animal.status} />
           {animal.is_returned && <span className="nl-badge">Returned</span>}
         </span>
-        <span className="nl-card__meta">{animalFacts(animal, today).facts.join(' · ')}</span>
+        <span className="nl-card__meta">{animalFacts(animal, today, showDays).facts.join(' · ')}</span>
         {animal.status === 'bite_quarantine' && <span className="nl-animals__quarantine">{quarantineText(animal, today)}</span>}
         {Boolean(animal.tags?.length) && (
           <span className="nl-animals__line">

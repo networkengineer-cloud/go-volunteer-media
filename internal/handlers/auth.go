@@ -260,6 +260,7 @@ func GetCurrentUser(db *gorm.DB, flags UserFlags) gin.HandlerFunc {
 			"default_group_id":            user.DefaultGroupID,
 			"groups":                      user.Groups,
 			"email_notifications_enabled": user.EmailNotificationsEnabled,
+			"show_length_of_stay":         user.ShowLengthOfStay,
 			"is_group_admin":              len(userGroups) > 0,
 			"created_at":                  user.CreatedAt,
 			"updated_at":                  user.UpdatedAt,
