@@ -105,14 +105,14 @@ const UsersPage: React.FC = () => {
         <>
           <button
             type="button"
-            className={`nl-button ${filterCount > 0 ? 'nl-accounts__filter--on' : ''}`}
+            className={`nl-button ${filterCount > 0 ? 'nl-admin-list__filter--on' : ''}`}
             aria-haspopup="dialog"
             onClick={() => setFiltering(true)}
           >
             <FilterIcon />
             {filterCount > 0 ? `Filter · ${filterCount}` : 'Filter'}
           </button>
-          {isDesktop && <span className="nl-card__meta nl-accounts__sorted">Sorted by {SORTS[filters.sort].toLowerCase()}</span>}
+          {isDesktop && <span className="nl-card__meta nl-admin-list__sorted">Sorted by {SORTS[filters.sort].toLowerCase()}</span>}
         </>
       }
       search={{
@@ -143,7 +143,7 @@ const UsersPage: React.FC = () => {
   );
 
   return (
-    <div className="nl-page nl-list nl-accounts">
+    <div className="nl-page nl-list nl-admin-list nl-accounts">
       {missed && (
         <Notice tone="okay">
           <p>Couldn't refresh this page, so it may be out of date.</p>
@@ -161,10 +161,10 @@ const UsersPage: React.FC = () => {
         // One structure for both sizes, so that turning a tablet keeps what is open.
         <>
           {onList && top}
-          <div className="nl-accounts__columns">
+          <div className="nl-admin-list__columns">
             {onList && list}
             {(isDesktop || openId !== null) && (
-              <div className="nl-accounts__beside">
+              <div className="nl-admin-list__beside">
                 {openId === null
                   ? <div className="nl-card nl-list__message"><p>Choose someone in the list to see their account.</p></div>
                   : person}

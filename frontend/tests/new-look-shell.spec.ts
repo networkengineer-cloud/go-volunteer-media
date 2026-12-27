@@ -347,7 +347,7 @@ test('new look: no page is wider than a phone', async ({ page }) => {
     [`/groups/${group}`, page.getByRole('combobox', { name: 'Viewing as' })],
     [`/groups/${group}?view=animals`, page.locator('.nl-animals__row').first()],
     [`/groups/${group}/announcements/new`, page.getByRole('switch', { name: /Email/ })],
-    ['/admin/groups', page.locator('.groups-table')],
+    ['/admin/groups', page.locator('.nl-groups__row').first()],
     ['/admin/animals', page.getByRole('button', { name: 'Export Animals' })],
   ];
   for (const [address, content] of pages) {

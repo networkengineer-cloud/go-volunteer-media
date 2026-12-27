@@ -327,7 +327,7 @@ describe('a person', () => {
     await u.type(sheet.getByLabelText('New password'), 'secret-pass-1');
     await u.click(sheet.getByRole('button', { name: 'Set password' }));
     await sheet.findByRole('alert');
-    expect(console.error).toHaveBeenCalledWith('Failed to change an account:', 500, 'no');
+    expect(console.error).toHaveBeenCalledWith('Failed to save a change:', 500, 'no');
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('secret-pass-1');
   });
 

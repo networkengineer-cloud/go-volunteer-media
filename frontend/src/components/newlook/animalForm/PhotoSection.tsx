@@ -1,16 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { animalsApi } from '../../../api/client';
-import { useToast } from '../../../hooks/useToast';
 import { CameraIcon } from '../icons';
-import { makePicture } from '../photos/picture';
-import type { Picture } from '../photos/picture';
-import { whyNot } from '../photos/uploads';
-import PickPhotoSheet from './PickPhotoSheet';
+import PickPhotoSheet from '../photos/PickPhotoSheet';
+import { PICTURE_MAX_MB, PICTURE_TYPES, usePictureUpload } from '../photos/usePictureUpload';
 import Section from './Section';
-
-const TYPES = ['image/jpeg', 'image/png', 'image/gif'];
-const MAX_MB = 10;
-const TIMEOUT_MS = 60 * 1000;
 
 interface PhotoSectionProps {
   groupId: number;
@@ -24,38 +17,23 @@ interface PhotoSectionProps {
 }
 
 const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, imageUrl, uploading, onUploading, onChange }) => {
-  const toast = useToast();
+  const send = usePictureUpload(animalsApi.uploadImage);
   const inputRef = useRef<HTMLInputElement>(null);
   const [picking, setPicking] = useState(false);
 
   const upload = async (file: File) => {
-    if (!TYPES.includes(file.type)) {
-      toast.showError('That file type is not supported. Pick a JPG, PNG or GIF.');
-      return;
-    }
-    if (file.size > MAX_MB * 1024 * 1024) {
-      toast.showError(`That photo is too big. It can be ${MAX_MB} MB at most.`);
-      return;
-    }
     onUploading(true);
-    try {
-      let picture: Picture;
-      try {
-        picture = await makePicture(file);
-      } catch (error) {
-        console.error('Failed to read the photo:', error);
-        toast.showError("That photo can't be opened. Try another one.");
-        return;
-      }
-      const { data } = await animalsApi.uploadImage(new File([picture.blob], 'photo.jpg', { type: 'image/jpeg' }), { timeout: TIMEOUT_MS });
-      onChange(data.url);
-    } catch (error) {
-      console.error('Failed to upload the photo:', error);
-      toast.showError(`The photo wasn't added. ${whyNot(error)}`);
-    } finally {
-      onUploading(false);
-    }
+    const url = await send(file);
+    if (url) onChange(url);
+    onUploading(false);
   };
+
+  // The ones on the animal's photos page.
+  const loadPhotos = useCallback(async () => {
+    if (animalId === undefined) return [];
+    const { data } = await animalsApi.getImages(groupId, animalId);
+    return data.map(({ id, image_url, caption }, i) => ({ id, url: image_url, alt: caption || `Photo ${i + 1}` }));
+  }, [groupId, animalId]);
 
   return (
     <Section title="Photo">
@@ -69,7 +47,7 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
             ref={inputRef}
             type="file"
             hidden
-            accept={TYPES.join(',')}
+            accept={PICTURE_TYPES.join(',')}
             aria-label="Photo"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -86,14 +64,14 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
               Pick from {name}'s photos
             </button>
           )}
-          {!imageUrl && <span className="nl-field__hint">Photos stay whole. JPG, PNG or GIF, up to {MAX_MB} MB.</span>}
+          {!imageUrl && <span className="nl-field__hint">Photos stay whole. JPG, PNG or GIF, up to {PICTURE_MAX_MB} MB.</span>}
         </div>
       </div>
       {animalId !== undefined && picking && (
         <PickPhotoSheet
-          groupId={groupId}
-          animalId={animalId}
-          name={name}
+          title={`${name}'s photos`}
+          load={loadPhotos}
+          none={`${name} has no photos yet.`}
           chosen={imageUrl}
           onPick={(url) => {
             onChange(url);

@@ -11,6 +11,7 @@ import { groupsApi } from './api/client';
 import Navigation from './components/Navigation';
 import NewLookShell from './components/newlook/NewLookShell';
 import AddUserPage from './components/newlook/admin/people/AddUserPage';
+import AddGroupPage from './components/newlook/admin/groups/AddGroupPage';
 import AnnouncementPage from './components/newlook/announcements/AnnouncementPage';
 import NewAnnouncementPage from './components/newlook/announcements/NewAnnouncementPage';
 import LoadingSpinner from './components/LoadingSpinner';
@@ -324,6 +325,16 @@ function App() {
             element={
               <AdminRoute>
                 <GroupsPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/groups/new"
+            element={
+              <AdminRoute>
+                <NewLookOnly otherwise="/admin/groups">
+                  <AddGroupPage />
+                </NewLookOnly>
               </AdminRoute>
             }
           />

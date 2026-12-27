@@ -197,43 +197,6 @@
   white-space: normal;
 }
 
-.nl-sheet .nl-pick-photo {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-}
-
-.nl-sheet .nl-pick-photo button {
-  display: block;
-  width: 100%;
-  padding: 0;
-  aspect-ratio: 1;
-  background: var(--nl-line);
-  border: none;
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.nl-sheet .nl-pick-photo button[aria-pressed='true'] {
-  outline: 3px solid var(--nl-button);
-  outline-offset: 1px;
-}
-
-.nl-sheet .nl-pick-photo button:focus-visible {
-  outline: 2px solid var(--nl-link);
-  outline-offset: 2px;
-}
-
-.nl-sheet .nl-pick-photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 /* --- Tags --- */
 
 /* A legend isn't a flex item, so the gap doesn't reach it. */

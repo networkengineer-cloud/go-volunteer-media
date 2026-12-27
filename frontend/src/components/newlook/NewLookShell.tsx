@@ -26,7 +26,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/users': 'Users',
   '/users/new': 'Add user',
   '/admin/dashboard': 'Admin',
-  '/admin/groups': 'Admin · Groups',
+  '/admin/groups': 'Groups',
+  '/admin/groups/new': 'Add group',
   '/admin/site-settings': 'Admin · Site settings',
   '/admin/api-tokens': 'Admin · API tokens',
   '/admin/animal-tags': 'Admin · Tags',
@@ -40,13 +41,13 @@ const isAdminPage = (path: string) => path === '/users' || path === '/users/new'
 // a bottom nav on phones, one bar on desktop. CSS shows one or the other.
 const NewLookShell: React.FC = () => {
   const { user, isAdmin } = useAuth();
-  const { title: pageTitle, setActionSlot } = useContext(ShellHeaderContext);
+  const { title: pageTitle, setActionSlot, groupsVersion } = useContext(ShellHeaderContext);
   const { pathname, search, key } = useLocation();
   const navigationType = useNavigationType();
   const goBack = useGoBack();
   const [loadedGroups, setLoadedGroups] = useState<Group[] | null>(null);
 
-  // Again on every page, so a new group or a changed setting shows up.
+  // Again on every page, so a new group or a changed setting shows up, and when a page changed one.
   useEffect(() => {
     let current = true;
     groupsApi
@@ -56,7 +57,7 @@ const NewLookShell: React.FC = () => {
     return () => {
       current = false;
     };
-  }, [pathname]);
+  }, [pathname, groupsVersion]);
 
   // The shell sits above the routes, so it can't use their params.
   const [, addressGroup, animalPage, announcementPage] =
@@ -116,6 +117,7 @@ const NewLookShell: React.FC = () => {
   const up = () => {
     if (onRegularHours && groupId) return scheduleTabPath(groupId, 'mine');
     if (pathname === '/users/new' || (pathname === '/users' && new URLSearchParams(search).has('person'))) return '/users';
+    if (pathname === '/admin/groups/new' || (pathname === '/admin/groups' && new URLSearchParams(search).has('group'))) return '/admin/groups';
     if (onAdminPage && isAdmin && pathname !== '/admin/dashboard') return '/admin/dashboard';
     return to(pageView ?? (openFile && view ? view : 'more'));
   };

@@ -691,10 +691,10 @@ export const groupsApi = {
   assignUserSkillTags: (groupId: number, userId: number, tagIds: number[]) =>
     api.put(`/groups/${groupId}/members/${userId}/skill-tags`, { tag_ids: tagIds }),
   delete: (id: number) => api.delete('/admin/groups/' + id),
-  uploadImage: (file: File) => {
+  uploadImage: (file: File, options?: { timeout?: number }) => {
     const formData = new FormData();
     formData.append('image', file);
-    return api.post<{ url: string }>('/admin/groups/upload-image', formData);
+    return api.post<{ url: string }>('/admin/groups/upload-image', formData, { timeout: options?.timeout });
   },
 };
 

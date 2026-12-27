@@ -1,9 +1,9 @@
 import React from 'react';
-import BottomSheet from '../../BottomSheet';
-import Notice from '../../Notice';
+import BottomSheet from '../BottomSheet';
+import Notice from '../Notice';
 import type { useChange } from './useChange';
 
-interface AccountSheetProps {
+interface ChangeSheetProps {
   title: string;
   subtitle?: string;
   // On the button, and while it is busy.
@@ -15,8 +15,8 @@ interface AccountSheetProps {
   children: React.ReactNode;
 }
 
-// Any one thing to change or confirm about someone's account.
-const AccountSheet: React.FC<AccountSheetProps> = ({ title, subtitle, save, danger, change, onSave, onClose, children }) => {
+// Any one thing to change or confirm about an account or a group.
+const ChangeSheet: React.FC<ChangeSheetProps> = ({ title, subtitle, save, danger, change, onSave, onClose, children }) => {
   const { busy, failure } = change;
   const close = () => {
     if (!busy) onClose();
@@ -33,7 +33,7 @@ const AccountSheet: React.FC<AccountSheetProps> = ({ title, subtitle, save, dang
           {failure && <Notice tone="danger" title={failure.title} role="alert"><p>{failure.reason}</p></Notice>}
           <button
             type="submit"
-            form="nl-account-sheet-form"
+            form="nl-change-sheet-form"
             className={`nl-button ${danger ? 'nl-button--danger' : 'nl-button--main'}`}
             aria-disabled={busy || undefined}
           >
@@ -43,7 +43,7 @@ const AccountSheet: React.FC<AccountSheetProps> = ({ title, subtitle, save, dang
       }
     >
       <form
-        id="nl-account-sheet-form"
+        id="nl-change-sheet-form"
         className="nl-fields"
         noValidate
         onSubmit={(e) => {
@@ -57,4 +57,4 @@ const AccountSheet: React.FC<AccountSheetProps> = ({ title, subtitle, save, dang
   );
 };
 
-export default AccountSheet;
+export default ChangeSheet;

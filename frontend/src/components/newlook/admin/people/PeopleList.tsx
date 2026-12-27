@@ -1,11 +1,12 @@
-import React, { useLayoutEffect } from 'react';
-import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import React from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useShelterTimeZone } from '../../../../hooks/useShelterTimeZone';
 import { formatDisplayName } from '../../../../utils/formatName';
 import { todayInZone } from '../../../../utils/shelterTime';
 import Avatar from '../../Avatar';
 import { ForwardIcon } from '../../icons';
 import { dayWritten } from '../../noteTime';
+import { useListPlace } from '../useListPlace';
 import type { Person } from './people';
 import PersonPills from './PersonPills';
 
@@ -17,26 +18,12 @@ interface PeopleListProps {
   pathTo: (person: Person) => string;
 }
 
-// How far down the list someone was, by entry in the browser's history, so that
-// Back from a person or their profile returns them there.
-const places = new Map<string, number>();
-
 const groupsOf = ({ groups }: Person) => groups.map(({ name }) => name).join(', ') || 'No groups';
 
 const PeopleList: React.FC<PeopleListProps> = ({ people, viewerId, isDesktop, chosenId, pathTo }) => {
   const timeZone = useShelterTimeZone();
-  const { key } = useLocation();
   const navigate = useNavigate();
-  const navigationType = useNavigationType();
-
-  useLayoutEffect(() => {
-    const place = places.get(key);
-    if (navigationType === 'POP' && place !== undefined) window.scrollTo(0, place);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only when Back brings the list back
-  // Runs on leaving, while the list is still on the page.
-  useLayoutEffect(() => () => {
-    places.set(key, window.scrollY);
-  }, [key]);
+  useListPlace();
 
   const nameOf = (person: Person) => `${formatDisplayName(person)}${person.id === viewerId ? ' (you)' : ''}`;
   const lastLogin = ({ loginIsKnown, last_login }: Person) => {
@@ -64,7 +51,7 @@ const PeopleList: React.FC<PeopleListProps> = ({ people, viewerId, isDesktop, ch
   }
   return (
     <div className="nl-list__rows">
-      <table className="nl-accounts__table">
+      <table className="nl-admin-list__table">
         <thead>
           <tr>
             <th scope="col">Name</th>
@@ -78,18 +65,18 @@ const PeopleList: React.FC<PeopleListProps> = ({ people, viewerId, isDesktop, ch
             // The whole row, for a mouse. The link in it is for everything else.
             <tr
               key={person.id}
-              className={person.id === chosenId ? 'nl-accounts__chosen' : undefined}
+              className={person.id === chosenId ? 'nl-admin-list__chosen' : undefined}
               onClick={() => navigate(pathTo(person), { replace: true })}
             >
               <td>
-                <span className="nl-accounts__person">
+                <span className="nl-admin-list__item">
                   <Avatar person={person} className="nl-accounts__avatar" />
                   <span className="nl-list__what">
                     {/* Replaces the address, so that Back leaves the page. */}
                     <Link
                       to={pathTo(person)}
                       replace
-                      className="nl-accounts__open"
+                      className="nl-admin-list__open"
                       aria-current={person.id === chosenId || undefined}
                       onClick={(e) => e.stopPropagation()}
                     >

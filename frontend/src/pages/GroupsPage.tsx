@@ -9,8 +9,10 @@ import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import SkeletonLoader from '../components/SkeletonLoader';
+import NewLookGroups from '../components/newlook/admin/groups/GroupsPage';
+import { useNewLook } from '../hooks/useNewLook';
 
-const GroupsPage: React.FC = () => {
+const TodaysGroups: React.FC = () => {
   const toast = useToast();
   const [groups, setGroups] = React.useState<Group[]>([]);
   const [filteredGroups, setFilteredGroups] = React.useState<Group[]>([]);
@@ -729,5 +731,7 @@ const GroupsPage: React.FC = () => {
   );
 };
 
+
+const GroupsPage: React.FC = () => (useNewLook() ? <NewLookGroups /> : <TodaysGroups />);
 
 export default GroupsPage;

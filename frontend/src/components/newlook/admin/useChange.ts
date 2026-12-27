@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import axios from 'axios';
-import { useToast } from '../../../../hooks/useToast';
-import { logFailure } from '../../logFailure';
-import { whyNot } from '../../photos/uploads';
-import { useIsOpen } from '../../useIsOpen';
+import { useToast } from '../../../hooks/useToast';
+import { logFailure } from '../logFailure';
+import { whyNot } from '../photos/uploads';
+import { useIsOpen } from '../useIsOpen';
 
 interface Words {
   // "Lee W. is now an admin"
@@ -12,7 +12,7 @@ interface Words {
   failed: string;
 }
 
-// Sends one change to someone's account, and keeps what to say when it fails.
+// Sends one change to an account or a group, and keeps what to say when it fails.
 export function useChange(onChanged: () => void) {
   const toast = useToast();
   const isOpen = useIsOpen();
@@ -32,7 +32,7 @@ export function useChange(onChanged: () => void) {
       toast.showSuccess(done);
       return isOpen.current;
     } catch (error) {
-      logFailure('Failed to change an account:', error);
+      logFailure('Failed to save a change:', error);
       const isUnknown = axios.isAxiosError(error) && !error.response;
       const title = isUnknown ? 'This may not be saved.' : failed;
       const reason = isUnknown ? 'The connection dropped before we heard back. Check it here before you try again.' : whyNot(error);
