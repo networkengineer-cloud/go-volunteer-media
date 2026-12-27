@@ -55,13 +55,17 @@ func TestRequestPasswordReset(t *testing.T) {
 			expectedStatus: http.StatusOK,
 			checkResponse: func(t *testing.T, resp map[string]interface{}, db *gorm.DB) {
 				// Check that reset token was set in database
+				// The work happens after the response
 				var user models.User
-				db.Where("email = ?", "test@example.com").First(&user)
+				for deadline := time.Now().Add(5 * time.Second); user.ResetToken == "" && time.Now().Before(deadline); {
+					time.Sleep(10 * time.Millisecond)
+					db.Where("email = ?", "test@example.com").First(&user)
+				}
 				if user.ResetToken == "" {
 					t.Error("Expected reset token to be set")
 				}
 				if user.ResetTokenExpiry == nil {
-					t.Error("Expected reset token expiry to be set")
+					t.Fatal("Expected reset token expiry to be set")
 				}
 				if user.ResetTokenExpiry.Before(time.Now()) {
 					t.Error("Expected reset token expiry to be in the future")
@@ -503,5 +507,42 @@ func TestGetEmailPreferences(t *testing.T) {
 				tt.checkResponse(t, response)
 			}
 		})
+	}
+}
+
+// The user has been told that an email is coming, so shutdown must wait for it.
+func TestRequestPasswordReset_IsDrainedAtShutdown(t *testing.T) {
+	db := setupTestDB(t)
+	createTestUser(t, db, "volunteer", "v@example.com", "password123", false)
+	provider := &blockingEmailProvider{started: make(chan struct{}), release: make(chan struct{})}
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"email":"v@example.com"}`))
+	RequestPasswordReset(db, email.NewServiceWithProvider(provider, db))(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", w.Code, w.Body)
+	}
+	select {
+	case <-provider.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no email was sent")
+	}
+
+	drained := make(chan struct{})
+	go func() {
+		WaitForPendingPasswordResets()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+		t.Fatal("shutdown didn't wait for the email")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(provider.release)
+	select {
+	case <-drained:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown still waited after the email was sent")
 	}
 }

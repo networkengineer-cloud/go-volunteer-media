@@ -1,7 +1,9 @@
 package database
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
@@ -12,65 +14,91 @@ import (
 )
 
 // SeedData populates the database with demo data for testing and demonstrations
-// If force is true, it will seed data even if users already exist
-func SeedData(db *gorm.DB, force bool) error {
+// If force is true, it replaces existing users and animals, and everything that
+// belongs to them, with demo data. It never does that in production.
+// It returns the demo accounts' passwords, or nil if it created no accounts.
+func SeedData(db *gorm.DB, force bool) (*DemoPasswords, error) {
 	logging.Info("Starting database seeding...")
+
+	if force && os.Getenv("ENV") == "production" {
+		return nil, errors.New("refusing to replace a production database with demo data: ENV is production")
+	}
 
 	// Check if data already exists
 	var userCount int64
 	db.Model(&models.User{}).Count(&userCount)
 	if userCount > 0 && !force {
 		if err := ensureSandboxMembership(db); err != nil {
-			return fmt.Errorf("failed to ensure sandbox memberships: %w", err)
+			return nil, fmt.Errorf("failed to ensure sandbox memberships: %w", err)
 		}
 		logging.Info("Database already contains users - ensured sandbox membership; skipping seed data (use --force to override)")
-		return nil
+		return nil, nil
 	}
 
-	// If force is true, delete existing data
-	if force && userCount > 0 {
-		logging.Info("Force flag set - deleting existing data...")
-
-		// Delete in reverse order of foreign key dependencies
-		if err := db.Exec("DELETE FROM animal_comment_tags").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_comment_tags: %w", err)
-		}
-		if err := db.Exec("DELETE FROM animal_animal_tags").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_animal_tags: %w", err)
-		}
-		if err := db.Exec("DELETE FROM animal_name_histories").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_name_histories: %w", err)
-		}
-		if err := db.Exec("DELETE FROM animal_comments").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_comments: %w", err)
-		}
-		if err := db.Exec("DELETE FROM animal_images").Error; err != nil {
-			return fmt.Errorf("failed to delete animal_images: %w", err)
-		}
-		if err := db.Exec("DELETE FROM animals").Error; err != nil {
-			return fmt.Errorf("failed to delete animals: %w", err)
-		}
-		if err := db.Exec("DELETE FROM updates").Error; err != nil {
-			return fmt.Errorf("failed to delete updates: %w", err)
-		}
-		if err := db.Exec("DELETE FROM announcements").Error; err != nil {
-			return fmt.Errorf("failed to delete announcements: %w", err)
-		}
-		if err := db.Exec("DELETE FROM protocols").Error; err != nil {
-			return fmt.Errorf("failed to delete protocols: %w", err)
-		}
-		if err := db.Exec("DELETE FROM user_groups").Error; err != nil {
-			return fmt.Errorf("failed to delete user_groups: %w", err)
-		}
-		if err := db.Exec("DELETE FROM users").Error; err != nil {
-			return fmt.Errorf("failed to delete users: %w", err)
-		}
-
-		logging.Info("Existing data deleted successfully")
+	passwords, err := newDemoPasswords(os.Getenv("DB_HOST"))
+	if err != nil {
+		return nil, err
 	}
 
+	// All or nothing: a failure must not leave the old data half deleted.
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if force && userCount > 0 {
+			if err := deleteSeededData(tx); err != nil {
+				return err
+			}
+		}
+		return createDemoData(tx, passwords)
+	})
+	if err != nil {
+		return nil, err
+	}
+	logging.Info("Database seeding completed successfully")
+	return passwords, nil
+}
+
+// forcedSeedDeletes are the tables a forced seed empties: users, animals and
+// everything that belongs to one of them, each before the tables it refers to.
+// Groups, tags, scripts, group documents and site settings stay.
+var forcedSeedDeletes = []string{
+	"animal_comment_tags",
+	"comment_histories",
+	"animal_animal_tags",
+	"animal_scripts",
+	"animal_bq_incidents",
+	"animal_name_histories",
+	"animal_comments",
+	"animal_images",
+	"animal_videos",
+	"animals",
+	"updates",
+	"announcements",
+	"protocols",
+	"shift_coverage_requests",
+	"pending_schedule_changes",
+	"shift_slots",
+	"user_skill_tag_assignments",
+	"api_tokens",
+	"mcp_tokens",
+	"mcp_grants",
+	"login_attempts",
+	"user_groups",
+	"users",
+}
+
+func deleteSeededData(tx *gorm.DB) error {
+	logging.Info("Force flag set - deleting existing data...")
+	for _, table := range forcedSeedDeletes {
+		if err := tx.Exec("DELETE FROM " + table).Error; err != nil {
+			return fmt.Errorf("failed to delete %s: %w", table, err)
+		}
+	}
+	logging.Info("Existing data deleted successfully")
+	return nil
+}
+
+func createDemoData(db *gorm.DB, passwords *DemoPasswords) error {
 	// Seed users
-	users, err := seedUsers(db)
+	users, err := seedUsers(db, passwords)
 	if err != nil {
 		return fmt.Errorf("failed to seed users: %w", err)
 	}
@@ -127,20 +155,16 @@ func SeedData(db *gorm.DB, force bool) error {
 		return fmt.Errorf("failed to update site settings: %w", err)
 	}
 
-	logging.Info("Database seeding completed successfully")
 	return nil
 }
 
 // seedUsers creates demo users focused on ModSquad volunteers
-func seedUsers(db *gorm.DB) ([]models.User, error) {
-	// Hash passwords (minimum 8 characters for frontend validation)
-	// Admin/Group Admins keep demo1234 password
-	adminPassword, err := bcrypt.GenerateFromPassword([]byte("demo1234"), bcrypt.DefaultCost)
+func seedUsers(db *gorm.DB, passwords *DemoPasswords) ([]models.User, error) {
+	adminPassword, err := bcrypt.GenerateFromPassword([]byte(passwords.Admin), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
-	// Volunteers use volunteer2026! password
-	volunteerPassword, err := bcrypt.GenerateFromPassword([]byte("volunteer2026!"), bcrypt.DefaultCost)
+	volunteerPassword, err := bcrypt.GenerateFromPassword([]byte(passwords.Volunteer), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}

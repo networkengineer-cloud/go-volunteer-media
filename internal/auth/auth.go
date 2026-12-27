@@ -9,13 +9,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"golang.org/x/crypto/bcrypt"
-)
-
-var (
-	jwtSecret     []byte
-	jwtSecretOnce sync.Once
 )
 
 // checkSecretEntropy performs basic entropy checks on the JWT secret
@@ -52,40 +46,37 @@ func checkSecretEntropy(secret string) error {
 	return nil
 }
 
-// initJWTSecret initializes the JWT secret from environment variable
-func initJWTSecret() {
-	jwtSecretOnce.Do(func() {
-		secret := os.Getenv("JWT_SECRET")
-		if secret == "" {
-			logging.Fatal("JWT_SECRET environment variable is required", nil)
-		}
-		if len(secret) < 32 {
-			logging.Fatal("JWT_SECRET must be at least 32 characters long for security", nil)
-		}
-
-		// Check secret entropy and quality
-		if err := checkSecretEntropy(secret); err != nil {
-			logging.Fatal(fmt.Sprintf("JWT_SECRET validation failed: %s. Generate a secure secret with: openssl rand -base64 32", err.Error()), nil)
-		}
-
-		jwtSecret = []byte(secret)
-		logging.Info("JWT secret validated successfully")
-	})
+// CheckJWTSecret loads JWT_SECRET on its first call, and says what is wrong with
+// it if it can't be used.
+func CheckJWTSecret() error {
+	_, err := getJWTSecret()
+	return err
 }
 
-// getJWTSecret returns the JWT secret, initializing it if necessary
-func getJWTSecret() ([]byte, error) {
-	initJWTSecret()
-	if len(jwtSecret) == 0 {
-		return nil, fmt.Errorf("JWT secret not initialized")
+// loadJWTSecret reads the JWT secret from the environment and validates it.
+func loadJWTSecret() ([]byte, error) {
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		return nil, errors.New("JWT_SECRET environment variable is required")
 	}
-	return jwtSecret, nil
+	if len(secret) < 32 {
+		return nil, errors.New("JWT_SECRET must be at least 32 characters long for security")
+	}
+	if err := checkSecretEntropy(secret); err != nil {
+		return nil, fmt.Errorf("JWT_SECRET validation failed: %w. Generate a secure secret with: openssl rand -base64 32", err)
+	}
+	return []byte(secret), nil
 }
+
+// getJWTSecret returns the JWT secret, loading it if necessary
+var getJWTSecret = sync.OnceValues(loadJWTSecret)
 
 // Claims represents JWT claims
 type Claims struct {
 	UserID  uint `json:"user_id"`
 	IsAdmin bool `json:"is_admin"`
+	// TokenVersion is models.User.TokenVersion when the token was issued.
+	TokenVersion uint `json:"token_version,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -100,16 +91,18 @@ func CheckPassword(hashedPassword, password string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
 }
 
-// GenerateToken generates a JWT token for a user
-func GenerateToken(userID uint, isAdmin bool) (string, error) {
+// GenerateToken generates a JWT token for a user. tokenVersion is the user's
+// current models.User.TokenVersion.
+func GenerateToken(userID uint, isAdmin bool, tokenVersion uint) (string, error) {
 	secret, err := getJWTSecret()
 	if err != nil {
 		return "", err
 	}
 
 	claims := Claims{
-		UserID:  userID,
-		IsAdmin: isAdmin,
+		UserID:       userID,
+		IsAdmin:      isAdmin,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

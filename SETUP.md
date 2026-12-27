@@ -24,7 +24,7 @@ cd go-volunteer-media
 docker compose up -d postgres_dev
 
 # 3. In one terminal, start the backend
-go run cmd/api/main.go
+go run ./cmd/api
 
 # 4. In another terminal, start the frontend
 cd frontend
@@ -68,7 +68,7 @@ ENV=development
 PORT=8080
 
 # JWT Secret (CHANGE THIS IN PRODUCTION!)
-JWT_SECRET=your-secret-key-change-in-production
+JWT_SECRET=<output of: openssl rand -base64 32>
 
 # Database Configuration
 DB_HOST=localhost
@@ -135,7 +135,7 @@ If email is not configured, the application will start normally but password res
 go mod download
 
 # Run the application
-go run cmd/api/main.go
+go run ./cmd/api
 ```
 
 The backend will:
@@ -278,7 +278,7 @@ docker run -d \
   -e ENV=production \
   -e DB_HOST=your-database-host \
   -e DB_PASSWORD=your-secure-password \
-  -e JWT_SECRET=your-secret-key \
+  -e JWT_SECRET="$(openssl rand -base64 32)" \
   --name volunteer-media \
   volunteer-media:latest
 ```

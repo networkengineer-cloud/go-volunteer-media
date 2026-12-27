@@ -195,6 +195,7 @@ const ProtocolPdfViewer: React.FC<ProtocolPdfViewerProps> = ({ blob, fileName })
       <div className="protocol-pdf-controls">
         <div className="pdf-zoom-controls">
           <button
+            type="button"
             onClick={handleZoomOut}
             disabled={scale <= 0.5}
             aria-label="Zoom out"
@@ -208,6 +209,7 @@ const ProtocolPdfViewer: React.FC<ProtocolPdfViewerProps> = ({ blob, fileName })
           </button>
           <span className="zoom-level">{Math.round(scale * 100)}%</span>
           <button
+            type="button"
             onClick={handleZoomIn}
             disabled={scale >= 3.0}
             aria-label="Zoom in"
@@ -222,6 +224,7 @@ const ProtocolPdfViewer: React.FC<ProtocolPdfViewerProps> = ({ blob, fileName })
           </button>
           {scale !== 1.0 && (
             <button
+              type="button"
               onClick={handleResetZoom}
               aria-label="Reset zoom"
               className="btn-reset-zoom"

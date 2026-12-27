@@ -135,7 +135,7 @@ func (l *Logger) WithContext(ctx context.Context) *Logger {
 
 	// Extract OTel trace/span IDs, if there's a valid active span. This
 	// intentionally checks IsValid(), not IsSampled(): even an unsampled
-	// span has a real trace ID worth attaching for correlation in Axiom.
+	// span has a real trace ID worth attaching for correlation in Grafana Cloud.
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
 		fields["trace_id"] = sc.TraceID().String()
 		fields["span_id"] = sc.SpanID().String()
@@ -176,12 +176,13 @@ func (l *Logger) log(level Level, msg string, err error) {
 
 	// Extract request_id, user_id, trace_id, and span_id to top level for
 	// easier querying, then exclude them from Fields below so they aren't
-	// shipped to Axiom twice per log line.
+	// shipped to Grafana Cloud twice per log line.
 	if reqID, ok := l.fields["request_id"].(string); ok {
 		entry.RequestID = reqID
 	}
-	if userID, ok := l.fields["user_id"].(string); ok {
-		entry.UserID = userID
+	// A number in most callers, including every audit event.
+	if userID := l.fields["user_id"]; userID != nil {
+		entry.UserID = fmt.Sprint(userID)
 	}
 	if traceID, ok := l.fields["trace_id"].(string); ok {
 		entry.TraceID = traceID
@@ -215,6 +216,9 @@ func (l *Logger) log(level Level, msg string, err error) {
 	} else {
 		// Simple text format
 		output = fmt.Sprintf("[%s] %s: %s", entry.Timestamp, entry.Level, entry.Message)
+		if entry.UserID != "" {
+			output += " user_id=" + entry.UserID
+		}
 		if len(entry.Fields) > 0 {
 			output += fmt.Sprintf(" %v", entry.Fields)
 		}
@@ -225,7 +229,7 @@ func (l *Logger) log(level Level, msg string, err error) {
 
 	emitOtelRecord(l.ctx, level, msg, err, l.fields)
 
-	fmt.Fprintln(l.output, output)
+	_, _ = fmt.Fprintln(l.output, output)
 
 	// Exit on FATAL. os.Exit skips deferred functions, so anything that must
 	// flush on a fatal error (e.g. telemetry.Shutdown) runs via the
@@ -371,10 +375,7 @@ func InitFromEnv() {
 
 	// Check log format from environment
 	formatStr := os.Getenv("LOG_FORMAT")
-	jsonFormat := true
-	if strings.ToLower(formatStr) == "text" {
-		jsonFormat = false
-	}
+	jsonFormat := strings.ToLower(formatStr) != "text"
 
 	// Create new default logger with environment configuration
 	defaultLogger = New(level, os.Stdout, jsonFormat)
@@ -412,7 +413,7 @@ var otelLogger = global.Logger(otelLoggerName)
 // ctx falls back to context.Background() rather than skipping the record:
 // callers like Fatal (which run on the package-level default logger, never
 // WithContext'd) must still have their record considered for export — a
-// crash reported with no active span is still worth sending to Axiom, it
+// crash reported with no active span is still worth sending to Grafana Cloud, it
 // just won't carry trace/span correlation.
 func emitOtelRecord(ctx context.Context, level Level, msg string, err error, fields map[string]interface{}) {
 	if ctx == nil {

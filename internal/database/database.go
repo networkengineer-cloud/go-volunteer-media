@@ -1,14 +1,18 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/telemetry"
 	"github.com/uptrace/opentelemetry-go-extra/otelgorm"
 	"gorm.io/driver/postgres"
@@ -60,8 +64,10 @@ func init() {
 	time.Local = time.UTC
 }
 
-// Initialize creates and returns a database connection
-func Initialize() (*gorm.DB, error) {
+// open connects to the configured database. settings are Postgres settings for
+// every connection of the pool, as "name=value" pairs. Running SET instead would
+// change only the one connection it happened to run on.
+func open(settings string) (*gorm.DB, error) {
 	dbHost := os.Getenv("DB_HOST")
 	dbPort := os.Getenv("DB_PORT")
 	dbUser := os.Getenv("DB_USER")
@@ -101,8 +107,8 @@ func Initialize() (*gorm.DB, error) {
 	}
 
 	// Add connection timeout to prevent hanging if database is unreachable
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=10",
-		dbHost, dbPort, dbUser, dbPassword, dbName, dbSSLMode)
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=10 %s",
+		dbHost, dbPort, dbUser, dbPassword, dbName, dbSSLMode, settings)
 
 	// Configure GORM logger level via env var to control verbosity
 	// Accepted values: silent, error, warn, info
@@ -126,6 +132,37 @@ func Initialize() (*gorm.DB, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
+	}
+	return db, nil
+}
+
+// migrationLockTimeout is how long an upgrade waits for a lock on a table before
+// startup fails. Queries on the table queue behind the wait.
+const migrationLockTimeout = "30s"
+
+// Migrate runs RunMigrations on connections of its own. The time limit on
+// queries doesn't apply to them, because building an index or filling a column
+// can take longer than any query should.
+func Migrate() error {
+	db, err := open("statement_timeout=0 lock_timeout=" + migrationLockTimeout)
+	if err != nil {
+		return err
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("failed to get database instance: %w", err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	return RunMigrations(db)
+}
+
+// Initialize creates and returns a database connection
+func Initialize() (*gorm.DB, error) {
+	// Ends a query that runs too long, so that it can't tie up the database
+	statementTimeoutSeconds := getEnvAsInt("DB_STATEMENT_TIMEOUT_SECONDS", 30)
+	db, err := open(fmt.Sprintf("statement_timeout=%ds", statementTimeoutSeconds))
+	if err != nil {
+		return nil, err
 	}
 
 	// Tracing is an observability nicety, not a startup requirement — a
@@ -165,11 +202,6 @@ func Initialize() (*gorm.DB, error) {
 	// SetConnMaxIdleTime sets the maximum amount of time a connection may be idle
 	connMaxIdleTimeMinutes := getEnvAsInt("DB_CONN_MAX_IDLE_TIME_MINUTES", 10)
 	sqlDB.SetConnMaxIdleTime(time.Duration(connMaxIdleTimeMinutes) * time.Minute)
-
-	// Add statement timeout for query security (prevent long-running queries)
-	// This is a PostgreSQL-specific setting that prevents queries from running indefinitely
-	statementTimeoutSeconds := getEnvAsInt("DB_STATEMENT_TIMEOUT_SECONDS", 30)
-	db.Exec(fmt.Sprintf("SET statement_timeout = '%ds'", statementTimeoutSeconds))
 
 	logging.WithFields(map[string]interface{}{
 		"max_idle_conns":            maxIdleConns,
@@ -211,6 +243,14 @@ func RunMigrations(db *gorm.DB) error {
 		logging.WithField("error", err.Error()).Warn("Failed to drop legacy indexes (may not exist)")
 	}
 
+	if err := excludePublicIDFromAutoMigrate(db); err != nil {
+		return err
+	}
+
+	if err := addColumnsToBusyTables(db); err != nil {
+		return err
+	}
+
 	err := db.AutoMigrate(
 		&models.User{},
 		&models.Group{},
@@ -236,6 +276,11 @@ func RunMigrations(db *gorm.DB) error {
 		&models.APIToken{},
 		&models.ShiftSlot{},
 		&models.ShiftCoverageRequest{},
+		&models.PendingScheduleChange{},
+		&models.RateLimitCounter{},
+		&models.LoginAttempt{},
+		&models.MCPGrant{},
+		&models.MCPToken{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
@@ -243,8 +288,15 @@ func RunMigrations(db *gorm.DB) error {
 
 	logging.Info("Migrations completed successfully")
 
+	// Add users.public_id, give every user one and enforce it. Startup must not
+	// continue with users that lack one.
+	if err := migrateUserPublicIDs(db); err != nil {
+		return err
+	}
+
 	// CRITICAL: Fix NULL group_ids and add NOT NULL constraint AFTER AutoMigrate
-	// AutoMigrate allows NULL values, so we fix them here, then add the constraint
+	// AutoMigrate never adds NOT NULL to an existing column, so a database from
+	// before the constraint is fixed here. Does nothing once it is in place.
 	if err := fixAndEnforceGroupIDConstraints(db); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to fix group_id constraints (may be first run)")
 	}
@@ -295,6 +347,233 @@ func RunMigrations(db *gorm.DB) error {
 	}
 
 	return nil
+}
+
+// upgradeLockTimeout is how long one attempt at an upgrade waits for its lock on
+// a table. Other queries on the table queue behind the wait, so it is short, and
+// the pause between attempts lets them through. Together the attempts outlast a
+// transaction of about a minute and a half.
+const (
+	upgradeLockTimeout  = time.Second
+	upgradeLockPause    = 2 * time.Second
+	upgradeLockAttempts = 30
+)
+
+// retryUpgrade runs upgrade in a transaction that gives up on a lock after
+// upgradeLockTimeout, and tries again until it gets it. Before each attempt it
+// asks done whether there is anything left to do: ALTER TABLE takes an exclusive
+// lock even when it changes nothing. what names the column in errors and logs.
+func retryUpgrade(db *gorm.DB, what string, done func(*gorm.DB) (bool, error), upgrade func(*gorm.DB) error) error {
+	for attempt := 1; ; attempt++ {
+		ok, err := done(db)
+		if err == nil && !ok {
+			err = db.Transaction(func(tx *gorm.DB) error {
+				if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", upgradeLockTimeout.Milliseconds())).Error; err != nil {
+					return fmt.Errorf("set lock timeout: %w", err)
+				}
+				return upgrade(tx)
+			})
+		}
+		if err == nil {
+			return nil
+		}
+		if !isLockTimeout(err) || attempt == upgradeLockAttempts {
+			return fmt.Errorf("failed to migrate %s: %w", what, err)
+		}
+		logging.WithFields(map[string]interface{}{"attempt": attempt, "column": what}).Warn("The table is in use, retrying the migration")
+		time.Sleep(upgradeLockPause)
+	}
+}
+
+// newColumns are columns added to tables that are in use while a new version
+// starts. Each must be exactly what AutoMigrate makes of its model field.
+var newColumns = []struct {
+	table, column string
+	steps         []string
+}{
+	{"users", "token_version", []string{
+		"ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version bigint NOT NULL DEFAULT 0",
+	}},
+	{"announcements", "group_id", []string{
+		"ALTER TABLE announcements ADD COLUMN IF NOT EXISTS group_id bigint",
+		"CREATE INDEX IF NOT EXISTS idx_announcements_group_id ON announcements(group_id)",
+	}},
+	{"animal_comments", "image_urls", []string{
+		"ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS image_urls jsonb",
+	}},
+	{"comment_histories", "image_urls", []string{
+		"ALTER TABLE comment_histories ADD COLUMN IF NOT EXISTS image_urls jsonb",
+	}},
+	{"animal_images", "upload_key", []string{
+		"ALTER TABLE animal_images ADD COLUMN IF NOT EXISTS upload_key text",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_animal_images_upload_key ON animal_images(user_id, upload_key) WHERE deleted_at IS NULL",
+	}},
+}
+
+// addColumnsToBusyTables adds newColumns to an existing Postgres database.
+// AutoMigrate would too, but its ALTER TABLE waits for the lock without a limit
+// of its own, and behind a long transaction such as a backup that blocks every
+// query on the table. It runs before AutoMigrate, which then has nothing to add,
+// and leaves tables that don't exist yet to it.
+func addColumnsToBusyTables(db *gorm.DB) error {
+	if db.Name() != "postgres" {
+		return nil
+	}
+	for _, add := range newColumns {
+		done := func(db *gorm.DB) (bool, error) {
+			var ok bool
+			err := db.Raw(`
+				SELECT to_regclass(@table) IS NULL OR EXISTS (
+					SELECT FROM pg_attribute
+					WHERE attrelid = to_regclass(@table) AND attname = @column AND NOT attisdropped
+				)`, map[string]interface{}{"table": add.table, "column": add.column}).Scan(&ok).Error
+			return ok, err
+		}
+		err := retryUpgrade(db, add.table+"."+add.column, done, func(tx *gorm.DB) error {
+			for _, step := range add.steps {
+				if err := tx.Exec(step).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// publicIDBackfillBatch is how many users one UPDATE of the backfill covers.
+// The table is locked meanwhile, so a round trip per user would be slow.
+const publicIDBackfillBatch = 1000
+
+// excludePublicIDFromAutoMigrate leaves users.public_id on Postgres to
+// migrateUserPublicIDs. AutoMigrate would drop the column's NOT NULL and
+// default on every start, because the model tag can't declare them: SQLite,
+// used in tests, has no gen_random_uuid(). On SQLite AutoMigrate still adds
+// the column.
+func excludePublicIDFromAutoMigrate(db *gorm.DB) error {
+	if db.Name() != "postgres" {
+		return nil
+	}
+	// The parsed schema is cached on db, so AutoMigrate sees this change.
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(&models.User{}); err != nil {
+		return fmt.Errorf("failed to parse the user model: %w", err)
+	}
+	field := stmt.Schema.LookUpField("PublicID")
+	if field == nil {
+		return errors.New("the user model has no PublicID field")
+	}
+	field.IgnoreMigration = true
+	return nil
+}
+
+// migrateUserPublicIDs makes sure users.public_id exists, is filled for every
+// user (soft-deleted ones included, so they have one if restored) and is
+// enforced. It runs after AutoMigrate has created the table.
+//
+// On Postgres it only reads the catalog once that is done: ALTER TABLE takes an
+// exclusive lock even when it changes nothing, and behind a long transaction
+// that would block every query on users at each start.
+func migrateUserPublicIDs(db *gorm.DB) error {
+	if db.Name() != "postgres" {
+		if err := db.Transaction(backfillUserPublicIDs); err != nil {
+			return fmt.Errorf("failed to migrate users.public_id: %w", err)
+		}
+		return nil
+	}
+
+	return retryUpgrade(db, "users.public_id", userPublicIDsEnforced, upgradeUserPublicIDs)
+}
+
+// userPublicIDsEnforced reports whether users.public_id has its NOT NULL,
+// default and unique index. NOT NULL also means that every user has a value.
+func userPublicIDsEnforced(db *gorm.DB) (bool, error) {
+	var enforced bool
+	err := db.Raw(`
+		SELECT EXISTS (
+			SELECT FROM pg_attribute a
+			JOIN pg_index i ON i.indrelid = a.attrelid
+			WHERE a.attrelid = to_regclass('users') AND a.attname = 'public_id'
+				AND a.attnotnull AND a.atthasdef
+				AND i.indexrelid = to_regclass('idx_users_public_id')
+				AND i.indisunique AND i.indisvalid
+		)
+	`).Scan(&enforced).Error
+	if err != nil {
+		return false, fmt.Errorf("check column: %w", err)
+	}
+	return enforced, nil
+}
+
+// upgradeUserPublicIDs must run in a transaction (see retryUpgrade). Its first ALTER locks users
+// until commit, so other app versions see either no column or a finished one,
+// and replicas starting together take turns. Each step can be repeated.
+func upgradeUserPublicIDs(tx *gorm.DB) error {
+	for _, step := range []string{
+		"ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id uuid",
+		// The previous app version keeps running during a deploy and inserts
+		// users without a public_id; the default covers those.
+		"ALTER TABLE users ALTER COLUMN public_id SET DEFAULT gen_random_uuid()",
+	} {
+		if err := tx.Exec(step).Error; err != nil {
+			return fmt.Errorf("add column: %w", err)
+		}
+	}
+	if err := backfillUserPublicIDs(tx); err != nil {
+		return err
+	}
+	if err := tx.Exec("ALTER TABLE users ALTER COLUMN public_id SET NOT NULL").Error; err != nil {
+		return fmt.Errorf("set not null: %w", err)
+	}
+	return nil
+}
+
+// backfillUserPublicIDs fills missing public_ids and adds the unique index.
+func backfillUserPublicIDs(tx *gorm.DB) error {
+	var userIDs []uint
+	if err := tx.Raw("SELECT id FROM users WHERE public_id IS NULL").Scan(&userIDs).Error; err != nil {
+		return fmt.Errorf("find users to backfill: %w", err)
+	}
+	// Postgres takes untyped parameters in VALUES as text; SQLite has no uuid type.
+	row := "(?, ?)"
+	if tx.Name() == "postgres" {
+		row = "(?::bigint, ?::uuid)"
+	}
+	for batch := range slices.Chunk(userIDs, publicIDBackfillBatch) {
+		values := make([]any, 0, 2*len(batch))
+		for _, userID := range batch {
+			publicID, err := uuid.NewRandom()
+			if err != nil {
+				return fmt.Errorf("generate id: %w", err)
+			}
+			values = append(values, userID, publicID)
+		}
+		// Raw SQL: the model field is create-only, and this must not touch
+		// updated_at. column1 and column2 are what both databases call the
+		// columns of VALUES.
+		rows := strings.Repeat(row+", ", len(batch)-1) + row
+		if err := tx.Exec("UPDATE users SET public_id = v.column2 FROM (VALUES "+rows+") AS v "+
+			"WHERE users.id = v.column1 AND users.public_id IS NULL", values...).Error; err != nil {
+			return fmt.Errorf("backfill users: %w", err)
+		}
+	}
+	if len(userIDs) > 0 {
+		logging.WithField("count", len(userIDs)).Info("Backfilled public_id for existing users")
+	}
+	if err := tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id)").Error; err != nil {
+		return fmt.Errorf("create unique index: %w", err)
+	}
+	return nil
+}
+
+// isLockTimeout reports whether Postgres gave up waiting because of
+// lock_timeout (SQLSTATE 55P03, lock_not_available).
+func isLockTimeout(err error) bool {
+	var pgErr interface{ SQLState() string }
+	return errors.As(err, &pgErr) && pgErr.SQLState() == "55P03"
 }
 
 // fixAndEnforceGroupIDConstraints fixes NULL group_ids in tag tables and adds NOT NULL constraint
@@ -446,6 +725,20 @@ func quoteIdentifier(name string) string {
 	return `"` + name + `"`
 }
 
+// addMissingColumns runs addSQL only if the table lacks one of the columns.
+// ADD COLUMN IF NOT EXISTS takes an ACCESS EXCLUSIVE lock even when the column
+// is there, and migrations run on every start, so without this check a restart
+// could block all queries on the table behind a long transaction. addSQL still
+// needs IF NOT EXISTS: another replica may add the columns after the check.
+func addMissingColumns(db *gorm.DB, table, addSQL string, columns ...string) error {
+	for _, column := range columns {
+		if !db.Migrator().HasColumn(table, column) {
+			return db.Exec(addSQL).Error
+		}
+	}
+	return nil
+}
+
 // createCustomIndexes creates custom indexes that GORM doesn't support via struct tags
 // This includes functional indexes and partial indexes for performance optimization
 func createCustomIndexes(db *gorm.DB) error {
@@ -550,7 +843,7 @@ func createCustomIndexes(db *gorm.DB) error {
 			)
 		) STORED
 	`
-	if err := db.Exec(animalSearchVectorQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animals", animalSearchVectorQuery, "search_vector"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add search_vector column to animals")
 	} else {
 		logging.Info("Ensured animals.search_vector column exists")
@@ -583,7 +876,7 @@ func createCustomIndexes(db *gorm.DB) error {
 		ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS search_vector tsvector
 		GENERATED ALWAYS AS (to_tsvector('english', coalesce(content, ''))) STORED
 	`
-	if err := db.Exec(commentSearchVectorQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animal_comments", commentSearchVectorQuery, "search_vector"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add search_vector column to animal_comments")
 	} else {
 		logging.Info("Ensured animal_comments.search_vector column exists")
@@ -616,13 +909,13 @@ func createCustomIndexes(db *gorm.DB) error {
 	// before this function, before the vector extension exists).
 	//
 	// Unlike the STORED generated tsvector columns above, adding a plain
-	// nullable vector column is metadata-only — no table rewrite, no
-	// ACCESS EXCLUSIVE lock, no maintenance-window concern.
+	// nullable vector column is metadata-only — no table rewrite, so the
+	// ACCESS EXCLUSIVE lock is brief and needs no maintenance window.
 	animalEmbeddingColumnsQuery := fmt.Sprintf(`
 		ALTER TABLE animals ADD COLUMN IF NOT EXISTS embedding vector(%d);
 		ALTER TABLE animals ADD COLUMN IF NOT EXISTS embedding_updated_at timestamptz
 	`, vectorEmbeddingDimension)
-	if err := db.Exec(animalEmbeddingColumnsQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animals", animalEmbeddingColumnsQuery, "embedding", "embedding_updated_at"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add embedding columns to animals (is the pgvector extension available?)")
 	} else {
 		logging.Info("Ensured animals.embedding/embedding_updated_at columns exist")
@@ -641,7 +934,7 @@ func createCustomIndexes(db *gorm.DB) error {
 		ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS embedding vector(%d);
 		ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS embedding_updated_at timestamptz
 	`, vectorEmbeddingDimension)
-	if err := db.Exec(commentEmbeddingColumnsQuery).Error; err != nil {
+	if err := addMissingColumns(db, "animal_comments", commentEmbeddingColumnsQuery, "embedding", "embedding_updated_at"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add embedding columns to animal_comments (is the pgvector extension available?)")
 	} else {
 		logging.Info("Ensured animal_comments.embedding/embedding_updated_at columns exist")
@@ -667,7 +960,7 @@ func createCustomIndexes(db *gorm.DB) error {
 			to_tsvector('english', coalesce(title, '') || ' ' || coalesce(content, ''))
 		) STORED
 	`
-	if err := db.Exec(updateSearchVectorQuery).Error; err != nil {
+	if err := addMissingColumns(db, "updates", updateSearchVectorQuery, "search_vector"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add search_vector column to updates")
 	} else {
 		logging.Info("Ensured updates.search_vector column exists")
@@ -686,7 +979,7 @@ func createCustomIndexes(db *gorm.DB) error {
 		ALTER TABLE updates ADD COLUMN IF NOT EXISTS embedding vector(%d);
 		ALTER TABLE updates ADD COLUMN IF NOT EXISTS embedding_updated_at timestamptz
 	`, vectorEmbeddingDimension)
-	if err := db.Exec(updateEmbeddingColumnsQuery).Error; err != nil {
+	if err := addMissingColumns(db, "updates", updateEmbeddingColumnsQuery, "embedding", "embedding_updated_at"); err != nil {
 		logging.WithField("error", err.Error()).Warn("Failed to add embedding columns to updates (is the pgvector extension available?)")
 	} else {
 		logging.Info("Ensured updates.embedding/embedding_updated_at columns exist")
@@ -1038,6 +1331,13 @@ func createDefaultSiteSettings(db *gorm.DB) error {
 		{
 			Key:   "hero_image_url",
 			Value: "", // Empty by default - admin should upload an image
+		},
+		{
+			// Seeded from SHELTER_TIMEZONE, else America/Chicago - the zone
+			// the weekly reminder and effective dates used before this
+			// setting existed. Admins change it in Site Settings.
+			Key:   shelterclock.SettingKey,
+			Value: shelterclock.DefaultZoneName(),
 		},
 	}
 

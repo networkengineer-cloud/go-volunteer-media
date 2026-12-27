@@ -442,7 +442,7 @@ export const ScriptViewer: React.FC<ScriptViewerProps> = ({ script, canEdit, onE
       <div className="script-viewer">
         <div
           className="script-docx-body"
-          // eslint-disable-next-line react/no-danger
+          // htmlContent is the sanitized output of the docx conversion above.
           dangerouslySetInnerHTML={{ __html: viewState.htmlContent }}
         />
         {canEdit && (

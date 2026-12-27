@@ -82,10 +82,11 @@ crash.log
 crash.*.log
 
 # Claude AI
-# Project guidance (CLAUDE.md) and skills are tracked and shared.
+# Project guidance (CLAUDE.md), skills and settings.json are tracked and shared.
 # Local settings and worktrees are not.
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 
 .worktrees/
 

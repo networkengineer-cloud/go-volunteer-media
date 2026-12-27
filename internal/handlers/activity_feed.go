@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -27,10 +29,11 @@ type ActivityItem struct {
 	Type           string                  `json:"type"` // "comment", "announcement", "coverage_request"
 	CreatedAt      time.Time               `json:"created_at"`
 	UserID         uint                    `json:"user_id"`
-	User           *models.User            `json:"user,omitempty"`
+	User           *models.Author          `json:"user,omitempty"`
 	Content        string                  `json:"content"`
 	Title          string                  `json:"title,omitempty"` // For announcements
 	ImageURL       string                  `json:"image_url,omitempty"`
+	ImageURLs      models.ImageList        `json:"image_urls,omitempty"`      // Notes with more than one image
 	AnimalID       *uint                   `json:"animal_id,omitempty"`       // For comments
 	Animal         *models.Animal          `json:"animal,omitempty"`          // For comments
 	Tags           []models.CommentTag     `json:"tags,omitempty"`            // For comments
@@ -51,11 +54,11 @@ type CoverageRequestShift struct {
 	// scheduleGrid.ts's formatDateLabel/dayOfWeekFromIso (fed a "date"
 	// string with a literal "T00:00:00Z" appended) would then double-suffix
 	// into an invalid date string.
-	Date          string       `json:"date"`
-	Hour          int          `json:"hour"`
-	Status        string       `json:"status"`
-	Priority      string       `json:"priority"`
-	ClaimedByUser *models.User `json:"claimed_by_user,omitempty"`
+	Date          string         `json:"date"`
+	Hour          int            `json:"hour"`
+	Status        string         `json:"status"`
+	Priority      string         `json:"priority"`
+	ClaimedByUser *models.Author `json:"claimed_by_user,omitempty"`
 }
 
 // ActivityFeedSummary provides quick stats about concerns
@@ -154,16 +157,50 @@ func groupCoverageRequests(requests []models.ShiftCoverageRequest) [][]models.Sh
 	return groups
 }
 
+// isSessionSQL is true for a comment with any field of a session report, and
+// null-safe for one without metadata. The date alone doesn't count: the form
+// fills it in by itself. Empty fields are left out of the document
+// (SessionMetadata's omitempty), so a key that is there has a value. Keep in
+// step with hasSessionFields in the frontend's NoteCard.tsx.
+const isSessionSQL = `COALESCE(
+	animal_comments.metadata->>'session_goal',
+	animal_comments.metadata->>'session_outcome',
+	animal_comments.metadata->>'behavior_notes',
+	animal_comments.metadata->>'medical_notes',
+	animal_comments.metadata->>'session_rating',
+	animal_comments.metadata->>'other_notes',
+	animal_comments.metadata->>'session_start_time',
+	animal_comments.metadata->>'session_end_time'
+) IS NOT NULL`
+
+const isQuickNoteSQL = "NOT (" + isSessionSQL + ")"
+
+// parseFeedDate reads a from/to filter: an instant (RFC3339), or a plain
+// YYYY-MM-DD, which is that whole day at the shelter. Anything else is no filter.
+func parseFeedDate(value string, loc *time.Location, endOfDay bool) *time.Time {
+	if t, err := time.Parse(time.RFC3339, value); err == nil {
+		return &t
+	}
+	t, err := time.ParseInLocation("2006-01-02", value, loc)
+	if err != nil {
+		return nil
+	}
+	if endOfDay {
+		// Just before the next midnight, because the queries compare with <=.
+		// AddDate rather than 24 hours: a day the clocks change isn't that long.
+		t = t.AddDate(0, 0, 1).Add(-time.Nanosecond)
+	}
+	return &t
+}
+
 // GetGroupActivityFeed returns a unified activity feed combining updates/announcements and comments
 func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
 		// Check group access
-		if !checkGroupAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -187,7 +224,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Get filter parameters
-		filterType := c.Query("type")     // all, comments, announcements
+		filterType := c.Query("type")     // all, comments (or only its sessions, quick_notes), announcements, coverage_requests
 		filterAnimal := c.Query("animal") // animal ID
 		filterTags := c.Query("tags")     // comma-separated tag names
 		filterRating := c.Query("rating") // 1-5 or "poor" (1-2)
@@ -197,38 +234,11 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		// Initialize with empty slice to ensure we never return nil
 		activityItems := make([]ActivityItem, 0)
 
-		// Parse date filters. GroupPage.tsx's date-range filter is backed by
-		// native <input type="date"> fields, which hand back a plain
-		// YYYY-MM-DD string (no reformatting) - not RFC3339. Accepting only
-		// RFC3339 here made the filter a silent no-op for every real user:
-		// time.Parse(time.RFC3339, "2024-01-15") fails, the error was
-		// swallowed, and dateFrom/dateTo just stayed nil. RFC3339 is still
-		// tried first and accepted as-is, in case some other caller sends a
-		// precise instant.
 		var dateFrom, dateTo *time.Time
-		if filterDateFrom != "" {
-			if t, err := time.Parse(time.RFC3339, filterDateFrom); err == nil {
-				dateFrom = &t
-			} else if t, err := time.Parse("2006-01-02", filterDateFrom); err == nil {
-				dateFrom = &t
-			}
-		}
-		if filterDateTo != "" {
-			if t, err := time.Parse(time.RFC3339, filterDateTo); err == nil {
-				dateTo = &t
-			} else if t, err := time.Parse("2006-01-02", filterDateTo); err == nil {
-				// A day-only bound has no time component of its own, so
-				// "to 2024-01-15" has to mean "through the end of the
-				// 15th" - matching what a user picking that day in a date
-				// picker expects - not just its first instant (00:00),
-				// which would exclude the entire day. Advancing to one
-				// nanosecond before the next day keeps the existing
-				// `created_at <= dateTo` comparisons below inclusive of
-				// every moment on the selected day, with no changes
-				// needed at either of those call sites.
-				t = t.Add(24*time.Hour - time.Nanosecond)
-				dateTo = &t
-			}
+		if filterDateFrom != "" || filterDateTo != "" {
+			loc := shelterclock.Location(db)
+			dateFrom = parseFeedDate(filterDateFrom, loc, false)
+			dateTo = parseFeedDate(filterDateTo, loc, true)
 		}
 
 		// totalAnnouncements/totalComments are true counts, independent of
@@ -275,7 +285,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 					Type:      "announcement",
 					CreatedAt: update.CreatedAt,
 					UserID:    update.UserID,
-					User:      &update.User,
+					User:      update.User.AsAuthor(),
 					Content:   update.Content,
 					Title:     update.Title,
 					ImageURL:  update.ImageURL,
@@ -290,7 +300,17 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		// ShiftCoverageRequest has none of them either. Cancelled requests
 		// are excluded outright - a cancelled request isn't something that
 		// happened, from the feed's point of view.
-		if coverageRequestsFeedEnabled() && (filterType == "" || filterType == "all" || filterType == "coverage_requests") && filterTags == "" && filterRating == "" && filterAnimal == "" {
+		showCoverageRequests := coverageRequestsFeedEnabled() && (filterType == "" || filterType == "all" || filterType == "coverage_requests") && filterTags == "" && filterRating == "" && filterAnimal == ""
+		if showCoverageRequests {
+			// A group that turned scheduling off has no use for its old requests.
+			var scheduling int64
+			if err := db.Model(&models.Group{}).Where("id = ? AND scheduling_enabled = ?", groupID, true).Count(&scheduling).Error; err != nil {
+				respondInternalErrorUnlessCanceled(c, err, "Failed to fetch coverage requests")
+				return
+			}
+			showCoverageRequests = scheduling > 0
+		}
+		if showCoverageRequests {
 			var coverageRequests []models.ShiftCoverageRequest
 			query := db.Where("group_id = ? AND status != ?", groupID, models.CoverageRequestCancelled)
 
@@ -329,7 +349,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 						Hour:          req.Hour,
 						Status:        string(req.Status),
 						Priority:      req.Priority,
-						ClaimedByUser: req.ClaimedByUser,
+						ClaimedByUser: req.ClaimedByUser.AsAuthor(),
 					})
 				}
 				activityItems = append(activityItems, ActivityItem{
@@ -337,7 +357,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 					Type:           "coverage_request",
 					CreatedAt:      first.CreatedAt,
 					UserID:         first.RequestedByUserID,
-					User:           &first.RequestedByUser,
+					User:           first.RequestedByUser.AsAuthor(),
 					CoverageShifts: shifts,
 				})
 			}
@@ -346,7 +366,8 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 		var totalComments int64
 
 		// Fetch comments if not filtering for announcements only
-		if filterType == "" || filterType == "all" || filterType == "comments" {
+		if filterType == "" || filterType == "all" || filterType == "comments" ||
+			filterType == "sessions" || filterType == "quick_notes" {
 			// First get all animals in this group
 			var animals []models.Animal
 			animalQuery := db.Where("group_id = ?", groupID)
@@ -372,12 +393,20 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 			if len(animalIDs) > 0 {
 				commentQuery := db.Where("animal_id IN ?", animalIDs)
 
-				// Apply date filters
+				// Apply date filters. With the table's name, because
+				// applyTagFilter joins one that has a created_at too.
 				if dateFrom != nil {
-					commentQuery = commentQuery.Where("created_at >= ?", dateFrom)
+					commentQuery = commentQuery.Where("animal_comments.created_at >= ?", dateFrom)
 				}
 				if dateTo != nil {
-					commentQuery = commentQuery.Where("created_at <= ?", dateTo)
+					commentQuery = commentQuery.Where("animal_comments.created_at <= ?", dateTo)
+				}
+
+				switch filterType {
+				case "sessions":
+					commentQuery = commentQuery.Where(isSessionSQL)
+				case "quick_notes":
+					commentQuery = commentQuery.Where(isQuickNoteSQL)
 				}
 
 				// Apply tag filter if specified
@@ -490,9 +519,10 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 						Type:      "comment",
 						CreatedAt: comment.CreatedAt,
 						UserID:    comment.UserID,
-						User:      &comment.User,
+						User:      comment.User.AsAuthor(),
 						Content:   comment.Content,
 						ImageURL:  comment.ImageURL,
+						ImageURLs: comment.ImageURLs,
 						AnimalID:  &comment.AnimalID,
 						Animal:    &animal,
 						Tags:      comment.Tags,
@@ -544,6 +574,8 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 			"offset":  offset,
 			"hasMore": hasMore,
 			"summary": summary,
+			// So the frontend offers a filter for them only where they show up.
+			"includes_coverage_requests": coverageRequestsFeedEnabled(),
 		})
 	}
 }

@@ -71,7 +71,7 @@ async function main() {
       AUTH_RATE_LIMIT_PER_MINUTE: process.env.AUTH_RATE_LIMIT_PER_MINUTE ?? '1000',
     };
 
-    backendProcess = spawnChild('go', ['run', 'cmd/api/main.go'], repoRoot, env);
+    backendProcess = spawnChild('go', ['run', './cmd/api'], repoRoot, env);
     await waitForUrl(backendHealth, 120000);
   }
 

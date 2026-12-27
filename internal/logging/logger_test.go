@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -90,9 +92,11 @@ func TestLogger_WithContext(t *testing.T) {
 	buf := &bytes.Buffer{}
 	logger := New(INFO, buf, true)
 
-	ctx := context.Background()
-	ctx = context.WithValue(ctx, "request_id", "req-123")
-	ctx = context.WithValue(ctx, "user_id", uint(456))
+	// The request ID and user ID reach WithContext through gin's context,
+	// whose Value() serves keys set with c.Set.
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Set("request_id", "req-123")
+	ctx.Set("user_id", uint(456))
 
 	newLogger := logger.WithContext(ctx)
 
@@ -412,5 +416,23 @@ func TestAuditEventConstants(t *testing.T) {
 		if string(event) == "" {
 			t.Errorf("Expected event %v to have non-empty string value", event)
 		}
+	}
+}
+
+// Audit events pass the user's numeric ID; it must reach the log.
+func TestAuditLogger_JSONIncludesNumericUserID(t *testing.T) {
+	buf := &bytes.Buffer{}
+	oldLogger := defaultLogger
+	defaultLogger = New(INFO, buf, true)
+	defer func() { defaultLogger = oldLogger }()
+
+	LogAuthSuccess(context.Background(), 42, "someone", "192.0.2.1")
+
+	var entry LogEntry
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if entry.UserID != "42" {
+		t.Errorf("user_id: got %q, want 42", entry.UserID)
 	}
 }

@@ -3,8 +3,10 @@ package models
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -15,36 +17,90 @@ const (
 	DefaultSiteDescription = "MyHAWS Volunteer Portal - Internal volunteer management system"
 )
 
-// User represents a user in the system
+// User represents a user in the system.
+//
+// As JSON it is only an Author, whatever the tags below say: most responses
+// that contain a User only name who wrote or uploaded something, and the rest
+// must not reach other volunteers by accident. A response that is meant to
+// carry more (an account, a members list) copies the fields it needs into a
+// type of its own, applying HideEmail and HidePhoneNumber where they matter.
 type User struct {
-	ID                        uint           `gorm:"primaryKey" json:"id"`
-	CreatedAt                 time.Time      `json:"created_at"`
-	UpdatedAt                 time.Time      `json:"updated_at"`
-	DeletedAt                 gorm.DeletedAt `gorm:"index" json:"-"`
-	Username                  string         `gorm:"uniqueIndex;not null" json:"username"`
-	FirstName                 string         `gorm:"default:''" json:"first_name"`
-	LastName                  string         `gorm:"default:''" json:"last_name"`
-	Email                     string         `gorm:"uniqueIndex;not null" json:"email"`
-	Password                  string         `gorm:"not null" json:"-"`
-	IsAdmin                   bool           `gorm:"default:false" json:"is_admin"`
-	PhoneNumber               string         `gorm:"default:''" json:"phone_number"`
-	HideEmail                 bool           `gorm:"default:false" json:"hide_email"`        // User can hide email from non-admins
-	HidePhoneNumber           bool           `gorm:"default:false" json:"hide_phone_number"` // User can hide phone from non-admins
-	DefaultGroupID            *uint          `gorm:"index" json:"default_group_id"`
-	Groups                    []Group        `gorm:"many2many:user_groups;" json:"groups,omitempty"`
-	SkillTags                 []UserSkillTag `gorm:"many2many:user_skill_tag_assignments;" json:"skill_tags,omitempty"`
-	FailedLoginAttempts       int            `gorm:"default:0" json:"-"`
-	LockedUntil               *time.Time     `json:"-"`
-	LastLogin                 *time.Time     `json:"-"`
-	ResetToken                string         `json:"-"`
-	ResetTokenExpiry          *time.Time     `json:"-"`
-	ResetTokenLookup          string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
-	SetupToken                string         `json:"-"`                         // Separate field for initial password setup (invite flow)
-	SetupTokenExpiry          *time.Time     `json:"-"`
-	SetupTokenLookup          string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
-	RequiresPasswordSetup     bool           `gorm:"default:false" json:"-"`    // Flag to prevent login before password setup
-	EmailNotificationsEnabled bool           `gorm:"default:false" json:"email_notifications_enabled"`
-	ShowLengthOfStay          bool           `gorm:"default:false" json:"show_length_of_stay"`
+	ID uint `gorm:"primaryKey" json:"id"`
+	// PublicID is the random identifier to use for a user outside the app,
+	// where the sequential ID would leak. Set once on create and never updated.
+	// On Postgres the database package's migrateUserPublicIDs manages the
+	// column with its NOT NULL, default and unique index, not AutoMigrate, so
+	// changing the type here doesn't change the column. A pointer, so a query
+	// that doesn't select it yields nil rather than an all-zero UUID.
+	PublicID              *uuid.UUID     `gorm:"type:uuid;<-:create" json:"public_id,omitempty"`
+	CreatedAt             time.Time      `json:"created_at"`
+	UpdatedAt             time.Time      `json:"updated_at"`
+	DeletedAt             gorm.DeletedAt `gorm:"index" json:"-"`
+	Username              string         `gorm:"uniqueIndex;not null" json:"username"`
+	FirstName             string         `gorm:"default:''" json:"first_name"`
+	LastName              string         `gorm:"default:''" json:"last_name"`
+	Email                 string         `gorm:"uniqueIndex;not null" json:"email"`
+	Password              string         `gorm:"not null" json:"-"`
+	IsAdmin               bool           `gorm:"default:false" json:"is_admin"`
+	PhoneNumber           string         `gorm:"default:''" json:"phone_number"`
+	HideEmail             bool           `gorm:"default:false" json:"hide_email"`        // User can hide email from non-admins
+	HidePhoneNumber       bool           `gorm:"default:false" json:"hide_phone_number"` // User can hide phone from non-admins
+	DefaultGroupID        *uint          `gorm:"index" json:"default_group_id"`
+	Groups                []Group        `gorm:"many2many:user_groups;" json:"groups,omitempty"`
+	SkillTags             []UserSkillTag `gorm:"many2many:user_skill_tag_assignments;" json:"skill_tags,omitempty"`
+	FailedLoginAttempts   int            `gorm:"default:0" json:"-"` // The column is no longer kept up to date: fillLoginLockouts sets the field from LoginAttempt
+	LockedUntil           *time.Time     `json:"-"`                  // As FailedLoginAttempts
+	LastLogin             *time.Time     `json:"-"`
+	ResetToken            string         `json:"-"`
+	ResetTokenExpiry      *time.Time     `json:"-"`
+	ResetTokenLookup      string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
+	SetupToken            string         `json:"-"`                         // Separate field for initial password setup (invite flow)
+	SetupTokenExpiry      *time.Time     `json:"-"`
+	SetupTokenLookup      string         `gorm:"index;default:''" json:"-"` // Plaintext prefix for indexed token lookup
+	RequiresPasswordSetup bool           `gorm:"default:false" json:"-"`    // Flag to prevent login before password setup
+	// TokenVersion is copied into every JWT issued to the user, and a JWT with
+	// another version is refused. Raising it, as every password change does,
+	// signs the user out everywhere.
+	TokenVersion              uint `gorm:"not null;default:0" json:"-"`
+	EmailNotificationsEnabled bool `gorm:"default:false" json:"email_notifications_enabled"`
+	ShowLengthOfStay          bool `gorm:"default:false" json:"show_length_of_stay"`
+}
+
+// Author is a user as shown on something they wrote, uploaded, requested or
+// claimed: enough to name them and link to their profile. Any member of the
+// group can see it, so it holds no contact details, roles or settings.
+type Author struct {
+	ID        uint       `json:"id"`
+	PublicID  *uuid.UUID `json:"public_id,omitempty"`
+	Username  string     `json:"username"`
+	FirstName string     `json:"first_name"`
+	LastName  string     `json:"last_name"`
+}
+
+// AsAuthor returns the user as an Author, or nil if there is no user.
+func (u *User) AsAuthor() *Author {
+	if u == nil {
+		return nil
+	}
+	return &Author{ID: u.ID, PublicID: u.PublicID, Username: u.Username, FirstName: u.FirstName, LastName: u.LastName}
+}
+
+// MarshalJSON writes the user as an Author. See User.
+func (u User) MarshalJSON() ([]byte, error) {
+	return json.Marshal(u.AsAuthor())
+}
+
+// BeforeCreate gives every new user a PublicID unless one is already set.
+func (u *User) BeforeCreate(_ *gorm.DB) error {
+	if u.PublicID != nil && *u.PublicID != uuid.Nil {
+		return nil
+	}
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return fmt.Errorf("failed to generate user public id: %w", err)
+	}
+	u.PublicID = &id
+	return nil
 }
 
 // APIToken represents a personal access token that authenticates API
@@ -226,7 +282,7 @@ type Update struct {
 	Title       string         `gorm:"not null" json:"title"`
 	Content     string         `gorm:"not null" json:"content"`
 	ImageURL    string         `json:"image_url"`
-	SendEmail   bool           `gorm:"default:false" json:"send_email"` // Records whether email dispatch was requested at creation time
+	SendEmail   bool           `gorm:"default:false" json:"send_email"` // Whether it was also emailed when it was posted
 	SendGroupMe bool           `gorm:"default:false" json:"send_groupme"`
 	User        User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
@@ -238,6 +294,7 @@ type Announcement struct {
 	UpdatedAt   time.Time      `json:"updated_at"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
 	UserID      uint           `gorm:"not null;index" json:"user_id"`
+	GroupID     *uint          `gorm:"index" json:"group_id,omitempty"` // Only that group may see it; nil means the whole site
 	Title       string         `gorm:"not null" json:"title"`
 	Content     string         `gorm:"not null" json:"content"`
 	SendEmail   bool           `gorm:"default:false" json:"send_email"`
@@ -254,7 +311,8 @@ type AnimalComment struct {
 	AnimalID  uint             `gorm:"not null;index:idx_comment_animal_created" json:"animal_id"`
 	UserID    uint             `gorm:"not null;index" json:"user_id"`
 	Content   string           `gorm:"not null" json:"content"`
-	ImageURL  string           `json:"image_url"`
+	ImageURL  string           `json:"image_url"` // Always the first image, for clients that show one
+	ImageURLs ImageList        `gorm:"type:jsonb" json:"image_urls,omitempty"`
 	IsEdited  bool             `gorm:"default:false" json:"is_edited"`
 	Metadata  *SessionMetadata `gorm:"type:jsonb" json:"metadata,omitempty"`
 	Tags      []CommentTag     `gorm:"many2many:animal_comment_tags;" json:"tags,omitempty"`
@@ -302,9 +360,39 @@ type CommentHistory struct {
 	CommentID uint             `gorm:"not null;index:idx_comment_history_comment" json:"comment_id"`
 	Content   string           `gorm:"not null" json:"content"`
 	ImageURL  string           `json:"image_url"`
+	ImageURLs ImageList        `gorm:"type:jsonb" json:"image_urls,omitempty"`
 	Metadata  *SessionMetadata `gorm:"type:jsonb" json:"metadata,omitempty"`
 	EditedBy  uint             `gorm:"not null" json:"edited_by"` // User who authored this historical version
 	User      User             `gorm:"foreignKey:EditedBy" json:"user,omitempty"`
+}
+
+// ImageList is every image of a note that has more than one, in order. It is
+// NULL otherwise: the image_url column already says it all.
+type ImageList []string
+
+// Scan implements sql.Scanner. Postgres gives bytes, SQLite a string.
+func (l *ImageList) Scan(value interface{}) error {
+	*l = nil
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case []byte:
+		return json.Unmarshal(v, l)
+	case string:
+		return json.Unmarshal([]byte(v), l)
+	default:
+		return fmt.Errorf("cannot read an image list from %T", value)
+	}
+}
+
+// Value implements driver.Valuer. It returns text rather than bytes, so that
+// SQLite can search it.
+func (l ImageList) Value() (driver.Value, error) {
+	if len(l) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal([]string(l))
+	return string(b), err
 }
 
 // SessionMetadata stores structured session report data
@@ -347,7 +435,7 @@ type CommentTag struct {
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-	GroupID   uint           `gorm:"index;uniqueIndex:idx_comment_tag_group_name" json:"group_id"` // Group this tag belongs to - NOT NULL enforced via raw SQL after migration
+	GroupID   uint           `gorm:"not null;index;uniqueIndex:idx_comment_tag_group_name" json:"group_id"` // Group this tag belongs to - without "not null" here, AutoMigrate drops the constraint on every start
 	Name      string         `gorm:"not null;uniqueIndex:idx_comment_tag_group_name" json:"name"`
 	Color     string         `gorm:"default:'#6b7280'" json:"color"` // Hex color for UI display
 	IsSystem  bool           `gorm:"default:false" json:"is_system"` // True for behavior/medical tags
@@ -435,7 +523,7 @@ type AnimalTag struct {
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-	GroupID   uint           `gorm:"index;uniqueIndex:idx_animal_tag_group_name" json:"group_id"` // Group this tag belongs to - NOT NULL enforced via raw SQL after migration
+	GroupID   uint           `gorm:"not null;index;uniqueIndex:idx_animal_tag_group_name" json:"group_id"` // Group this tag belongs to - without "not null" here, AutoMigrate drops the constraint on every start
 	Name      string         `gorm:"not null;uniqueIndex:idx_animal_tag_group_name" json:"name"`
 	Category  string         `gorm:"not null" json:"category"`       // "behavior" or "walker_status"
 	Color     string         `gorm:"default:'#6b7280'" json:"color"` // Hex color for UI display
@@ -460,7 +548,8 @@ type AnimalImage struct {
 	UpdatedAt        time.Time      `json:"updated_at"`
 	DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
 	AnimalID         *uint          `gorm:"index:idx_animal_image_animal;index:idx_animal_images_profile" json:"animal_id"` // Nullable for unlinked images
-	UserID           uint           `gorm:"not null;index" json:"user_id"`
+	UserID           uint           `gorm:"not null;index;uniqueIndex:idx_animal_images_upload_key,where:deleted_at IS NULL" json:"user_id"`
+	UploadKey        *string        `gorm:"uniqueIndex:idx_animal_images_upload_key,where:deleted_at IS NULL" json:"-"` // The app's own name for an upload, so that trying it again doesn't add it twice
 	ImageURL         string         `gorm:"not null" json:"image_url"`
 	ImageData        []byte         `gorm:"type:bytea" json:"-"`           // Binary image data stored in DB (null when using Azure)
 	MimeType         string         `gorm:"default:'image/jpeg'" json:"-"` // MIME type of the image
@@ -507,6 +596,7 @@ type AnimalNameHistory struct {
 
 // AnimalBQIncident records one bite-quarantine episode for an animal.
 // EndDate is nil while the episode is active; it is stamped when the animal leaves BQ.
+// Old rows can be open or have a wrong end date: read them through handlers.BQHistory.
 type AnimalBQIncident struct {
 	ID              uint       `gorm:"primaryKey" json:"id"`
 	CreatedAt       time.Time  `json:"created_at"`
@@ -546,6 +636,40 @@ type ShiftSlot struct {
 	Cadence   string    `gorm:"not null;default:weekly" json:"cadence"`
 	User      User      `gorm:"foreignKey:UserID" json:"-"`
 	Group     Group     `gorm:"foreignKey:GroupID" json:"-"`
+}
+
+// PendingScheduleSlot is one slot inside a PendingScheduleChange.
+// Same shape and rules as a ShiftSlot's day/hour/cadence.
+type PendingScheduleSlot struct {
+	DayOfWeek int    `json:"day_of_week"`
+	Hour      int    `json:"hour"`
+	Cadence   string `json:"cadence"`
+}
+
+// PendingScheduleChange is a schedule edit a volunteer (or a group admin on
+// their behalf) saved with a future effective date, stored as a diff: Added
+// slots are set (new, or a new cadence for an existing day/hour) and Removed
+// day/hours are cleared. On EffectiveDate (date-only, UTC midnight) the diff
+// is applied to the user's ShiftSlot rows for the group and the row is
+// deleted. Until then the schedule overview and coverage-request checks
+// layer every change due by a date, oldest first, on top of the current
+// slots. Diffs rather than whole-schedule snapshots so that changes for
+// different dates, and immediate edits made in between, don't undo each
+// other; and rather than per-slot date columns so ShiftSlot's unique index
+// stays as is. One pending change per (user, group, date): saving again for
+// the same date merges into it.
+type PendingScheduleChange struct {
+	ID              uint                  `gorm:"primaryKey" json:"id"`
+	CreatedAt       time.Time             `json:"created_at"`
+	UpdatedAt       time.Time             `json:"updated_at"`
+	UserID          uint                  `gorm:"not null;uniqueIndex:idx_pending_schedule_unique" json:"user_id"`
+	GroupID         uint                  `gorm:"not null;uniqueIndex:idx_pending_schedule_unique;index:idx_pending_schedule_group" json:"group_id"`
+	EffectiveDate   time.Time             `gorm:"not null;uniqueIndex:idx_pending_schedule_unique;index:idx_pending_schedule_date" json:"effective_date"`
+	Added           []PendingScheduleSlot `gorm:"serializer:json;type:text;not null" json:"added"`
+	Removed         []PendingScheduleSlot `gorm:"serializer:json;type:text;not null" json:"removed"`
+	CreatedByUserID uint                  `gorm:"not null" json:"created_by_user_id"`
+	User            User                  `gorm:"foreignKey:UserID" json:"-"`
+	Group           Group                 `gorm:"foreignKey:GroupID" json:"-"`
 }
 
 // CoverageRequestStatus is the lifecycle state of a ShiftCoverageRequest.

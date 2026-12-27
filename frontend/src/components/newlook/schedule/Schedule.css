@@ -1,0 +1,629 @@
+/*
+ * The new look's schedule. Phones show a day, desktop the whole week; CSS shows
+ * one or the other. The .nl-schedule and .nl-sheet ancestors outrank index.css.
+ */
+.nl-schedule {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-schedule__top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* On phones the shell's header has the title. */
+.nl-schedule .nl-schedule__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nl-schedule .nl-schedule__empty {
+  margin: 8px 0;
+  color: var(--nl-text-secondary);
+}
+
+.nl-schedule .nl-schedule__message {
+  align-items: center;
+  padding: 24px 14px;
+  text-align: center;
+}
+
+.nl-schedule .nl-schedule__message p {
+  margin: 0;
+}
+
+.nl-segments {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--nl-nav);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+}
+
+.nl-segments .nl-segments__item {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: var(--nl-text-secondary);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nl-segments .nl-segments__item[aria-current='page'] {
+  background: var(--nl-card);
+  border-color: var(--nl-control-border);
+  color: var(--nl-heading);
+}
+
+.nl-segments .nl-segments__item:focus-visible,
+.nl-schedule .nl-weeknav__button:focus-visible,
+.nl-schedule .nl-shift--link:focus-visible,
+.nl-schedule .nl-days__day:focus-visible,
+.nl-schedule .nl-day__person:focus-visible,
+.nl-schedule .nl-week__cell:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-weeknav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nl-schedule .nl-weeknav__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 10px;
+  color: var(--nl-link);
+  font: inherit;
+  font-weight: 600;
+}
+
+.nl-schedule .nl-weeknav__button span {
+  display: none;
+}
+
+.nl-schedule .nl-weeknav__range {
+  color: var(--nl-heading);
+  font-size: 16px;
+}
+
+.nl-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.nl-schedule .nl-days__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 12px;
+  color: var(--nl-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.nl-schedule .nl-days__day strong {
+  font-size: 16px;
+}
+
+.nl-schedule .nl-days__day--today {
+  color: var(--nl-link);
+}
+
+.nl-schedule .nl-days__day[aria-pressed='true'] {
+  background: var(--nl-heading);
+  color: var(--nl-page);
+}
+
+/* --- A day --- */
+
+.nl-schedule .nl-day__row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.nl-day__track {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-day__counts {
+  height: 28px;
+}
+
+.nl-day__count {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The gap between two hours, whatever their width. */
+  border: 1px solid var(--nl-page);
+  border-width: 0 1px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.nl-day__count--none {
+  background: var(--nl-poor-bg);
+  color: var(--nl-poor-text);
+}
+
+.nl-day__count--one {
+  background: var(--nl-okay-bg);
+  color: var(--nl-okay-text);
+}
+
+.nl-day__count--more {
+  background: var(--nl-good-bg);
+  color: var(--nl-good-text);
+}
+
+.nl-day__row--axis .nl-day__track {
+  height: 20px;
+}
+
+.nl-day__tick {
+  position: absolute;
+  top: 2px;
+  color: var(--nl-text-secondary);
+  font-size: 11px;
+  transform: translateX(-50%);
+}
+
+.nl-schedule .nl-day__people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-schedule .nl-day__person {
+  width: 100%;
+  min-height: 48px;
+  padding: 5px 0;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--nl-line);
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.nl-day__who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nl-schedule .nl-day__who .nl-card__meta {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.nl-day__time {
+  white-space: nowrap;
+}
+
+.nl-schedule .nl-day__name {
+  color: var(--nl-heading);
+}
+
+.nl-schedule .nl-day__name--you {
+  color: var(--nl-link);
+}
+
+.nl-day__bars {
+  align-self: stretch;
+  min-height: 36px;
+  background-image: linear-gradient(to right, var(--nl-line) 1px, transparent 1px);
+  background-size: var(--nl-hour) 100%;
+}
+
+.nl-day__bar {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 5px;
+  overflow: hidden;
+  background: var(--nl-line);
+  border-radius: 9px;
+  color: var(--nl-heading);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.nl-day__bar--you {
+  background: var(--nl-button);
+  color: var(--nl-button-text);
+}
+
+.nl-day__bar--cover {
+  background: var(--nl-okay-bg);
+  border: 2px dashed var(--nl-okay-text);
+  color: var(--nl-okay-text);
+}
+
+.nl-day__bar--away {
+  background: none;
+  border: 1px dashed var(--nl-control-border);
+  color: var(--nl-text-secondary);
+}
+
+.nl-schedule .nl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-legend__swatch {
+  box-sizing: border-box;
+  width: 16px;
+  height: 11px;
+  border-radius: 4px;
+}
+
+.nl-legend__swatch:not(:first-child),
+.nl-legend__text {
+  margin-left: 8px;
+}
+
+.nl-week {
+  display: none;
+}
+
+/* --- My shifts --- */
+
+.nl-mine,
+.nl-mine__coming {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.nl-mine__coming {
+  gap: 4px;
+}
+
+.nl-mine__coming > .nl-text-button {
+  align-self: flex-start;
+}
+
+.nl-shifts,
+.nl-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-shift,
+.nl-people__shift {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--nl-line);
+}
+
+.nl-people__shift:last-child {
+  border-bottom: none;
+}
+
+.nl-shift .nl-button,
+.nl-people__shift .nl-button {
+  flex: none;
+}
+
+.nl-people__actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nl-schedule .nl-shift--link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.nl-shift--link svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--nl-text-secondary);
+}
+
+/* --- Needs cover --- */
+
+.nl-open {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Focused only by the page. */
+.nl-schedule .nl-open__saved:focus {
+  outline: none;
+}
+
+/* There before it has a message, for screen readers, so it brings a gap. */
+.nl-open__saved:empty {
+  margin-bottom: -14px;
+}
+
+.nl-open__time {
+  font-size: 17px;
+}
+
+.nl-schedule .nl-open__change {
+  align-self: flex-start;
+}
+
+.nl-schedule .nl-open__ask {
+  text-decoration: none;
+}
+
+.nl-shift__what,
+.nl-people__what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nl-shift__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--nl-heading);
+  font-size: 15px;
+}
+
+.nl-people__name {
+  color: var(--nl-heading);
+  font-size: 15px;
+}
+
+.nl-people__name--you {
+  color: var(--nl-link);
+}
+
+.nl-schedule .nl-mine__regular {
+  padding: 14px 16px;
+}
+
+.nl-schedule .nl-mine__regular p {
+  margin: 0;
+}
+
+.nl-schedule .nl-mine__regular p strong {
+  color: var(--nl-heading);
+}
+
+.nl-schedule .nl-mine__regular .nl-button {
+  margin-top: 6px;
+  text-decoration: none;
+}
+
+.nl-schedule .nl-mine__regular .nl-text-button {
+  text-align: left;
+}
+
+@media (min-width: 900px) {
+  .nl-schedule {
+    gap: 18px;
+    padding: 24px 32px;
+  }
+
+  .nl-schedule__top {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .nl-schedule .nl-schedule__title {
+    position: static;
+    flex: 1;
+    width: auto;
+    height: auto;
+    margin: 0;
+    color: var(--nl-heading);
+    font-size: 21px;
+    letter-spacing: normal;
+    clip-path: none;
+  }
+
+  .nl-segments .nl-segments__item {
+    padding: 0 18px;
+  }
+
+  .nl-weeknav {
+    gap: 12px;
+  }
+
+  .nl-schedule .nl-weeknav__range {
+    display: none;
+  }
+
+  .nl-schedule .nl-weeknav__button {
+    gap: 2px;
+    width: auto;
+    padding: 0 14px;
+    border: 1px solid var(--nl-control-border);
+    border-radius: 12px;
+    color: var(--nl-heading);
+  }
+
+  .nl-schedule .nl-weeknav__button span {
+    display: inline;
+  }
+
+  .nl-schedule .nl-weeknav__button svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .nl-days,
+  .nl-day {
+    display: none;
+  }
+
+  .nl-week {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .nl-schedule .nl-week .nl-legend {
+    margin: 0;
+  }
+
+  .nl-week__grid {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .nl-week__row {
+    display: grid;
+    grid-template-columns: 54px repeat(7, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .nl-week__day {
+    padding: 0 6px;
+    color: var(--nl-text-secondary);
+  }
+
+  .nl-week__day strong {
+    display: block;
+    color: var(--nl-heading);
+    font-size: 15px;
+  }
+
+  .nl-week__day--today,
+  .nl-week__day--today strong {
+    color: var(--nl-link);
+  }
+
+  .nl-week__hour {
+    padding-top: 6px;
+    color: var(--nl-text-secondary);
+    font-size: 13px;
+  }
+
+  .nl-week__slot {
+    display: grid;
+    min-width: 0;
+  }
+
+  .nl-schedule .nl-week__cell {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    box-sizing: border-box;
+    min-height: 52px;
+    padding: 5px 6px;
+    background: var(--nl-card);
+    border: 1px solid var(--nl-line);
+    border-radius: 7px;
+    color: var(--nl-text);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: left;
+  }
+
+  .nl-schedule button.nl-week__cell:hover {
+    border-color: var(--nl-link);
+  }
+
+  .nl-week__line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nl-week__line--you {
+    color: var(--nl-link);
+    font-weight: 700;
+  }
+
+  .nl-week__line--cover {
+    color: var(--nl-okay-text);
+    font-weight: 700;
+  }
+
+  .nl-mine {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 32px;
+    align-items: start;
+  }
+}
+
+.nl-schedule .nl-week__cell--none {
+  background: var(--nl-poor-bg);
+}
+
+.nl-schedule .nl-week__cell--one {
+  background: var(--nl-okay-bg);
+}

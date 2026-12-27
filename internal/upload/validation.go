@@ -81,12 +81,12 @@ func ValidateImageUpload(file *multipart.FileHeader, maxSize int64) error {
 	if err != nil {
 		return fmt.Errorf("failed to open file: %w", err)
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	// Read first 512 bytes to detect content type
 	buffer := make([]byte, 512)
 	n, err := src.Read(buffer)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
@@ -192,12 +192,12 @@ func ValidateDocumentUpload(file *multipart.FileHeader, maxSize int64) error {
 	if err != nil {
 		return fmt.Errorf("failed to open file: %w", err)
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	// Read first 512 bytes to detect content type
 	buffer := make([]byte, 512)
 	n, err := src.Read(buffer)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 
@@ -276,11 +276,11 @@ func ValidateVideoUpload(file *multipart.FileHeader, maxSize int64) error {
 	if err != nil {
 		return fmt.Errorf("failed to open file: %w", err)
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	buf := make([]byte, 12)
 	n, err := src.Read(buf)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("failed to read file: %w", err)
 	}
 

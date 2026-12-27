@@ -1,8 +1,10 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 
 	"gorm.io/gorm"
@@ -20,6 +22,22 @@ var (
 	// ErrInvalidProvider is returned when an unsupported storage provider is specified
 	ErrInvalidProvider = errors.New("invalid storage provider")
 )
+
+// Blob is an open file in storage. Its content is read from storage as it is
+// asked for, from wherever the last Seek left it.
+type Blob struct {
+	io.ReadSeekCloser
+	ContentType string
+}
+
+type bytesBlob struct{ *bytes.Reader }
+
+func (bytesBlob) Close() error { return nil }
+
+// NewBlob returns a Blob for a file already in memory.
+func NewBlob(data []byte, contentType string) *Blob {
+	return &Blob{ReadSeekCloser: bytesBlob{bytes.NewReader(data)}, ContentType: contentType}
+}
 
 // Provider defines the interface for storage operations
 // This abstraction allows switching between different storage backends (Postgres, Azure, S3, etc.)
@@ -41,9 +59,13 @@ type Provider interface {
 	// Returns: public URL, internal identifier, and file extension (e.g., ".pdf")
 	UploadDocument(ctx context.Context, data []byte, mimeType, filename string) (url, identifier, extension string, err error)
 
-	// GetImage retrieves an image by its identifier (including extension if needed)
-	// Returns: binary data and MIME type
-	GetImage(ctx context.Context, identifier string) (data []byte, mimeType string, err error)
+	// UploadVideo stores a video as it is read from body, without holding it
+	// in memory. OpenImage and DeleteImage work on videos too.
+	UploadVideo(ctx context.Context, body io.Reader, mimeType string, metadata map[string]string) (identifier, extension string, err error)
+
+	// OpenImage opens an image by its identifier (including extension if needed).
+	// The caller closes it, before ctx ends.
+	OpenImage(ctx context.Context, identifier string) (*Blob, error)
 
 	// GetDocument retrieves a document by its identifier (including extension if needed)
 	// Returns: binary data and MIME type
@@ -83,10 +105,7 @@ func LoadConfig() Config {
 		provider = "postgres" // Default to current behavior for backward compatibility
 	}
 
-	useManagedID := false
-	if os.Getenv("AZURE_STORAGE_USE_MANAGED_IDENTITY") == "true" {
-		useManagedID = true
-	}
+	useManagedID := os.Getenv("AZURE_STORAGE_USE_MANAGED_IDENTITY") == "true"
 
 	return Config{
 		Provider:           provider,
@@ -105,10 +124,10 @@ func NewProvider(config Config, db *gorm.DB) (Provider, error) {
 		return NewPostgresProvider(db), nil
 	case "azure":
 		if config.AzureAccountName == "" || config.AzureContainerName == "" {
-			return nil, errors.New("Azure storage configuration incomplete: account name and container name required")
+			return nil, errors.New("azure storage configuration incomplete: account name and container name required")
 		}
 		if !config.AzureUseManagedID && config.AzureAccountKey == "" {
-			return nil, errors.New("Azure storage configuration incomplete: account key required (or enable managed identity)")
+			return nil, errors.New("azure storage configuration incomplete: account key required (or enable managed identity)")
 		}
 		return NewAzureBlobProvider(
 			config.AzureAccountName,

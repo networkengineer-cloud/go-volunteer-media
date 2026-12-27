@@ -1,0 +1,133 @@
+/* The form in the note sheet. Shared fields and buttons are in controls.css. */
+.nl-sheet .nl-note-form {
+  gap: 12px;
+}
+
+.nl-sheet .nl-note-form .nl-field {
+  gap: 6px;
+}
+
+.nl-sheet .nl-note-form legend.nl-field__label {
+  margin-bottom: 6px;
+}
+
+.nl-sheet .nl-note-form textarea.nl-field__input {
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.nl-sheet .nl-when .nl-field__input {
+  height: 48px;
+  padding-right: 4px;
+}
+
+/* A third of a phone only fits the time. Tapping it opens the picker anyway. */
+@media (max-width: 899px) {
+  .nl-sheet .nl-when input[type='time']::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+
+/* --- When it was --- */
+
+.nl-sheet .nl-when {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 8px;
+}
+
+/* A full date doesn't fit in a third of a phone. */
+.nl-sheet .nl-when--other-day {
+  grid-template-columns: 1fr 1fr;
+}
+
+.nl-sheet .nl-when--other-day .nl-when__date {
+  grid-column: 1 / -1;
+}
+
+.nl-sheet .nl-length {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.nl-sheet .nl-length .nl-field__hint {
+  margin-right: 2px;
+}
+
+.nl-sheet .nl-ratings {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.nl-sheet .nl-ratings .nl-chip {
+  justify-content: center;
+  padding: 0 4px;
+}
+
+/* --- What the form says --- */
+
+.nl-sheet .nl-animal-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--nl-line);
+  border-radius: 10px;
+  color: var(--nl-heading);
+}
+
+.nl-sheet .nl-animal-field .nl-field__hint {
+  margin-left: auto;
+}
+
+.nl-sheet .nl-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  background: var(--nl-okay-bg);
+  border-radius: 12px;
+  color: var(--nl-okay-text);
+}
+
+.nl-sheet .nl-draft .nl-draft__text {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 14px;
+}
+
+.nl-sheet .nl-draft .nl-button,
+.nl-sheet .nl-draft .nl-text-button {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.nl-sheet .nl-note-form__problem {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--nl-danger-bg);
+  border-radius: 10px;
+  color: var(--nl-danger-text);
+  font-weight: 600;
+}
+
+.nl-sheet .nl-note-form__draft-saved,
+.nl-sheet .nl-note-form__hint {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.nl-sheet .nl-note-form__hint {
+  margin-top: 8px;
+}
+
+.nl-sheet .nl-note-form__draft-saved:empty {
+  display: none;
+}

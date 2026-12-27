@@ -3,16 +3,22 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -20,7 +26,9 @@ import (
 // SetupTestDB creates an in-memory SQLite database for testing with all models migrated
 func SetupTestDB(t *testing.T) *gorm.DB {
 	// Set JWT_SECRET for testing - must be random and secure for validation to pass
-	os.Setenv("JWT_SECRET", "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC9dE1fG3hI5jK7lM9nO1pQ3")
+	if err := os.Setenv("JWT_SECRET", "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC9dE1fG3hI5jK7lM9nO1pQ3"); err != nil {
+		t.Fatalf("Failed to set environment: %v", err)
+	}
 
 	// coverageReopenDebouncer is a single process-wide instance shared by
 	// every test in this package; reset it so a timer another test left
@@ -55,6 +63,7 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 		&models.Announcement{},
 		&models.CommentTag{},
 		&models.AnimalComment{},
+		&models.AnimalImage{},
 		&models.SiteSetting{},
 		&models.Protocol{},
 		&models.AnimalTag{},
@@ -62,6 +71,12 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 		&models.APIToken{},
 		&models.ShiftSlot{},
 		&models.ShiftCoverageRequest{},
+		&models.PendingScheduleChange{},
+		&models.RateLimitCounter{},
+		&models.MCPGrant{},
+		&models.LoginAttempt{},
+		&models.AnimalImage{},
+		&models.AnimalVideo{},
 	)
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
@@ -163,17 +178,18 @@ func (m *mockConverter) ToPDF(_ context.Context, _ []byte, _ string) ([]byte, er
 // Each successful call returns a unique identifier ("test-uuid-N").
 // DeletedBlobs records every identifier passed to DeleteImage.
 type mockStorageProvider struct {
-	ProviderName             string
-	UploadImageErr           error
+	ProviderName              string
+	UploadImageErr            error
 	UploadImageErrForMimeType map[string]error // mime type → error; safe for concurrent use
-	UploadDocumentErr        error
-	GetImageData             []byte
-	GetImageMime             string
-	GetImageErr              error
-	LastMimeType             string
-	DeletedBlobs             []string
-	mu                       sync.Mutex
-	uploadCallCount          int
+	UploadDocumentErr         error
+	GetImageData              []byte
+	GetImageMime              string
+	GetImageErr               error
+	LastMimeType              string
+	DeletedBlobs              []string
+	UploadedVideo             []byte
+	mu                        sync.Mutex
+	uploadCallCount           int
 }
 
 func (m *mockStorageProvider) Name() string {
@@ -201,11 +217,25 @@ func (m *mockStorageProvider) UploadDocument(_ context.Context, _ []byte, _, _ s
 	}
 	return "/api/documents/test-uuid", "test-uuid", ".pdf", nil
 }
-func (m *mockStorageProvider) GetImage(_ context.Context, _ string) ([]byte, string, error) {
-	if m.GetImageErr != nil {
-		return nil, "", m.GetImageErr
+func (m *mockStorageProvider) UploadVideo(ctx context.Context, body io.Reader, mimeType string, metadata map[string]string) (string, string, error) {
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return "", "", err
 	}
-	return m.GetImageData, m.GetImageMime, nil
+	_, id, _, err := m.UploadImage(ctx, data, mimeType, metadata)
+	if err != nil {
+		return "", "", err
+	}
+	m.mu.Lock()
+	m.UploadedVideo = data
+	m.mu.Unlock()
+	return id, ".mp4", nil
+}
+func (m *mockStorageProvider) OpenImage(_ context.Context, _ string) (*storage.Blob, error) {
+	if m.GetImageErr != nil {
+		return nil, m.GetImageErr
+	}
+	return storage.NewBlob(m.GetImageData, m.GetImageMime), nil
 }
 func (m *mockStorageProvider) GetDocument(_ context.Context, _ string) ([]byte, string, error) {
 	return nil, "", nil
@@ -237,22 +267,35 @@ func createImageMultipartRequest(t *testing.T, fieldName, filename string, conte
 	if _, err := part.Write(content); err != nil {
 		t.Fatalf("Failed to write file content: %v", err)
 	}
-	writer.Close()
-	req := httptest.NewRequest(http.MethodPost, "/test", body)
+	if err := writer.Close(); err != nil {
+		t.Fatalf("Failed to close multipart writer: %v", err)
+	}
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/test", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	return req
 }
 
-// minimalMP4 passes isVideoContent — "ftyp" box type at bytes 4-7.
-var minimalMP4 = func() []byte {
-	b := make([]byte, 20)
-	copy(b[4:8], []byte("ftyp"))
-	copy(b[8:12], []byte("isom"))
-	return b
-}()
+// testMP4 returns the smallest file that counts as a video, with extra inside
+// its movie box.
+func testMP4(extra string) []byte {
+	box := func(kind, body string) string {
+		size := uint32(8 + len(body)) //nolint:gosec // test data is small
+		return string(binary.BigEndian.AppendUint32(nil, size)) + kind + body
+	}
+	return []byte(box("ftyp", "isom\x00\x00\x00\x00") +
+		box("moov", box("mvhd", strings.Repeat("\x00", 100))+box("udta", extra)) +
+		box("mdat", "frames"))
+}
 
-// minimalJPEG is a valid JPEG header that passes ValidateImageUpload.
-var minimalJPEG = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46}
+var minimalMP4 = testMP4("")
+
+var minimalJPEG = func() []byte {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}()
 
 // createVideoMultipartRequest builds a multipart POST with "video", "thumbnail",
 // "caption", and "duration_seconds" fields.
@@ -279,9 +322,11 @@ func createVideoMultipartRequest(t *testing.T, videoContent, thumbContent []byte
 
 	_ = writer.WriteField("caption", "Test caption")
 	_ = writer.WriteField("duration_seconds", "15")
-	writer.Close()
+	if err := writer.Close(); err != nil {
+		t.Fatalf("Failed to close multipart writer: %v", err)
+	}
 
-	req := httptest.NewRequest(http.MethodPost, "/test", body)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/test", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	return req
 }

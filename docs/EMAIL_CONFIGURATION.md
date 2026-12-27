@@ -82,7 +82,7 @@ With `WEEKLY_COVERAGE_REMINDER_ENABLED=true`, every Sunday afternoon each group 
 
 ```env
 WEEKLY_COVERAGE_REMINDER_ENABLED=true  # "true" or "1" to enable; off when unset
-SHELTER_TIMEZONE=America/Chicago     # IANA zone that "Sunday afternoon" is measured in (default America/Chicago)
+SHELTER_TIMEZONE=America/Chicago     # seeds the shelter_timezone site setting on first start (default America/Chicago); change it later in Admin -> Site Settings
 WEEKLY_COVERAGE_REMINDER_HOUR=17     # local hour on Sunday to send, 0-23 (default 17, i.e. 5 PM)
 ```
 
@@ -267,9 +267,14 @@ provider, err := email.NewProvider()
 - Newlines converted to `<br>` tags safely
 
 ### Rate Limiting
-- Authentication endpoints rate-limited (5 requests/minute default)
+- Password reset requests are limited per email address + client IP
+  (`AUTH_RATE_LIMIT_PER_MINUTE`, default 5/minute)
+- Request reset, reset and setup password share one per-IP limit
+  (`AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE`, default 5/minute, and
+  `AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR`, default 20/hour), so one client
+  can't send reset emails to many addresses
+- Limits are shared across replicas (counters are stored in Postgres)
 - Prevents password reset email abuse
-- Configurable via `AUTH_RATE_LIMIT_PER_MINUTE`
 
 ### Token Security
 - Password reset tokens are cryptographically secure (32 bytes)

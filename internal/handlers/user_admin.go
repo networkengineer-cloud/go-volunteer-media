@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
@@ -18,25 +20,65 @@ import (
 	"gorm.io/gorm"
 )
 
-// adminUserResponse wraps User to expose admin-only fields that are hidden
-// on the base model to prevent leaking through embedded User objects in
-// non-admin API responses (e.g. comment authors, announcement authors).
-type adminUserResponse struct {
-	models.User
-	RequiresPasswordSetup bool       `json:"requires_password_setup"`
-	LastLogin             *time.Time `json:"last_login,omitempty"`
-	// Lockout fields shadow the json:"-" fields on models.User so they appear
-	// only in admin-scoped responses.
-	LockedUntil         *time.Time `json:"locked_until"`
-	FailedLoginAttempts int        `json:"failed_login_attempts"`
+// accountResponse is a whole user account, contact details included. Only the
+// user themself and the people who manage their account may get one. To name
+// the author of some content, use models.Author.
+type accountResponse struct {
+	ID                        uint                  `json:"id"`
+	PublicID                  *uuid.UUID            `json:"public_id,omitempty"`
+	CreatedAt                 time.Time             `json:"created_at"`
+	UpdatedAt                 time.Time             `json:"updated_at"`
+	Username                  string                `json:"username"`
+	FirstName                 string                `json:"first_name"`
+	LastName                  string                `json:"last_name"`
+	Email                     string                `json:"email"`
+	IsAdmin                   bool                  `json:"is_admin"`
+	PhoneNumber               string                `json:"phone_number"`
+	HideEmail                 bool                  `json:"hide_email"`
+	HidePhoneNumber           bool                  `json:"hide_phone_number"`
+	DefaultGroupID            *uint                 `json:"default_group_id"`
+	Groups                    []models.Group        `json:"groups,omitempty"`
+	SkillTags                 []models.UserSkillTag `json:"skill_tags,omitempty"`
+	EmailNotificationsEnabled bool                  `json:"email_notifications_enabled"`
+	ShowLengthOfStay          bool                  `json:"show_length_of_stay"`
 }
 
-// toAdminUserResponse copies admin-only fields into the outer struct to
-// shadow the embedded models.User fields (tagged json:"-") so they appear in
-// admin JSON responses.
+func toAccountResponse(u models.User) accountResponse {
+	return accountResponse{
+		ID:                        u.ID,
+		PublicID:                  u.PublicID,
+		CreatedAt:                 u.CreatedAt,
+		UpdatedAt:                 u.UpdatedAt,
+		Username:                  u.Username,
+		FirstName:                 u.FirstName,
+		LastName:                  u.LastName,
+		Email:                     u.Email,
+		IsAdmin:                   u.IsAdmin,
+		PhoneNumber:               u.PhoneNumber,
+		HideEmail:                 u.HideEmail,
+		HidePhoneNumber:           u.HidePhoneNumber,
+		DefaultGroupID:            u.DefaultGroupID,
+		Groups:                    u.Groups,
+		SkillTags:                 u.SkillTags,
+		EmailNotificationsEnabled: u.EmailNotificationsEnabled,
+		ShowLengthOfStay:          u.ShowLengthOfStay,
+	}
+}
+
+// adminUserResponse adds the fields only admins see to a user's account.
+type adminUserResponse struct {
+	accountResponse
+	RequiresPasswordSetup bool       `json:"requires_password_setup"`
+	LastLogin             *time.Time `json:"last_login,omitempty"`
+	LockedUntil           *time.Time `json:"locked_until"`
+	FailedLoginAttempts   int        `json:"failed_login_attempts"`
+}
+
+// toAdminUserResponse shows an existing user's failed sign-ins only after
+// fillLoginLockouts.
 func toAdminUserResponse(u models.User) adminUserResponse {
 	return adminUserResponse{
-		User:                  u,
+		accountResponse:       toAccountResponse(u),
 		RequiresPasswordSetup: u.RequiresPasswordSetup,
 		LastLogin:             u.LastLogin,
 		LockedUntil:           u.LockedUntil,
@@ -48,7 +90,11 @@ func toAdminUserResponse(u models.User) adminUserResponse {
 func PromoteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -70,7 +116,11 @@ func PromoteUser(db *gorm.DB) gin.HandlerFunc {
 func DemoteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -97,6 +147,10 @@ func GetDeletedUsers(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch deleted users"})
 			return
 		}
+		if err := fillLoginLockouts(db, users); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch deleted users"})
+			return
+		}
 		adminUsers := make([]adminUserResponse, len(users))
 		for i, u := range users {
 			adminUsers[i] = toAdminUserResponse(u)
@@ -109,7 +163,11 @@ func GetDeletedUsers(db *gorm.DB) gin.HandlerFunc {
 func RestoreUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.Unscoped().First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -129,7 +187,11 @@ func RestoreUser(db *gorm.DB) gin.HandlerFunc {
 func AdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 		var user models.User
 		if err := db.First(&user, userId).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
@@ -143,27 +205,17 @@ func AdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// isGroupAdminOfAnySharedGroup returns true if requesterID is a group admin in any group
-// that targetUserID also belongs to. A DB error is returned to the caller rather than
-// silently treated as a denied check.
-func isGroupAdminOfAnySharedGroup(ctx context.Context, db *gorm.DB, requesterID, targetUserID uint) (bool, error) {
-	var count int64
-	err := db.WithContext(ctx).Table("user_groups AS req").
-		Joins("JOIN user_groups AS tgt ON tgt.group_id = req.group_id AND tgt.user_id = ?", targetUserID).
-		Where("req.user_id = ? AND req.is_group_admin = true AND req.deleted_at IS NULL AND tgt.deleted_at IS NULL", requesterID).
-		Count(&count).Error
-	return count > 0, err
-}
-
 // GroupAdminDeleteUser allows a group admin to soft-delete a user in their group.
 // Site admins can also use this endpoint.
 func GroupAdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx := c.Request.Context()
 		db := middleware.GetDB(c, db)
 		requesterID := c.GetUint("user_id")
-		isAdmin := c.GetBool("is_admin")
-		userId := c.Param("userId")
+		userId, err := strconv.ParseUint(c.Param("userId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+			return
+		}
 
 		var target models.User
 		if err := db.Preload("Groups").First(&target, userId).Error; err != nil {
@@ -177,22 +229,14 @@ func GroupAdminDeleteUser(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Site admins can delete anyone
-		if !isAdmin {
-			// Group admin: check that target is not a site admin and is in one of requester's groups
-			if target.IsAdmin {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Cannot delete a site admin"})
-				return
-			}
-			ok, err := isGroupAdminOfAnySharedGroup(ctx, db, requesterID, target.ID)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify group admin access"})
-				return
-			}
-			if !ok {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
-				return
-			}
+		// Site admins can delete anyone; group admins only non-admin users
+		// all of whose groups they administer
+		if !callerCanControlUser(c, db, &target, manageUserDenials{
+			targetIsSiteAdmin: "Cannot delete a site admin",
+			targetHasNoGroups: "Access denied",
+			noSharedGroup:     "Access denied",
+		}) {
+			return
 		}
 
 		if err := db.Delete(&target).Error; err != nil {
@@ -341,7 +385,7 @@ func AdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerFunc {
 
 				// Provide actionable error message - admin can resend invitation
 				c.JSON(http.StatusCreated, gin.H{
-					"user": user,
+					"user": toAccountResponse(user),
 					"warning": "User created successfully, but the setup email could not be sent. " +
 						"You can use the 'Reset Password' button on the user's profile to send a new setup email, " +
 						"or manually provide them with a temporary password.",
@@ -350,7 +394,7 @@ func AdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerFunc {
 			}
 
 			c.JSON(http.StatusCreated, gin.H{
-				"user":    user,
+				"user":    toAccountResponse(user),
 				"message": "User created successfully. Password setup email sent to " + user.Email,
 			})
 			return
@@ -428,25 +472,16 @@ func GroupAdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerF
 			return
 		}
 
-		// Get current user to check admin status
-		var currentUser models.User
-		if err := db.First(&currentUser, currentUserID).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch current user"})
-			return
-		}
-
-		// Verify that the current user is a group admin of ALL specified groups
-		// (or is a site admin, in which case they can create users for any group)
-		if !currentUser.IsAdmin {
-			for _, groupID := range req.GroupIDs {
-				if !IsGroupAdmin(db, currentUserID.(uint), groupID) {
-					logger.WithFields(map[string]interface{}{
-						"current_user_id": currentUserID,
-						"group_id":        groupID,
-					}).Warn("Unauthorized attempt to create user for group")
-					c.JSON(http.StatusForbidden, gin.H{"error": "You can only create users for groups you administer"})
-					return
-				}
+		// Verify that the current user can manage members of ALL specified
+		// groups (site admins can create users for any group)
+		for _, groupID := range req.GroupIDs {
+			if !authz.CallerCan(c, db, authz.ManageMembers, groupID) {
+				logger.WithFields(map[string]interface{}{
+					"current_user_id": currentUserID,
+					"group_id":        groupID,
+				}).Warn("Unauthorized attempt to create user for group")
+				c.JSON(http.StatusForbidden, gin.H{"error": "You can only create users for groups you administer"})
+				return
 			}
 		}
 
@@ -546,7 +581,7 @@ func GroupAdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerF
 				logger.Error("Failed to send password setup email", err)
 
 				c.JSON(http.StatusCreated, gin.H{
-					"user": user,
+					"user": toAccountResponse(user),
 					"warning": "User created successfully, but the setup email could not be sent. " +
 						"You can use the 'Reset Password' button on the user's profile to send a new setup email.",
 				})
@@ -560,7 +595,7 @@ func GroupAdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerF
 			}).Info("User created by group admin")
 
 			c.JSON(http.StatusCreated, gin.H{
-				"user":    user,
+				"user":    toAccountResponse(user),
 				"message": "User created successfully. Password setup email sent to " + user.Email,
 			})
 			return
@@ -609,7 +644,6 @@ func GroupAdminCreateUser(db *gorm.DB, emailService *email.Service) gin.HandlerF
 func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
-		logger := middleware.GetLogger(c)
 		userId := c.Param("userId")
 
 		userIdInt, err := strconv.ParseUint(userId, 10, 64)
@@ -653,39 +687,18 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 				return
 			}
 			if err := auth.CheckPassword(user.Password, req.CurrentPassword); err != nil {
-				c.JSON(http.StatusUnauthorized, gin.H{"error": "Current password is incorrect"})
+				// Not a 401: the app takes that to mean the session has expired and signs out.
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Current password is incorrect"})
 				return
 			}
 		}
 
-		if !isSelf && !middleware.IsSiteAdmin(c) {
-			// Group admin path: cannot reset password of site admins
-			if isTargetSiteAdmin(&user) {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Group admins cannot reset passwords for site admins"})
-				return
-			}
-
-			// Check if caller is group admin of any shared group.
-			// Regular (non-admin) members are excluded by the is_group_admin=true filter.
-			hasAccess := false
-			for _, targetGroup := range user.Groups {
-				var userGroup models.UserGroup
-				err := db.Where("user_id = ? AND group_id = ? AND is_group_admin = ?",
-					currentUserID, targetGroup.ID, true).First(&userGroup).Error
-				if err == nil {
-					hasAccess = true
-					break
-				}
-			}
-
-			if !hasAccess {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userId,
-				}).Warn("Unauthorized attempt to reset password")
-				c.JSON(http.StatusForbidden, gin.H{"error": "You must be a site admin or group admin to reset passwords"})
-				return
-			}
+		if !isSelf && !callerCanControlUser(c, db, &user, manageUserDenials{
+			targetIsSiteAdmin: "Group admins cannot reset passwords for site admins",
+			targetHasNoGroups: "You must be a site admin or group admin to reset passwords",
+			noSharedGroup:     "You must be a site admin or group admin to reset passwords",
+		}) {
+			return
 		}
 
 		// Hash the new password
@@ -695,19 +708,29 @@ func AdminResetUserPassword(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Update password and clear any lockouts or reset tokens
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"password":              hashedPassword,
-			"reset_token":           "",
-			"reset_token_expiry":    nil,
-			"failed_login_attempts": 0,
-			"locked_until":          nil,
-		}).Error; err != nil {
+		// Update password, clear any lockouts or reset tokens and end existing sessions
+		if err := changePassword(db, &user, hashedPassword, nil); err != nil {
+			middleware.GetLogger(c).Error("Failed to change password", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reset password"})
 			return
 		}
 
-		c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
+		if changedBy, ok := middleware.GetUserID(c); ok {
+			logging.LogPasswordChanged(c.Request.Context(), user.ID, changedBy, c.ClientIP())
+		}
+
+		response := gin.H{"message": "Password reset successfully"}
+		if isSelf {
+			// The change signed them out everywhere, this session included.
+			// Give this one a new token so they can carry on.
+			token, err := auth.GenerateToken(user.ID, user.IsAdmin, user.TokenVersion)
+			if err != nil {
+				middleware.GetLogger(c).Error("Failed to issue a token after a password change", err)
+			} else {
+				response["token"] = token
+			}
+		}
+		c.JSON(http.StatusOK, response)
 	}
 }
 
@@ -784,7 +807,12 @@ func applyUserUpdate(ctx context.Context, db *gorm.DB, c *gin.Context, user *mod
 		return
 	}
 
-	c.JSON(http.StatusOK, toAdminUserResponse(*user))
+	reloaded := []models.User{*user}
+	if err := fillLoginLockouts(db.WithContext(ctx), reloaded); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload user"})
+		return
+	}
+	c.JSON(http.StatusOK, toAdminUserResponse(reloaded[0]))
 }
 
 // AdminUpdateUser allows an admin to update a user's information
@@ -829,12 +857,17 @@ func isTargetSiteAdmin(user *models.User) bool {
 	return user.IsAdmin
 }
 
+// changesSignIn reports whether req would change user's email or username.
+func changesSignIn(user *models.User, req UpdateUserRequest) bool {
+	return req.Email != user.Email ||
+		(req.Username != "" && !strings.EqualFold(strings.TrimSpace(req.Username), user.Username))
+}
+
 // GroupAdminUpdateUser allows a group admin to update a user's information for users in their groups
 func GroupAdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 		db := middleware.GetDB(c, db)
-		logger := middleware.GetLogger(c)
 		userId := c.Param("userId")
 
 		// Parse and validate userId
@@ -845,7 +878,7 @@ func GroupAdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Get current user ID from auth context
-		currentUserID, exists := c.Get("user_id")
+		_, exists := c.Get("user_id")
 		if !exists {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 			return
@@ -874,41 +907,19 @@ func GroupAdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 		// permissive because the user already exists in those groups — the group admin
 		// is only modifying profile fields, not group assignments.
 		// Users without groups can only be managed by site admins.
-		if !middleware.IsSiteAdmin(c) {
-			if len(user.Groups) == 0 {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userId,
-				}).Warn("Group admin attempted to update user with no groups")
-				c.JSON(http.StatusForbidden, gin.H{"error": "Cannot update users with no group assignments. Please contact a site administrator."})
-				return
-			}
-
-			// Group admins cannot modify site admins
-			if isTargetSiteAdmin(&user) {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Group admins cannot modify site admins"})
-				return
-			}
-
-			hasAccess := false
-			for _, targetGroup := range user.Groups {
-				var userGroup models.UserGroup
-				err := db.Where("user_id = ? AND group_id = ? AND is_group_admin = ?",
-					currentUserID, targetGroup.ID, true).First(&userGroup).Error
-				if err == nil {
-					hasAccess = true
-					break
-				}
-			}
-
-			if !hasAccess {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userId,
-				}).Warn("Unauthorized attempt to update user")
-				c.JSON(http.StatusForbidden, gin.H{"error": "You must be a site admin or group admin to update user information"})
-				return
-			}
+		//
+		// A new email or username changes how the account signs in (password
+		// resets go to the email), so that needs admin of ALL the target's groups.
+		check := callerCanManageUser
+		if changesSignIn(&user, req) {
+			check = callerCanControlUser
+		}
+		if !check(c, db, &user, manageUserDenials{
+			targetIsSiteAdmin: "Group admins cannot modify site admins",
+			targetHasNoGroups: "Cannot update users with no group assignments. Please contact a site administrator.",
+			noSharedGroup:     "You must be a site admin or group admin to update user information",
+		}) {
+			return
 		}
 
 		applyUserUpdate(ctx, db, c, &user, req)
@@ -949,36 +960,12 @@ func ResendInvitation(db *gorm.DB, emailService *email.Service) gin.HandlerFunc 
 		}
 
 		// Authorization first: site admins can resend for anyone, group admins can resend for their group members
-		if !middleware.IsSiteAdmin(c) {
-			if len(user.Groups) == 0 {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userIDParam,
-				}).Warn("Group admin attempted to resend invitation for user with no groups")
-				c.JSON(http.StatusForbidden, gin.H{"error": "Cannot resend invitation for users with no group assignments. Please contact a site administrator."})
-				return
-			}
-
-			// Check if caller is group admin of any shared group
-			hasAccess := false
-			for _, targetGroup := range user.Groups {
-				var userGroup models.UserGroup
-				err := db.Where("user_id = ? AND group_id = ? AND is_group_admin = ?",
-					currentUserID, targetGroup.ID, true).First(&userGroup).Error
-				if err == nil {
-					hasAccess = true
-					break
-				}
-			}
-
-			if !hasAccess {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userIDParam,
-				}).Warn("Unauthorized attempt to resend invitation")
-				c.JSON(http.StatusForbidden, gin.H{"error": "You must be a site admin or group admin to resend invitations"})
-				return
-			}
+		if !callerCanManageUser(c, db, &user, manageUserDenials{
+			targetIsSiteAdmin: "Group admins cannot resend invitations for site admins",
+			targetHasNoGroups: "Cannot resend invitation for users with no group assignments. Please contact a site administrator.",
+			noSharedGroup:     "You must be a site admin or group admin to resend invitations",
+		}) {
+			return
 		}
 
 		// Check if user has already completed setup (after auth to avoid leaking setup state)
@@ -1094,54 +1081,23 @@ func UnlockUserAccount(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Authorization
-		if !middleware.IsSiteAdmin(c) {
-			// Group admins cannot unlock site admins
-			if isTargetSiteAdmin(&user) {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userIDParam,
-				}).Warn("Group admin attempted to unlock site admin account")
-				c.JSON(http.StatusForbidden, gin.H{"error": "Group admins cannot unlock site admin accounts"})
-				return
-			}
-
-			if len(user.Groups) == 0 {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userIDParam,
-				}).Warn("Group admin attempted to unlock user with no groups")
-				c.JSON(http.StatusForbidden, gin.H{"error": "Cannot unlock users with no group assignments. Please contact a site administrator."})
-				return
-			}
-
-			// Check that the acting user is a group admin of at least one shared group.
-			// Use a single COUNT with an IN clause to avoid N+1 queries.
-			groupIDs := make([]uint, len(user.Groups))
-			for i, g := range user.Groups {
-				groupIDs[i] = g.ID
-			}
-			var sharedGroupCount int64
-			if err := db.Model(&models.UserGroup{}).
-				Where("user_id = ? AND group_id IN ? AND is_group_admin = ?", currentUserID, groupIDs, true).
-				Count(&sharedGroupCount).Error; err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify group membership"})
-				return
-			}
-			if sharedGroupCount == 0 {
-				logger.WithFields(map[string]interface{}{
-					"current_user_id": currentUserID,
-					"target_user_id":  userIDParam,
-				}).Warn("Unauthorized attempt to unlock user account")
-				c.JSON(http.StatusForbidden, gin.H{"error": "You can only unlock accounts of volunteers in your groups"})
-				return
-			}
+		if !callerCanManageUser(c, db, &user, manageUserDenials{
+			targetIsSiteAdmin: "Group admins cannot unlock site admin accounts",
+			targetHasNoGroups: "Cannot unlock users with no group assignments. Please contact a site administrator.",
+			noSharedGroup:     "You can only unlock accounts of volunteers in your groups",
+		}) {
+			return
 		}
 
-		// Clear the lockout fields
-		if err := db.Model(&user).Updates(map[string]interface{}{
-			"locked_until":          nil,
-			"failed_login_attempts": 0,
-		}).Error; err != nil {
+		// End the lockout, and clear what the user list shows of it
+		err = clearLoginAttempts(db, user.Username)
+		if err == nil {
+			err = db.Model(&user).Updates(map[string]interface{}{
+				"locked_until":          nil,
+				"failed_login_attempts": 0,
+			}).Error
+		}
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to unlock account"})
 			return
 		}

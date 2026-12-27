@@ -9,7 +9,7 @@ This directory contains the Terraform infrastructure as code (IaC) for deploying
 - **Azure Blob Storage**: Image upload storage
 - **SendGrid**: Email service (SMTP - free tier)
 - **GitHub Container Registry**: Container image storage (free)
-- **Axiom (via OpenTelemetry)**: Monitoring and observability
+- **Grafana Cloud (via OpenTelemetry)**: Monitoring and observability
 - **Key Vault**: Secrets management
 - **HCP Terraform**: Remote state management and collaboration (free tier)
 
@@ -237,6 +237,7 @@ sendgrid_api_key = "SG.xxx"  # Mark as sensitive
 jwt_secret = "your-secret"   # Mark as sensitive
 owner_email = "admin@example.com"
 container_image = "ghcr.io/your-org/app:latest"
+launchdarkly_sdk_key = "sdk-xxx" # Optional, mark as sensitive; see docs/MCP.md and "Offering the Try the new look switch" in README.md
 ```
 
 **Environment Variables** (in HCP Terraform workspace):
@@ -310,9 +311,9 @@ After successful deployment, Terraform will output:
 Access monitoring dashboards:
 
 ```bash
-# Traces, metrics, and logs are exported via OpenTelemetry to Axiom (see the
-# OTEL_* app settings this Terraform configures). View them at
-# https://app.axiom.co in the dataset set by the axiom_dataset variable.
+# Traces, metrics, and logs are exported via OpenTelemetry to Grafana Cloud
+# (see the OTEL_* settings this Terraform configures). View them in your
+# Grafana Cloud stack; observability/grafana/ holds the dashboard and alerts.
 
 # Container App logs
 az containerapp logs show \

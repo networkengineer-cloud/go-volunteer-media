@@ -97,6 +97,10 @@ var embedWriteSemaphore = make(chan struct{}, embedWriteConcurrencyLimit)
 // normal staleness check picks the row up again later exactly as it would
 // for any other stale row.
 func embedNow(rawDB *gorm.DB, embedder embedding.Embedder, table, resourceName string, id uint, updatedAt time.Time, text string) error {
+	// A note can be images only.
+	if embedding.IsBlank(text) {
+		return nil
+	}
 	// A deadline here — rather than a bare context.Background() — bounds
 	// the call regardless of what the concrete Embedder implementation
 	// does internally: VoyageEmbedder already enforces this via its own

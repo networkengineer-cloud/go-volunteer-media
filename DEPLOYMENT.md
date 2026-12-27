@@ -368,11 +368,11 @@ router.GET("/health", func(c *gin.Context) {
 })
 ```
 
-### OpenTelemetry / Axiom Export
+### OpenTelemetry Export
 
-The Terraform-managed Azure App Service configuration exports OpenTelemetry traces, metrics, and logs to [Axiom](https://axiom.co) via OTLP instead of Application Insights (which has been removed from the Terraform configuration as it was unused).
+The Terraform-managed Azure configuration exports OpenTelemetry traces, metrics, and logs to Grafana Cloud via OTLP.
 
-Before running `terraform apply` for the `dev` or `prod` environment, set the `axiom_api_token` and `axiom_dataset` Terraform variables — for example via `TF_VAR_axiom_api_token` / `TF_VAR_axiom_dataset` environment variables, or your environment's tfvars secret-injection mechanism. `terraform plan`/`apply` will fail validation if these are left unset.
+Before running `terraform apply` for the `dev` or `prod` environment, set the `grafana_otlp_endpoint`, `grafana_instance_id` and `grafana_api_token` Terraform variables — for example via `TF_VAR_grafana_*` environment variables, or your environment's tfvars secret-injection mechanism. `terraform plan`/`apply` will fail validation if these are left unset. The dashboard and alert rules to import into Grafana live in `observability/grafana/`.
 
 For local development, telemetry export is optional — see the `OTEL_*` variables in `.env.example`. Leaving them unset makes telemetry a no-op.
 

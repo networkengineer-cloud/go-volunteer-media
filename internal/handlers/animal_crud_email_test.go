@@ -593,7 +593,10 @@ func TestGetAnimal_ReturnsBQHistory(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("seed ended incident: %v", err)
 	}
-	// Also create an active one that must NOT appear.
+	// The current quarantine must NOT appear.
+	if err := db.Model(animal).Update("status", "bite_quarantine").Error; err != nil {
+		t.Fatalf("set status: %v", err)
+	}
 	if err := db.Create(&models.AnimalBQIncident{
 		AnimalID:        animal.ID,
 		IncidentDetails: "Active, no end.",

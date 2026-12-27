@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/groupme"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
@@ -22,13 +23,31 @@ type AnnouncementRequest struct {
 	SendGroupMe bool   `json:"send_groupme"`
 }
 
-// GetAnnouncements returns all announcements (accessible to all authenticated users)
+// GetAnnouncements returns the latest announcements to the whole site and to
+// the groups the caller belongs to
 func GetAnnouncements(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 
+		subject, ok := authz.SubjectFromContext(c)
+		if !ok {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
+			return
+		}
+		scope, err := authz.GroupsWhere(c.Request.Context(), db, subject, authz.ViewGroup)
+		if err != nil {
+			middleware.GetLogger(c).Error("Failed to resolve the caller's groups", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch announcements"})
+			return
+		}
+
+		query := db.Preload("User")
+		if !scope.All {
+			// An empty list matches no group, leaving the site-wide ones
+			query = query.Where("group_id IS NULL OR group_id IN ?", scope.GroupIDs)
+		}
 		var announcements []models.Announcement
-		if err := db.Preload("User").Order("created_at DESC").Limit(10).Find(&announcements).Error; err != nil {
+		if err := query.Order("created_at DESC").Limit(10).Find(&announcements).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch announcements"})
 			return
 		}
@@ -181,16 +200,14 @@ func CreateGroupAnnouncement(db *gorm.DB, emailService *email.Service, groupMeSe
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
-		userID, exists := c.Get("user_id")
+		_, exists := c.Get("user_id")
 		if !exists {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
 
-		isAdmin, _ := c.Get("is_admin")
-
 		// Check for group admin or site admin access
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.Announce, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
@@ -223,6 +240,7 @@ func CreateGroupAnnouncement(db *gorm.DB, emailService *email.Service, groupMeSe
 
 		announcement := models.Announcement{
 			UserID:      userIDUint,
+			GroupID:     &group.ID,
 			Title:       req.Title,
 			Content:     req.Content,
 			SendEmail:   req.SendEmail,

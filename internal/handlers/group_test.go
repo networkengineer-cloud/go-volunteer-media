@@ -30,7 +30,7 @@ func setupGroupTestDB(t *testing.T) *gorm.DB {
 	}
 
 	// Run migrations
-	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.ShiftSlot{}, &models.ShiftCoverageRequest{})
+	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.ShiftSlot{}, &models.ShiftCoverageRequest{}, &models.PendingScheduleChange{})
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
 	}
@@ -184,24 +184,6 @@ func TestGetGroupsErrorPaths(t *testing.T) {
 			expectedStatus: http.StatusInternalServerError,
 			expectedError:  "User context not found",
 		},
-		{
-			name: "missing is_admin context",
-			setupContext: func(c *gin.Context) {
-				c.Set("user_id", uint(1))
-				// Don't set is_admin
-			},
-			expectedStatus: http.StatusInternalServerError,
-			expectedError:  "Admin context not found",
-		},
-		{
-			name: "invalid admin flag type",
-			setupContext: func(c *gin.Context) {
-				c.Set("user_id", uint(1))
-				c.Set("is_admin", "not_a_bool") // Invalid type
-			},
-			expectedStatus: http.StatusInternalServerError,
-			expectedError:  "Invalid admin flag",
-		},
 	}
 
 	for _, tt := range tests {
@@ -233,6 +215,46 @@ func TestGetGroupsErrorPaths(t *testing.T) {
 				}
 			} else {
 				t.Error("Expected error in response")
+			}
+		})
+	}
+}
+
+// TestGetGroups_MalformedAdminFlagFailsClosed checks that a missing or
+// non-bool is_admin context value is treated as "not a site admin": the
+// caller sees only their own groups, never the admin listing.
+func TestGetGroups_MalformedAdminFlagFailsClosed(t *testing.T) {
+	for name, setAdmin := range map[string]func(*gin.Context){
+		"missing":  func(*gin.Context) {},
+		"non-bool": func(c *gin.Context) { c.Set("is_admin", "true") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := setupGroupTestDB(t)
+			user := createGroupTestUser(t, db, "member", "member@example.com", false)
+			mine := createTestGroup(t, db, "Mine", "")
+			createTestGroup(t, db, "Not Mine", "")
+			if err := db.Create(&models.UserGroup{UserID: user.ID, GroupID: mine.ID}).Error; err != nil {
+				t.Fatalf("add membership: %v", err)
+			}
+
+			gin.SetMode(gin.TestMode)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest("GET", "/api/groups", nil)
+			c.Set("user_id", user.ID)
+			setAdmin(c)
+
+			GetGroups(db)(c)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+			}
+			var groups []map[string]interface{}
+			if err := json.Unmarshal(w.Body.Bytes(), &groups); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if len(groups) != 1 || groups[0]["name"] != "Mine" {
+				t.Fatalf("expected only the caller's own group, got %v", groups)
 			}
 		})
 	}
@@ -450,12 +472,21 @@ func TestCreateGroup(t *testing.T) {
 			},
 			expectedStatus: http.StatusCreated,
 			checkFunc: func(t *testing.T, db *gorm.DB, w *httptest.ResponseRecorder) {
-				var group models.Group
-				if err := json.Unmarshal(w.Body.Bytes(), &group); err != nil {
+				// Not models.Group: it hides the bot ID from JSON (json:"-").
+				var resp adminGroupResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 					t.Fatalf("Failed to unmarshal response: %v", err)
 				}
-				if group.GroupMeBotID != "abcdef0123456789abcdef0123" {
-					t.Errorf("Expected GroupMeBotID to be set, got '%s'", group.GroupMeBotID)
+				if resp.GroupMeBotID != "abcdef0123456789abcdef0123" {
+					t.Errorf("Expected GroupMeBotID in the response, got '%s'", resp.GroupMeBotID)
+				}
+
+				var stored models.Group
+				if err := db.First(&stored, resp.ID).Error; err != nil {
+					t.Fatalf("Failed to load the created group: %v", err)
+				}
+				if stored.GroupMeBotID != "abcdef0123456789abcdef0123" {
+					t.Errorf("Expected GroupMeBotID to be saved, got '%s'", stored.GroupMeBotID)
 				}
 			},
 		},
@@ -1191,41 +1222,6 @@ func TestGetGroupMembers(t *testing.T) {
 	}
 }
 
-// TestIsGroupAdmin tests the IsGroupAdmin helper function
-func TestIsGroupAdmin(t *testing.T) {
-	db := setupGroupTestDB(t)
-
-	// Create a user and group
-	user := createGroupTestUser(t, db, "member", "member@example.com", false)
-	group := createTestGroup(t, db, "Test Group", "Description")
-
-	// Initially user is not a group admin
-	if IsGroupAdmin(db, user.ID, group.ID) {
-		t.Error("Expected user to not be a group admin initially")
-	}
-
-	// Add user as regular member
-	userGroup := &models.UserGroup{
-		UserID:       user.ID,
-		GroupID:      group.ID,
-		IsGroupAdmin: false,
-	}
-	db.Create(userGroup)
-
-	// Still not a group admin
-	if IsGroupAdmin(db, user.ID, group.ID) {
-		t.Error("Expected user to not be a group admin")
-	}
-
-	// Promote to group admin
-	db.Model(userGroup).Update("is_group_admin", true)
-
-	// Now should be a group admin
-	if !IsGroupAdmin(db, user.ID, group.ID) {
-		t.Error("Expected user to be a group admin")
-	}
-}
-
 // TestAddMemberToGroup tests the AddMemberToGroup handler
 func TestAddMemberToGroup(t *testing.T) {
 	tests := []struct {
@@ -1250,17 +1246,49 @@ func TestAddMemberToGroup(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name: "group admin can add user to their group",
+			name: "group admin can add a user from another group they administer",
 			setupFunc: func(db *gorm.DB) (*models.User, *models.User, *models.Group) {
 				groupAdmin := createGroupTestUser(t, db, "groupadmin", "groupadmin@test.com", false)
 				user := createGroupTestUser(t, db, "user", "user@test.com", false)
 				group := createTestGroup(t, db, "Test Group", "Description")
-				// Make groupAdmin a group admin
+				other := createTestGroup(t, db, "Other Group", "Description")
 				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: group.ID, IsGroupAdmin: true})
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: other.ID, IsGroupAdmin: true})
+				db.Create(&models.UserGroup{UserID: user.ID, GroupID: other.ID})
 				return groupAdmin, user, group
 			},
 			isAdmin:        false,
 			expectedStatus: http.StatusOK,
+		},
+		{
+			name: "group admin cannot add a user from a group they do not administer",
+			setupFunc: func(db *gorm.DB) (*models.User, *models.User, *models.Group) {
+				groupAdmin := createGroupTestUser(t, db, "groupadmin", "groupadmin@test.com", false)
+				user := createGroupTestUser(t, db, "user", "user@test.com", false)
+				group := createTestGroup(t, db, "Test Group", "Description")
+				other := createTestGroup(t, db, "Other Group", "Description")
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: group.ID, IsGroupAdmin: true})
+				// Sharing a group as a fellow member is not enough
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: other.ID})
+				db.Create(&models.UserGroup{UserID: user.ID, GroupID: other.ID})
+				return groupAdmin, user, group
+			},
+			isAdmin:        false,
+			expectedStatus: http.StatusForbidden,
+			expectedError:  "already in a group you administer",
+		},
+		{
+			name: "group admin cannot add a user who is in no group",
+			setupFunc: func(db *gorm.DB) (*models.User, *models.User, *models.Group) {
+				groupAdmin := createGroupTestUser(t, db, "groupadmin", "groupadmin@test.com", false)
+				user := createGroupTestUser(t, db, "user", "user@test.com", false)
+				group := createTestGroup(t, db, "Test Group", "Description")
+				db.Create(&models.UserGroup{UserID: groupAdmin.ID, GroupID: group.ID, IsGroupAdmin: true})
+				return groupAdmin, user, group
+			},
+			isAdmin:        false,
+			expectedStatus: http.StatusForbidden,
+			expectedError:  "already in a group you administer",
 		},
 		{
 			name: "regular user cannot add members",
@@ -1309,6 +1337,14 @@ func TestAddMemberToGroup(t *testing.T) {
 
 			if w.Code != tt.expectedStatus {
 				t.Errorf("Expected status %d, got %d", tt.expectedStatus, w.Code)
+			}
+
+			if tt.expectedStatus == http.StatusOK || tt.expectedStatus == http.StatusForbidden {
+				var members int64
+				db.Model(&models.UserGroup{}).Where("user_id = ? AND group_id = ?", targetUser.ID, group.ID).Count(&members)
+				if added := members == 1; added != (tt.expectedStatus == http.StatusOK) {
+					t.Errorf("Status %d but target is a member: %v", w.Code, added)
+				}
 			}
 
 			if tt.expectedError != "" && !strings.Contains(w.Body.String(), tt.expectedError) {
@@ -1504,19 +1540,19 @@ func TestUploadGroupImage(t *testing.T) {
 			name:     "valid PNG uploads successfully",
 			provider: &mockStorageProvider{},
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "group.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "group.png", testPNG(t))
 			},
 			expectedStatus: http.StatusOK,
 			expectedBody:   "/api/images/test-uuid",
 		},
 		{
-			name:     "storage provider error returns 500",
+			name:     "storage provider error falls back to the database",
 			provider: &mockStorageProvider{UploadImageErr: errors.New("blob unavailable")},
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "group.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "group.png", testPNG(t))
 			},
-			expectedStatus: http.StatusInternalServerError,
-			expectedBody:   "Failed to upload image",
+			expectedStatus: http.StatusOK,
+			expectedBody:   "/api/images/",
 		},
 		{
 			name:     "missing file field returns 400",
@@ -1540,13 +1576,14 @@ func TestUploadGroupImage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			db := SetupTestDB(t)
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = tt.request(t)
 			c.Set("user_id", uint(1))
 			c.Set("is_admin", true)
 
-			handler := UploadGroupImage(tt.provider)
+			handler := UploadGroupImage(db, tt.provider)
 			handler(c)
 
 			if w.Code != tt.expectedStatus {

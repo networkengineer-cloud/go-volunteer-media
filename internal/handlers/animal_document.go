@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,12 +12,24 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/upload"
 	"gorm.io/gorm"
 )
+
+// saveProtocolDocument writes only the protocol document columns. The animal was
+// read before a slow storage call, so writing the whole row could undo an edit
+// made in the meantime, such as a status change.
+func saveProtocolDocument(db *gorm.DB, animal *models.Animal) *gorm.DB {
+	return db.Model(animal).Select(
+		"ProtocolDocumentURL", "ProtocolDocumentName", "ProtocolDocumentData", "ProtocolDocumentType",
+		"ProtocolDocumentSize", "ProtocolDocumentUserID", "ProtocolDocumentProvider",
+		"ProtocolDocumentBlobIdentifier", "ProtocolDocumentBlobExtension", "UpdatedAt",
+	).Updates(animal)
+}
 
 // UploadAnimalProtocolDocument handles uploading a protocol document (PDF or DOCX) for an animal
 func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
@@ -28,6 +41,11 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		// Get animal ID from URL parameter
 		groupIDStr := c.Param("id")
 		animalIDStr := c.Param("animalId")
+
+		if !callerCan(c, db, authz.ManageAnimals, groupIDStr) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			return
+		}
 
 		groupID, err := strconv.ParseUint(groupIDStr, 10, 32)
 		if err != nil {
@@ -52,7 +70,7 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		// Check if animal exists and belongs to the group
 		var animal models.Animal
 		if err := db.Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found in this group"})
 			} else {
 				logger.Error("Failed to query animal", err)
@@ -83,7 +101,7 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process document"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		// Read document data into buffer
 		var buf bytes.Buffer
@@ -130,8 +148,10 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		} else {
 			// Successfully uploaded to storage provider
 			documentURL = storageURL
-			documentDataForDB = nil // Don't store in DB when using external storage
 			storageProviderName = storageProvider.Name()
+			if storageProviderName == storage.ProviderPostgres {
+				documentDataForDB = documentData // that provider leaves storing it to us
+			}
 			// Combine UUID and extension for identifier
 			blobIdentifier = blobUUID + blobExt
 		}
@@ -148,7 +168,7 @@ func UploadAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		animal.ProtocolDocumentBlobExtension = blobExt
 		animal.UpdatedAt = time.Now()
 
-		if err := db.Save(&animal).Error; err != nil {
+		if err := saveProtocolDocument(db, &animal).Error; err != nil {
 			logger.Error("Failed to save animal with protocol document", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save protocol document"})
 			return
@@ -183,15 +203,10 @@ func ServeAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider) 
 		documentURL := fmt.Sprintf("/api/documents/%s", documentUUID)
 
 		// AuthRequired middleware stores user claims in context
-		userIDValue, exists := c.Get("user_id")
-		if !exists {
+		if _, ok := middleware.GetUserID(c); !ok {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 			return
 		}
-		userID := userIDValue.(uint)
-
-		isAdminValue, _ := c.Get("is_admin")
-		isAdmin, _ := isAdminValue.(bool)
 
 		// Find animal with the protocol document
 		var animal models.Animal
@@ -201,19 +216,9 @@ func ServeAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider) 
 		}
 
 		// Authorization: Verify user is member of the animal's group (or is admin)
-		if !isAdmin {
-			var count int64
-			if err := db.
-				Model(&models.UserGroup{}).
-				Where("user_id = ? AND group_id = ?", userID, animal.GroupID).
-				Count(&count).Error; err != nil {
-				respondInternalErrorUnlessCanceled(c, err, "Failed to verify permissions")
-				return
-			}
-			if count == 0 {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: You must be a member of this group to view this document"})
-				return
-			}
+		if !authz.CallerCan(c, db, authz.ViewGroup, animal.GroupID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: You must be a member of this group to view this document"})
+			return
 		}
 
 		// Check which storage provider was used for this document
@@ -259,6 +264,11 @@ func DeleteAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		groupIDStr := c.Param("id")
 		animalIDStr := c.Param("animalId")
 
+		if !callerCan(c, db, authz.ManageAnimals, groupIDStr) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			return
+		}
+
 		groupID, err := strconv.ParseUint(groupIDStr, 10, 32)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})
@@ -274,7 +284,7 @@ func DeleteAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		// Check if animal exists and belongs to the group
 		var animal models.Animal
 		if err := db.Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found in this group"})
 			} else {
 				logger.Error("Failed to query animal", err)
@@ -305,7 +315,7 @@ func DeleteAnimalProtocolDocument(db *gorm.DB, storageProvider storage.Provider)
 		animal.ProtocolDocumentBlobExtension = ""
 		animal.UpdatedAt = time.Now()
 
-		if err := db.Save(&animal).Error; err != nil {
+		if err := saveProtocolDocument(db, &animal).Error; err != nil {
 			logger.Error("Failed to remove protocol document from animal", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to remove protocol document"})
 			return

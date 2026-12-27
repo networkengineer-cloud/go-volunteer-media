@@ -45,6 +45,7 @@ func setupUpdateTestDB(t *testing.T) *gorm.DB {
 	err = db.AutoMigrate(
 		&models.User{},
 		&models.Group{},
+		&models.UserGroup{},
 		&models.Update{},
 	)
 	if err != nil {
@@ -138,6 +139,44 @@ func TestGetUpdates(t *testing.T) {
 	}
 }
 
+func TestGetUpdate(t *testing.T) {
+	db := setupUpdateTestDB(t)
+	otherGroup := models.Group{Name: "Other Group"}
+	require.NoError(t, db.Create(&otherGroup).Error)
+	require.NoError(t, db.Create(&models.UserGroup{UserID: 1, GroupID: otherGroup.ID}).Error)
+
+	tests := []struct {
+		name          string
+		userID        uint
+		groupID       string
+		updateID      string
+		expectedCode  int
+		expectedInOut string
+	}{
+		{"a member reads it", 1, "1", "1", http.StatusOK, `"title":"Test Update"`},
+		{"not a member", 999, "1", "1", http.StatusForbidden, "Access denied"},
+		{"another group's", 1, "2", "1", http.StatusNotFound, "Update not found"},
+		{"no such update", 1, "1", "99", http.StatusNotFound, "Update not found"},
+		{"not a number", 1, "1", "1 OR 1=1", http.StatusBadRequest, "Invalid update ID"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+			c.Set("user_id", tt.userID)
+			c.Set("is_admin", false)
+			c.Params = gin.Params{{Key: "id", Value: tt.groupID}, {Key: "updateId", Value: tt.updateID}}
+
+			GetUpdate(db)(c)
+
+			assert.Equal(t, tt.expectedCode, w.Code)
+			assert.Contains(t, w.Body.String(), tt.expectedInOut)
+			assert.NotContains(t, w.Body.String(), "test@example.com")
+		})
+	}
+}
+
 func TestCreateUpdate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -158,9 +197,24 @@ func TestCreateUpdate(t *testing.T) {
 			requestBody: UpdateRequest{
 				Title:    "New Update",
 				Content:  "New update content",
-				ImageURL: "http://example.com/new.jpg",
+				ImageURL: "/api/images/6f1c2b7e-3d2a-4a56-9c1e-0b8f5a1d2c3e",
 			},
 			expectedStatus: http.StatusCreated,
+		},
+		{
+			name: "bad request when the image is from another site",
+			setupContext: func(c *gin.Context) {
+				c.Set("user_id", uint(1))
+				c.Set("is_admin", false)
+				c.Params = gin.Params{{Key: "id", Value: "1"}}
+			},
+			requestBody: UpdateRequest{
+				Title:    "New Update",
+				Content:  "New update content",
+				ImageURL: "https://example.com/new.jpg",
+			},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  errImageNotUploaded,
 		},
 		{
 			name: "forbidden when no group access",
@@ -315,7 +369,7 @@ func TestCreateUpdateWithSendEmailFlagForGroupAdminIsAllowed(t *testing.T) {
 	c.Set("is_admin", false)
 	c.Params = gin.Params{{Key: "id", Value: strconv.FormatUint(uint64(group.ID), 10)}}
 
-	handler := CreateUpdate(db, email.NewService(db), groupme.NewService(), &embedding.StubEmbedder{})
+	handler := CreateUpdate(db, email.NewServiceWithProvider(&mockEmailProvider{}, db), groupme.NewService(), &embedding.StubEmbedder{})
 	handler(c)
 
 	assert.Equal(t, http.StatusCreated, w.Code)
@@ -323,6 +377,24 @@ func TestCreateUpdateWithSendEmailFlagForGroupAdminIsAllowed(t *testing.T) {
 	var created models.Update
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
 	assert.True(t, created.SendEmail, "group admin bite quarantine announcement must have send_email=true")
+}
+
+func TestCreateUpdateIsNotMarkedAsEmailedWithoutEmail(t *testing.T) {
+	db := setupUpdateTestDB(t)
+	require.NoError(t, db.Model(&models.User{}).Where("id = ?", 1).Update("is_admin", true).Error)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"title":"Open day","content":"Come along on Sunday","send_email":true}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("user_id", uint(1))
+	c.Set("is_admin", true)
+	c.Params = gin.Params{{Key: "id", Value: "1"}}
+
+	CreateUpdate(db, email.NewServiceWithProvider(nil, db), groupme.NewService(), &embedding.StubEmbedder{})(c)
+
+	assert.Equal(t, http.StatusCreated, w.Code)
+	assert.Contains(t, w.Body.String(), `"send_email":false`)
 }
 
 func TestCreateUpdateWithSendEmailFlagForSiteAdminIsAllowed(t *testing.T) {
@@ -346,11 +418,13 @@ func TestCreateUpdateWithSendEmailFlagForSiteAdminIsAllowed(t *testing.T) {
 	bodyBytes, _ := json.Marshal(reqBody)
 	c.Request = httptest.NewRequest("POST", "/groups/1/updates", bytes.NewBuffer(bodyBytes))
 	c.Request.Header.Set("Content-Type", "application/json")
+	// The site-admin claim is confirmed against the users table.
+	db.Model(&models.User{}).Where("id = ?", 1).Update("is_admin", true)
 	c.Set("user_id", uint(1))
 	c.Set("is_admin", true)
 	c.Params = gin.Params{{Key: "id", Value: "1"}}
 
-	handler := CreateUpdate(db, email.NewService(db), groupme.NewService(), &embedding.StubEmbedder{})
+	handler := CreateUpdate(db, email.NewServiceWithProvider(&mockEmailProvider{}, db), groupme.NewService(), &embedding.StubEmbedder{})
 	handler(c)
 
 	assert.Equal(t, http.StatusCreated, w.Code)

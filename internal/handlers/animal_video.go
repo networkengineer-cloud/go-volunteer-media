@@ -3,13 +3,13 @@ package handlers
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
@@ -30,14 +30,13 @@ func GetAnimalMedia(db *gorm.DB) gin.HandlerFunc {
 		logger := middleware.GetLogger(c)
 		groupID := c.Param("id")
 		animalID := c.Param("animalId")
-		userIDUint, ok := middleware.GetUserID(c)
+		_, ok := middleware.GetUserID(c)
 		if !ok {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAccess(db, userIDUint, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -49,8 +48,7 @@ func GetAnimalMedia(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		var images []models.AnimalImage
-		if err := db.Preload("User").
-			Select("id, created_at, updated_at, animal_id, user_id, image_url, caption, is_profile_picture, width, height, file_size").
+		if err := AnimalImagesQuery(db).
 			Where("animal_id = ?", animalID).
 			Order("is_profile_picture DESC, created_at DESC").
 			Find(&images).Error; err != nil {
@@ -88,9 +86,8 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAccess(db, userIDUint, isAdmin, groupID) {
+		if !callerCan(c, db, authz.PostContent, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -147,10 +144,16 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process video"})
 			return
 		}
-		defer videoSrc.Close()
-		videoData, err := io.ReadAll(videoSrc)
+		defer func() { _ = videoSrc.Close() }()
+		video, err := upload.StripVideoMetadata(videoSrc, videoFile.Size)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process video"})
+			if errors.Is(err, upload.ErrInvalidFile) {
+				logger.WithField("reason", err.Error()).Warn("Refused a video")
+				c.JSON(http.StatusBadRequest, gin.H{"error": "This video could not be read. Please try a different file."})
+			} else {
+				logger.Error("Failed to process video", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process video"})
+			}
 			return
 		}
 
@@ -159,10 +162,10 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process thumbnail"})
 			return
 		}
-		defer thumbSrc.Close()
-		thumbData, err := io.ReadAll(thumbSrc)
+		defer func() { _ = thumbSrc.Close() }()
+		thumbnail, err := processImage(ctx, thumbSrc)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process thumbnail"})
+			respondImageError(c, err)
 			return
 		}
 
@@ -189,13 +192,11 @@ func UploadAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 		videoCh := make(chan videoResult, 1)
 
 		go func() {
-			url, id, ext, err := storageProvider.UploadImage(ctx, thumbData, "image/jpeg", map[string]string{"caption": caption})
+			url, id, ext, err := storageProvider.UploadImage(ctx, thumbnail.data, "image/jpeg", map[string]string{"caption": caption})
 			thumbCh <- thumbResult{url, id, ext, err}
 		}()
 		go func() {
-			// UploadImage is intentionally reused for video blobs; the provider stores
-			// any content type without image-specific processing.
-			_, id, ext, err := storageProvider.UploadImage(ctx, videoData, videoMimeType, map[string]string{"caption": caption})
+			id, ext, err := storageProvider.UploadVideo(ctx, video, videoMimeType, map[string]string{"caption": caption})
 			videoCh <- videoResult{id, ext, err}
 		}()
 
@@ -286,9 +287,8 @@ func DeleteAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAccess(db, userIDUint, isAdmin, groupID) {
+		if !callerCan(c, db, authz.PostContent, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -305,8 +305,7 @@ func DeleteAnimalVideo(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			return
 		}
 
-		isAdminBool, _ := isAdmin.(bool)
-		if video.UserID != userIDUint && !isAdminBool {
+		if video.UserID != userIDUint && !callerCan(c, db, authz.ModerateMedia, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "You can only delete your own videos"})
 			return
 		}

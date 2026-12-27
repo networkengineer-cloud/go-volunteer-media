@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -63,15 +64,15 @@ func ExportAnimalsCSV(db *gorm.DB) gin.HandlerFunc {
 			record := []string{
 				strconv.FormatUint(uint64(animal.ID), 10),
 				strconv.FormatUint(uint64(animal.GroupID), 10),
-				animal.Name,
-				animal.Species,
-				animal.Breed,
+				csvText(animal.Name),
+				csvText(animal.Species),
+				csvText(animal.Breed),
 				strconv.Itoa(animal.Age),
 				estimatedBirthDate,
-				animal.Description,
-				animal.TrainerNotes,
-				animal.Status,
-				animal.ImageURL,
+				csvText(animal.Description),
+				csvText(animal.TrainerNotes),
+				csvText(animal.Status),
+				csvText(animal.ImageURL),
 			}
 			if err := writer.Write(record); err != nil {
 				logger.Error("Failed to write CSV record", err)
@@ -79,6 +80,28 @@ func ExportAnimalsCSV(db *gorm.DB) gin.HandlerFunc {
 			}
 		}
 	}
+}
+
+// startsFormula reports whether a spreadsheet would run s as a formula.
+func startsFormula(s string) bool {
+	return s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0]))
+}
+
+// csvText makes text people typed safe to export: a leading quote has a
+// spreadsheet show it rather than run it. parseCSVText undoes it, so that an
+// export can be imported again unchanged.
+func csvText(s string) string {
+	if startsFormula(s) {
+		return "'" + s
+	}
+	return s
+}
+
+func parseCSVText(s string) string {
+	if rest, ok := strings.CutPrefix(s, "'"); ok && startsFormula(rest) {
+		s = rest
+	}
+	return strings.TrimSpace(s)
 }
 
 // ImportAnimalsCSV imports animals from CSV file
@@ -114,7 +137,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process file"})
 			return
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 
 		// Parse CSV
 		reader := csv.NewReader(src)
@@ -149,17 +172,18 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 		}
 
 		var animals []models.Animal
-		var errors []string
+		importedAt := time.Now()
+		var rowErrors []string
 		lineNum := 1
 
 		// Read data rows
 		for {
 			record, err := reader.Read()
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				break
 			}
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("Line %d: Failed to read row", lineNum))
+				rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Failed to read row", lineNum))
 				lineNum++
 				continue
 			}
@@ -169,28 +193,29 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 			groupIDStr := strings.TrimSpace(record[headerMap["group_id"]])
 			groupID, err := strconv.ParseUint(groupIDStr, 10, 32)
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("Line %d: Invalid group_id '%s'", lineNum, groupIDStr))
+				rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Invalid group_id '%s'", lineNum, groupIDStr))
 				continue
 			}
 
 			// Parse name (required)
-			name := strings.TrimSpace(record[headerMap["name"]])
+			name := parseCSVText(record[headerMap["name"]])
 			if name == "" {
-				errors = append(errors, fmt.Sprintf("Line %d: Name is required", lineNum))
+				rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Name is required", lineNum))
 				continue
 			}
 
 			animal := models.Animal{
-				GroupID: uint(groupID),
-				Name:    name,
+				GroupID:          uint(groupID),
+				Name:             name,
+				LastStatusChange: &importedAt,
 			}
 
 			// Parse optional fields
 			if idx, ok := headerMap["species"]; ok && idx < len(record) {
-				animal.Species = strings.TrimSpace(record[idx])
+				animal.Species = parseCSVText(record[idx])
 			}
 			if idx, ok := headerMap["breed"]; ok && idx < len(record) {
-				animal.Breed = strings.TrimSpace(record[idx])
+				animal.Breed = parseCSVText(record[idx])
 			}
 			if idx, ok := headerMap["age"]; ok && idx < len(record) {
 				ageStr := strings.TrimSpace(record[idx])
@@ -202,7 +227,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 				}
 			}
 			if idx, ok := headerMap["description"]; ok && idx < len(record) {
-				animal.Description = strings.TrimSpace(record[idx])
+				animal.Description = parseCSVText(record[idx])
 			}
 			if idx, ok := headerMap["status"]; ok && idx < len(record) {
 				status := strings.TrimSpace(record[idx])
@@ -217,7 +242,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 				if status != "" && validStatuses[status] {
 					animal.Status = status
 				} else if status != "" {
-					errors = append(errors, fmt.Sprintf("Line %d: Invalid status '%s' (must be available, foster, bite_quarantine, under_vet_care, under_behavior_mod, or archived)", lineNum, status))
+					rowErrors = append(rowErrors, fmt.Sprintf("Line %d: Invalid status '%s' (must be available, foster, bite_quarantine, under_vet_care, under_behavior_mod, or archived)", lineNum, status))
 					continue
 				} else {
 					animal.Status = "available"
@@ -226,7 +251,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 				animal.Status = "available"
 			}
 			if idx, ok := headerMap["image_url"]; ok && idx < len(record) {
-				animal.ImageURL = strings.TrimSpace(record[idx])
+				animal.ImageURL = parseCSVText(record[idx])
 			}
 			if idx, ok := headerMap["estimated_birth_date"]; ok && idx < len(record) {
 				dateStr := strings.TrimSpace(record[idx])
@@ -239,7 +264,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 				}
 			}
 			if idx, ok := headerMap["trainer_notes"]; ok && idx < len(record) {
-				animal.TrainerNotes = strings.TrimSpace(record[idx])
+				animal.TrainerNotes = parseCSVText(record[idx])
 			}
 
 			animals = append(animals, animal)
@@ -248,7 +273,7 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 		if len(animals) == 0 {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"error":  "No valid animals to import",
-				"errors": errors,
+				"errors": rowErrors,
 			})
 			return
 		}
@@ -270,15 +295,15 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 
 		logger.WithFields(map[string]interface{}{
 			"count":    len(animals),
-			"warnings": len(errors),
+			"warnings": len(rowErrors),
 		}).Info("Successfully imported animals from CSV")
 
 		response := gin.H{
 			"message": fmt.Sprintf("Successfully imported %d animals", len(animals)),
 			"count":   len(animals),
 		}
-		if len(errors) > 0 {
-			response["warnings"] = errors
+		if len(rowErrors) > 0 {
+			response["warnings"] = rowErrors
 		}
 
 		c.JSON(http.StatusOK, response)
@@ -420,15 +445,15 @@ func ExportAnimalCommentsCSV(db *gorm.DB) gin.HandlerFunc {
 			record := []string{
 				strconv.FormatUint(uint64(comment.ID), 10),
 				strconv.FormatUint(uint64(animal.ID), 10),
-				animal.Name,
-				animal.Species,
-				animal.Breed,
-				animal.Status,
+				csvText(animal.Name),
+				csvText(animal.Species),
+				csvText(animal.Breed),
+				csvText(animal.Status),
 				strconv.FormatUint(uint64(animal.GroupID), 10),
-				groupName,
-				comment.Content,
-				authorName,
-				tagsStr,
+				csvText(groupName),
+				csvText(comment.Content),
+				csvText(authorName),
+				csvText(tagsStr),
 				comment.CreatedAt.Format(time.RFC3339),
 				comment.UpdatedAt.Format(time.RFC3339),
 			}

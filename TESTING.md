@@ -191,13 +191,16 @@ test('user can log in successfully', async ({ page }) => {
 
 ## CI/CD Integration
 
-Tests run automatically on:
-- Push to main, develop, or copilot/** branches
-- Pull requests to main or develop
+`.github/workflows/pr-checks.yml` runs on every pull request: all Go tests with
+Postgres, Vitest, and the Playwright specs that aren't in
+`frontend/tests/known-broken.txt`.
+
+`.github/workflows/test.yml` is started by hand. It adds the race detector,
+coverage and the specs that are known to be broken.
 
 ### GitHub Actions Workflow
 
-The test workflow includes:
+`test.yml` includes:
 1. **Backend Tests** - Go tests with race detector and coverage
 2. **Backend Lint** - go vet and golangci-lint
 3. **Frontend Lint** - ESLint and TypeScript checks

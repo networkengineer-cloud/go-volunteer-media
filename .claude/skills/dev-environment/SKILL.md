@@ -1,6 +1,6 @@
 ---
 name: dev-environment
-description: Set up, run, and manage the go-volunteer-media development environment. Covers all make commands, dev server URLs, Docker vs local-only workflows, database operations, seed data credentials, and environment variable configuration. Use when starting development, resetting the DB, or troubleshooting the dev stack.
+description: "Use when starting, seeding, resetting, or troubleshooting the go-volunteer-media dev stack, or when you need a make target, seed login, dev URL, or environment variable."
 argument-hint: [task: start | seed | reset-db | docker | env-vars]
 ---
 
@@ -36,11 +36,11 @@ Open `http://localhost:5173` in local mode or `http://localhost:8080` in Docker 
 | `make docker-stop` | `docker compose down` |
 | `make docker-logs` | `docker compose logs -f` |
 | `make db-start` | `docker compose up -d postgres_dev` |
-| `make db-stop` | `docker compose down postgres_dev` |
+| `make db-stop` | `docker compose down -v`: stops the **whole stack and deletes the database volumes**. To stop and keep the data: `docker compose stop postgres_dev` |
 | `make db-shell` | Open `psql` inside dev postgres container |
 | `make seed` | Run seed script (`cmd/seed/main.go`) |
 | `make seed-force` | Seed with `--force` flag (overwrites existing data) |
-| `make db-reseed` | Full reset: db-stop → db-start → seed |
+| `make db-reseed` | Full reset, **deletes all local data**: db-stop → db-start → seed |
 | `make test` | `go test -v ./...` |
 | `make lint` | Run `golangci-lint run` |
 | `make fmt` | `go fmt ./...` + `cd frontend && npm run lint -- --fix` |
@@ -52,16 +52,20 @@ After `make seed` or `make db-reseed`, these users are available:
 | Username | Role | Password |
 |---|---|---|
 | `admin` | Site Admin | `demo1234` |
-| `merry` | Group Admin (ModSquad) | `demo1234` |
-| `sophia` | Group Admin (ModSquad) | `demo1234` |
-| `terry` | Volunteer | `volunteer2026!` |
+| `mjaeger` | Group Admin (ModSquad) | `demo1234` |
+| `snijem` | Group Admin (ModSquad) | `demo1234` |
+| `twallace` | Volunteer | `volunteer2026!` |
 | `alex`, `jordan`, `casey`, `taylor` | Volunteer | `volunteer2026!` |
 
-Source of truth: `cmd/seed/main.go`
+Source of truth: `internal/database/seed.go` (`cmd/seed/main.go` runs it and prints these logins)
+
+These passwords are used only for a database on this machine or its Docker
+network. Seeding any other database (`DB_HOST` with a domain name) sets
+`SEED_PASSWORD` (12 to 72 bytes) for every account, or a random password printed once.
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` before first run.
+Copy `.env.example` to `.env` before first run and set `JWT_SECRET` in it (`openssl rand -base64 32`): the server refuses to start with the example value.
 
 | Variable | Required | Default (dev) | Description |
 |---|---|---|---|
@@ -74,9 +78,16 @@ Copy `.env.example` to `.env` before first run.
 | `DB_SSLMODE` | No | `disable` | SSL mode |
 | `JWT_SECRET` | **Yes** | — | Min 32 chars; validated on startup |
 | `ALLOWED_ORIGINS` | No | `http://localhost:5173` | CORS allowed origins |
-| `AUTH_RATE_LIMIT_PER_MINUTE` | No | `5` | Auth endpoint rate limit |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | No | `5` | Auth rate limit per account (username/email) + client IP |
+| `AUTH_IP_RATE_LIMIT_PER_MINUTE` | No | `60` | Login rate limit per client IP, across accounts |
+| `AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE` | No | `5` | Request-reset / reset / setup password, per client IP, shared across the three |
+| `AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR` | No | `20` | Same three routes, per client IP per hour |
 | `FRONTEND_URL` | No | `http://localhost:5173` | Used in emails |
-| `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` | No | — | Email sending (optional in dev) |
+| `SHELTER_TIMEZONE` | No | `America/Chicago` | Seeds the `shelter_timezone` site setting on first start, and is its fallback; change it later in Admin → Site Settings |
+| `EMAIL_ENABLED` | No | on | Email is on unless this is `false` or `0` |
+| `EMAIL_PROVIDER` | No | `smtp` | `smtp` or `resend` |
+| `RESEND_API_KEY/FROM_EMAIL/FROM_NAME` | No | — | Resend provider settings |
+| `SMTP_HOST/PORT/USERNAME/PASSWORD/FROM_EMAIL/FROM_NAME` | No | — | SMTP provider settings (email is optional in dev) |
 
 ## Vite Proxy (local-only mode)
 
@@ -101,8 +112,8 @@ make db-start                     # start the dev container
 go clean -testcache
 
 # Frontend dependencies out of sync
-cd frontend && rm -rf node_modules package-lock.json && npm install
+cd frontend && npm ci            # keep package-lock.json: it is committed
 
-# Full environment reset
+# Full environment reset (deletes all local data)
 make db-reseed
 ```

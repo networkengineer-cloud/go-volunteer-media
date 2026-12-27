@@ -20,7 +20,7 @@ const getSystemTheme = (): Theme =>
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-// Export the context so it can be used by the hook in a separate file
+// Exported for the useTheme hook (hooks/useTheme.ts), like ToastContext.
 export { ThemeContext };
 
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {

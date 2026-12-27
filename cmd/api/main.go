@@ -21,20 +21,46 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 	"github.com/networkengineer-cloud/go-volunteer-media/frontend"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/convert"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/database"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/featureflag"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/groupme"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/lifecycle"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/mcpserver"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/ratelimit"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/telemetry"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/version"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
+	"gorm.io/gorm"
 )
+
+// startupMetricsFlushTimeout bounds the background export newEmailService
+// starts, retries included.
+const startupMetricsFlushTimeout = 30 * time.Second
+
+// newEmailService builds the email service and, in the background so startup
+// never waits on the network, exports the zero-valued recipient counters it
+// just created. Otherwise they'd sit in memory until the first periodic
+// export, up to 60s later: a send that fails before then would make the
+// series' first exported value non-zero, which increase() can't see.
+func newEmailService(db *gorm.DB) *email.Service {
+	svc := email.NewService(db)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), startupMetricsFlushTimeout)
+		defer cancel()
+		if err := telemetry.FlushMetrics(ctx); err != nil {
+			logging.WithField("error", err.Error()).Warn("failed to export startup metrics; the next periodic export will retry")
+		}
+	}()
+	return svc
+}
 
 func main() {
 	// time.Local is forced to UTC in internal/database's init() (imported
@@ -105,6 +131,12 @@ func main() {
 		})
 	}
 
+	// Without a usable secret nobody can sign in. Say so now, not at the first
+	// request that needs it, which used to take the running server down.
+	if err := auth.CheckJWTSecret(); err != nil {
+		logger.Fatal("Invalid JWT_SECRET", err)
+	}
+
 	// Initialize database
 	db, err := database.Initialize()
 	if err != nil {
@@ -124,7 +156,7 @@ func main() {
 	}()
 
 	// Run migrations
-	if err := database.RunMigrations(db); err != nil {
+	if err := database.Migrate(); err != nil {
 		logger.Fatal("Failed to run migrations", err)
 	}
 
@@ -142,7 +174,7 @@ func main() {
 	converter := convert.NewLibreOfficeConverter()
 
 	// Initialize email service
-	emailService := email.NewService(db)
+	emailService := newEmailService(db)
 	if emailService.IsConfigured() {
 		logger.Info("Email service configured and ready")
 	} else {
@@ -186,10 +218,26 @@ func main() {
 	stopCoverageDigestSweep := handlers.StartCoverageDigestSweep(db, emailService, groupMeService, 60*time.Second)
 
 	// Weekly coverage reminder (WEEKLY_COVERAGE_REMINDER_ENABLED): Sunday afternoon (shelter time, see
-	// SHELTER_TIMEZONE / WEEKLY_COVERAGE_REMINDER_HOUR), each scheduling group
+	// the shelter_timezone site setting and WEEKLY_COVERAGE_REMINDER_HOUR), each scheduling group
 	// is emailed the coverage requests still open for the coming week. Safe
 	// with multiple replicas — each group's send is claimed in the database.
 	stopWeeklyCoverageReminder := handlers.StartWeeklyCoverageReminder(db, emailService, 5*time.Minute)
+
+	// Pending schedule sweep: applies future-dated schedule changes once
+	// their effective date arrives. Safe with multiple replicas — each change
+	// is deleted inside the same transaction that applies it.
+	stopPendingScheduleSweep := handlers.StartPendingScheduleSweep(db, time.Hour)
+
+	// Shared auth rate limiter; its sweep deletes expired counters, those of
+	// the coverage reopen limits included, which count per day. Safe
+	// with multiple replicas - the delete is idempotent.
+	authRateLimiter := ratelimit.New(db)
+	stopRateLimitSweep := authRateLimiter.StartSweep(10*time.Minute, 24*time.Hour)
+
+	// LaunchDarkly, for features rolled out to particular users. Connects in
+	// the background; without LAUNCHDARKLY_SDK_KEY every such feature is off.
+	flags := featureflag.NewFromEnv()
+	defer flags.Close()
 
 	// Load embedded frontend assets at startup
 	distFS, err := fs.Sub(frontend.DistFS, "dist")
@@ -209,6 +257,9 @@ func main() {
 	// Disable Gin's default logger since we're using our own
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	if err := middleware.ConfigureTrustedProxies(router); err != nil {
+		logger.Fatal("Invalid TRUSTED_PROXIES", err)
+	}
 
 	registerCoreMiddleware(router, serviceName)
 
@@ -235,9 +286,7 @@ func main() {
 	router.Use(middleware.CORS())
 
 	// Health check endpoints (public, no auth required)
-	router.GET("/health", handlers.HealthCheck())
-	router.GET("/healthz", handlers.HealthCheck())
-	router.GET("/ready", handlers.ReadinessCheck(db))
+	registerHealthRoutes(router, db)
 
 	// Serve uploaded images from database (public, cached)
 	// Legacy: also serve from filesystem for backwards compatibility
@@ -255,20 +304,22 @@ func main() {
 	// Serve video blobs through the backend proxy (public, no auth required)
 	api.GET("/videos/:uuid", handlers.ServeVideo(db, storageProvider))
 
-	// Public routes (with rate limiting for auth endpoints)
-	authRateLimit := 5
-	if v := os.Getenv("AUTH_RATE_LIMIT_PER_MINUTE"); v != "" {
-		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
-			authRateLimit = parsed
-		}
-	}
-	authLimiter := middleware.RateLimit(authRateLimit, 1*time.Minute)
-	api.POST("/login", authLimiter, handlers.Login(db))
+	// Public routes (with rate limiting for auth endpoints). Counters are
+	// shared across replicas (internal/ratelimit). Login is limited per
+	// account + IP, so volunteers sharing the shelter's public IP don't
+	// throttle each other, with a looser per-IP ceiling on top. The account
+	// recovery routes share one tight per-IP limit (see ratelimit.AuthLimits).
+	authChecks := ratelimit.NewAuthChecks(ratelimit.AuthLimits{
+		PerAccountPerMinute:    envPositiveInt("AUTH_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.PerAccountPerMinute),
+		LoginPerIPPerMinute:    envPositiveInt("AUTH_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.LoginPerIPPerMinute),
+		RecoveryPerIPPerMinute: envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_MINUTE", ratelimit.DefaultAuthLimits.RecoveryPerIPPerMinute),
+		RecoveryPerIPPerHour:   envPositiveInt("AUTH_RECOVERY_IP_RATE_LIMIT_PER_HOUR", ratelimit.DefaultAuthLimits.RecoveryPerIPPerHour),
+	})
+	api.POST("/login", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.Login...), handlers.Login(db))
 	// Registration disabled - invite-only system. Admins can create users via /api/admin/users
-	// api.POST("/register", authLimiter, handlers.Register(db))
-	api.POST("/request-password-reset", authLimiter, handlers.RequestPasswordReset(db, emailService))
-	api.POST("/reset-password", authLimiter, handlers.ResetPassword(db))
-	api.POST("/setup-password", authLimiter, handlers.SetupPassword(db)) // New user password setup (invite flow)
+	api.POST("/request-password-reset", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.RequestPasswordReset...), handlers.RequestPasswordReset(db, emailService))
+	api.POST("/reset-password", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.ResetPassword...), handlers.ResetPassword(db))
+	api.POST("/setup-password", middleware.SmallBody(), ratelimit.Middleware(authRateLimiter, authChecks.SetupPassword...), handlers.SetupPassword(db)) // New user password setup (invite flow)
 
 	// Site settings (public read)
 	api.GET("/settings", handlers.GetSiteSettings(db))
@@ -281,7 +332,7 @@ func main() {
 		protected.GET("/environment", handlers.GetEnvironment())
 
 		// User routes
-		protected.GET("/me", handlers.GetCurrentUser(db))
+		protected.GET("/me", handlers.GetCurrentUser(db, flags))
 		protected.GET("/users/:id/profile", handlers.GetUserProfile(db))
 		protected.PUT("/me/profile", handlers.UpdateCurrentUserProfile(db))
 		protected.GET("/email-preferences", handlers.GetEmailPreferences(db))
@@ -335,7 +386,7 @@ func main() {
 			admin.POST("/groups", handlers.CreateGroup(db))
 			admin.PUT("/groups/:id", handlers.UpdateGroup(db))
 			admin.DELETE("/groups/:id", handlers.DeleteGroup(db))
-			admin.POST("/groups/upload-image", handlers.UploadGroupImage(storageProvider))
+			admin.POST("/groups/upload-image", handlers.UploadGroupImage(db, storageProvider))
 			admin.POST("/users/:userId/groups/:groupId", handlers.AddUserToGroup(db))
 			admin.DELETE("/users/:userId/groups/:groupId", handlers.RemoveUserFromGroup(db))
 
@@ -351,7 +402,7 @@ func main() {
 			admin.GET("/animals", handlers.GetAllAnimals(db))
 			admin.POST("/animals/bulk-update", handlers.BulkUpdateAnimals(db))
 			admin.POST("/animals/import-csv", handlers.ImportAnimalsCSV(db, embedder))
-			admin.POST("/animals/export-csv", handlers.ExportAnimalsCSV(db))
+			admin.GET("/animals/export-csv", handlers.ExportAnimalsCSV(db))
 			admin.GET("/animals/export-comments-csv", handlers.ExportAnimalCommentsCSV(db))
 			admin.PUT("/animals/:animalId", handlers.UpdateAnimalAdmin(db, emailService, embedder))
 
@@ -425,6 +476,7 @@ func main() {
 
 			// Updates routes
 			group.GET("/updates", handlers.GetUpdates(db))
+			group.GET("/updates/:updateId", handlers.GetUpdate(db))
 			group.POST("/updates", handlers.CreateUpdate(db, emailService, groupMeService, embedder))
 			group.DELETE("/updates/:updateId", handlers.DeleteUpdate(db))
 
@@ -468,6 +520,9 @@ func main() {
 			group.PATCH("/weekly-coverage-reminder", handlers.UpdateGroupWeeklyCoverageReminder(db))
 			group.GET("/schedule/me", handlers.GetMySchedule(db))
 			group.PUT("/schedule/me", handlers.UpdateMySchedule(db))
+			group.GET("/schedule/me/upcoming", handlers.GetMyUpcomingShifts(db))
+			group.GET("/schedule/me/pending", handlers.ListMyPendingScheduleChanges(db))
+			group.DELETE("/schedule/me/pending/:changeId", handlers.CancelMyPendingScheduleChange(db))
 			group.GET("/schedule/overview", handlers.GetGroupScheduleOverview(db))
 			group.GET("/schedule/coverage-requests", handlers.ListCoverageRequests(db))
 			group.POST("/schedule/coverage-requests", handlers.CreateCoverageRequest(db))
@@ -482,6 +537,8 @@ func main() {
 			group.DELETE("/schedule/coverage-requests/:requestId", handlers.CancelCoverageRequest(db))
 			group.GET("/schedule/:userId", handlers.GetMemberSchedule(db))
 			group.PUT("/schedule/:userId", handlers.UpdateMemberSchedule(db))
+			group.GET("/schedule/:userId/pending", handlers.ListMemberPendingScheduleChanges(db))
+			group.DELETE("/schedule/:userId/pending/:changeId", handlers.CancelMemberPendingScheduleChange(db))
 
 			// Content moderation - group admin or site admin can view deleted content
 			group.GET("/deleted-comments", handlers.GetDeletedComments(db))
@@ -545,22 +602,15 @@ func main() {
 		protected.POST("/bulk-animals/bulk-update", handlers.BulkUpdateAnimals(db))
 	}
 
-	// Serve frontend from embedded filesystem (guarantees correct MIME types)
-	router.GET("/", func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
-	})
-	router.GET("/favicon.svg", func(c *gin.Context) {
-		c.FileFromFS("favicon.svg", http.FS(distFS))
-	})
-	router.GET("/vite.svg", func(c *gin.Context) {
-		c.FileFromFS("vite.svg", http.FS(distFS))
-	})
-	router.StaticFS("/assets", http.FS(assetsSubFS))
+	// MCP server, so Claude can read the portal as a signed-in user. A pilot:
+	// 404 unless the LaunchDarkly flag mcp-pilot is on (see docs/MCP.md).
+	if mcpServer, err := mcpserver.New(db, flags, authRateLimiter, mcpserver.BaseURL()); err != nil {
+		logger.Error("MCP server not started; check FRONTEND_URL", err)
+	} else {
+		mcpServer.RegisterRoutes(router, middleware.AuthRequired(db), spaShell(indexBytes))
+	}
 
-	// Serve index.html for all non-API routes (SPA routing)
-	router.NoRoute(func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
-	})
+	registerFrontendRoutes(router, distFS, indexBytes, assetsSubFS)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -609,7 +659,11 @@ func main() {
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
-		logger.Fatal("Server forced to shutdown", err)
+		// A request, such as a large upload, outlasted the timeout. Cut it off
+		// and carry on: the work waited for below was promised to users whose
+		// requests have been answered.
+		logger.Error("Requests were still running at shutdown", err)
+		_ = srv.Close()
 	}
 
 	// Stop the background sweeps concurrently. Each stop func signals its
@@ -618,7 +672,7 @@ func main() {
 	// push shutdown past Container Apps' 30s termination grace period. In
 	// parallel the total stays at the longest single wait.
 	var stopSweeps sync.WaitGroup
-	for _, stop := range []func(){stopEmbeddingSweep, stopCoverageDigestSweep, stopWeeklyCoverageReminder} {
+	for _, stop := range []func(){stopEmbeddingSweep, stopCoverageDigestSweep, stopWeeklyCoverageReminder, stopPendingScheduleSweep, stopRateLimitSweep} {
 		stopSweeps.Go(stop)
 	}
 	stopSweeps.Wait()
@@ -629,14 +683,20 @@ func main() {
 	// deferred sqlDB.Close() above runs, so a goroutine started by a request
 	// that returned just before shutdown can't race PersistEmbedding against
 	// an already-closed *sql.DB.
-	handlers.WaitForPendingEmbeds()
-
+	//
 	// Coverage announcements that ReopenCoverageRequest and
 	// SendCoverageReminder detached from their request are tracked the same
 	// way, and must finish before the deferred sqlDB.Close() above: their
 	// rows are already stamped as announced, so a send cut short by a
-	// closed pool is lost for good.
-	handlers.WaitForPendingCoverageNotifications()
+	// closed pool is lost for good. The same goes for password reset emails,
+	// which RequestPasswordReset sends after answering.
+	//
+	// These also wait concurrently, for the reason given above.
+	var drains sync.WaitGroup
+	for _, wait := range []func(){handlers.WaitForPendingEmbeds, handlers.WaitForPendingCoverageNotifications, handlers.WaitForPendingPasswordResets} {
+		drains.Go(wait)
+	}
+	drains.Wait()
 
 	logger.Info("Server exited gracefully")
 }
@@ -647,9 +707,7 @@ func main() {
 // so that when Recovery catches a panic and writes a 500 response, otelgin's
 // post-c.Next() code (which reads c.Writer.Status() to mark the span as
 // errored) still runs normally instead of being skipped by an unrecovered
-// panic unwinding through its frame. See
-// docs/superpowers/specs/2026-07-10-otel-axiom-observability-design.md for
-// the full reasoning.
+// panic unwinding through its frame.
 //
 // The outer gin.Recovery() exists because the inner one's defer only guards
 // code that runs inside its own c.Next() call — that covers handlers and
@@ -666,6 +724,17 @@ func main() {
 // comment.
 func registerCoreMiddleware(router *gin.Engine, serviceName string) {
 	router.Use(gin.Recovery())
-	router.Use(otelgin.Middleware(serviceName))
+	router.Use(otelgin.Middleware(serviceName, otelgin.WithGinMetricAttributeFn(unmatchedRouteMetricAttrs)))
 	router.Use(gin.Recovery())
+}
+
+// envPositiveInt returns the env var key as a positive int, or def when it
+// is unset or not a positive integer.
+func envPositiveInt(key string, def int) int {
+	if v := os.Getenv(key); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return def
 }

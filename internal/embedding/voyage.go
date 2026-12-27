@@ -106,7 +106,7 @@ type voyageResponse struct {
 
 func (v *VoyageEmbedder) embed(ctx context.Context, spanName string, input interface{}, inputType string, batchSize int) ([]voyageResponseItem, error) {
 	if !v.IsConfigured() {
-		return nil, fmt.Errorf("Voyage embedder is not configured (VOYAGE_API_KEY not set)")
+		return nil, fmt.Errorf("voyage embedder is not configured (VOYAGE_API_KEY not set)")
 	}
 
 	ctx, span := tracer.Start(ctx, spanName)
@@ -140,7 +140,7 @@ func (v *VoyageEmbedder) embed(ctx context.Context, spanName string, input inter
 	if err != nil {
 		return nil, telemetry.Fail(span, fmt.Errorf("failed to send Voyage request: %w", err), "request failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Read one byte past the cap so an oversized body is detected (rather
 	// than silently truncated and then fed to json.Unmarshal, which would
@@ -151,7 +151,7 @@ func (v *VoyageEmbedder) embed(ctx context.Context, spanName string, input inter
 		return nil, telemetry.Fail(span, fmt.Errorf("failed to read Voyage response: %w", err), "read failed")
 	}
 	if len(body) > maxResponseBodyBytes {
-		return nil, telemetry.Fail(span, fmt.Errorf("Voyage response exceeded %d bytes, aborting read", maxResponseBodyBytes), "response too large")
+		return nil, telemetry.Fail(span, fmt.Errorf("voyage response exceeded %d bytes, aborting read", maxResponseBodyBytes), "response too large")
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -160,7 +160,7 @@ func (v *VoyageEmbedder) embed(ctx context.Context, spanName string, input inter
 		// operator-facing diagnostic text, not something this app's own
 		// logs should let grow unbounded or risk echoing back arbitrarily
 		// large/sensitive upstream content.
-		return nil, telemetry.Fail(span, fmt.Errorf("Voyage API error: status %d, body: %s", resp.StatusCode, truncateForError(body)), "non-200 response")
+		return nil, telemetry.Fail(span, fmt.Errorf("voyage API error: status %d, body: %s", resp.StatusCode, truncateForError(body)), "non-200 response")
 	}
 
 	var voyageResp voyageResponse
@@ -181,10 +181,10 @@ func (v *VoyageEmbedder) embed(ctx context.Context, spanName string, input inter
 // response doesn't correspond to the request we sent.
 func firstEmbedding(items []voyageResponseItem) ([]float32, error) {
 	if len(items) == 0 {
-		return nil, fmt.Errorf("Voyage API returned no embeddings")
+		return nil, fmt.Errorf("voyage API returned no embeddings")
 	}
 	if items[0].Index != 0 {
-		return nil, fmt.Errorf("Voyage API returned unexpected index %d for a single-item request", items[0].Index)
+		return nil, fmt.Errorf("voyage API returned unexpected index %d for a single-item request", items[0].Index)
 	}
 	// Fail fast here instead of letting a wrong-dimension vector reach
 	// PersistEmbedding, where it would fail at the Postgres level against
@@ -193,7 +193,7 @@ func firstEmbedding(items []voyageResponseItem) ([]float32, error) {
 	// would just keep re-attempting (and re-failing) the same embed forever
 	// instead of surfacing a clear error once.
 	if len(items[0].Embedding) != Dimension {
-		return nil, fmt.Errorf("Voyage API returned a %d-dimensional embedding, expected %d", len(items[0].Embedding), Dimension)
+		return nil, fmt.Errorf("voyage API returned a %d-dimensional embedding, expected %d", len(items[0].Embedding), Dimension)
 	}
 	return items[0].Embedding, nil
 }
@@ -234,17 +234,17 @@ func (v *VoyageEmbedder) EmbedDocuments(ctx context.Context, texts []string) ([]
 	// undersized slice that a caller indexing by request position could
 	// misinterpret as a shorter-but-complete result.
 	if len(items) != len(texts) {
-		return nil, fmt.Errorf("Voyage API returned %d embeddings for %d inputs", len(items), len(texts))
+		return nil, fmt.Errorf("voyage API returned %d embeddings for %d inputs", len(items), len(texts))
 	}
 	out := make([][]float32, len(texts))
 	for _, item := range items {
 		if item.Index < 0 || item.Index >= len(out) {
-			return nil, fmt.Errorf("Voyage API returned out-of-range index %d for %d inputs", item.Index, len(out))
+			return nil, fmt.Errorf("voyage API returned out-of-range index %d for %d inputs", item.Index, len(out))
 		}
 		// See firstEmbedding's comment on why this needs to fail fast rather
 		// than let a wrong-dimension vector reach PersistEmbedding.
 		if len(item.Embedding) != Dimension {
-			return nil, fmt.Errorf("Voyage API returned a %d-dimensional embedding at index %d, expected %d", len(item.Embedding), item.Index, Dimension)
+			return nil, fmt.Errorf("voyage API returned a %d-dimensional embedding at index %d, expected %d", len(item.Embedding), item.Index, Dimension)
 		}
 		out[item.Index] = item.Embedding
 	}
@@ -255,7 +255,7 @@ func (v *VoyageEmbedder) EmbedDocuments(ctx context.Context, texts []string) ([]
 	// transient DB error.
 	for i, vec := range out {
 		if vec == nil {
-			return nil, fmt.Errorf("Voyage API response never populated index %d for %d inputs (duplicate index in response)", i, len(out))
+			return nil, fmt.Errorf("voyage API response never populated index %d for %d inputs (duplicate index in response)", i, len(out))
 		}
 	}
 	return out, nil

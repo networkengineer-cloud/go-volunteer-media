@@ -13,7 +13,9 @@
 - **Flexible Storage**: Feature-flagged storage with PostgreSQL (default) or Azure Blob Storage
 - **Bulk Animal Management**: Bulk edit, CSV import/export for efficient animal management
 - **Updates Feed**: Share experiences and photos with group members
+- **Shift Scheduling**: Recurring weekly shifts, coverage requests, and schedule changes that can take effect on a future date
 - **Email Notifications**: Announcement emails to users (configurable per user)
+- **Claude Access (pilot)**: A read-only MCP server lets Claude look up animals, changes and shifts for users picked in LaunchDarkly. See [docs/MCP.md](docs/MCP.md)
 - **Admin Controls**: Admin users can create groups and manage user memberships
 - **Secure Deployment**: Docker-based deployment with non-root user
 
@@ -74,7 +76,7 @@
 
 5. **Run the backend**
    ```bash
-   go run cmd/api/main.go
+   go run ./cmd/api
    ```
    The API will be available at http://localhost:8080
 
@@ -134,7 +136,15 @@ The application creates three default groups on first run:
 
 ### Updates
 - `GET /api/groups/:groupId/updates` - Get all updates for a group
+- `GET /api/groups/:groupId/updates/:updateId` - Get one update
 - `POST /api/groups/:groupId/updates` - Create new update
+
+### Schedule (groups with scheduling enabled)
+- `GET|PUT /api/groups/:id/schedule/me` - Read or replace your recurring shifts. `GET` takes an optional `?date=YYYY-MM-DD` and returns the schedule in force on that date, upcoming changes included. `PUT` takes `{"slots": [...], "effective_date": "YYYY-MM-DD"}`; leave `effective_date` out (or use today) to apply now, or give a future date (up to 366 days ahead) to make `slots` the schedule from that date. "Today" is the shelter's date (`SHELTER_TIMEZONE`, default `America/Chicago`). An upcoming change records only what it adds and drops relative to the schedule in force the day before, so changes for different dates (and edits applied now) stack instead of undoing each other; saving again for the same date replaces that change, and a save that matches the schedule before its date stores nothing (the response has `"unchanged": true`)
+- `GET /api/groups/:id/schedule/me/pending` - Your upcoming changes, each with what it adds and drops
+- `DELETE /api/groups/:id/schedule/me/pending/:changeId` - Cancel an upcoming change
+- `GET|PUT /api/groups/:id/schedule/:userId`, `GET /api/groups/:id/schedule/:userId/pending`, `DELETE /api/groups/:id/schedule/:userId/pending/:changeId` - The same for a member (group admin or site admin)
+- Upcoming changes are applied by an hourly background sweep (and when that schedule is next read). Until then, the schedule overview, coverage requests and claim-conflict checks use whichever schedule applies on each date
 
 ### User-Group Management (Admin Only)
 - `POST /api/admin/users/:userId/groups/:groupId` - Add user to group
@@ -183,9 +193,85 @@ This will start:
      -e ENV=production \
      -e DB_HOST=your-prod-db-host \
      -e DB_PASSWORD=your-secure-password \
-     -e JWT_SECRET=your-secret-key \
+     -e JWT_SECRET="$(openssl rand -base64 32)" \
      volunteer-media:prod
    ```
+
+The hosted dev and prod environments run on Azure and are deployed with
+Terraform; see [terraform/README.md](terraform/README.md).
+
+### Turning on Claude access (optional)
+
+It stays off, with every route a 404, until you do this for an environment:
+
+1. Create the LaunchDarkly flag `mcp-pilot` and target your `public_id`.
+2. Add the environment's LaunchDarkly server-side SDK key to its HCP Terraform
+   workspace as the sensitive variable `launchdarkly_sdk_key`.
+3. Deploy, then add `<your portal address>/mcp` to Claude with the client ID
+   `myhaws-claude`.
+
+[docs/MCP.md](docs/MCP.md) has each step in detail, including how to find your
+`public_id` and how to switch it off again.
+
+### Offering the "Try the new look" switch (optional)
+
+The switch in Settings stays hidden until you do this for an environment. Turning
+it on gives that person, on that device, the new navigation: a bottom bar on
+phones, one top bar on desktop. The pages themselves are redesigned later.
+
+1. In LaunchDarkly, create the boolean flag `new-look-toggle`. In the
+   environment, add an individual target for each person (context kind `user`,
+   key their `public_id`) serving **true**, set the default rule to **false**
+   and turn targeting **on**. [docs/MCP.md](docs/MCP.md#setup) explains how to
+   find a `public_id`.
+2. If the environment doesn't have it yet, add its server-side SDK key to the
+   HCP Terraform workspace as the sensitive variable `launchdarkly_sdk_key`,
+   then plan and apply.
+3. Open Settings as a targeted person. "Try the new look" is there; for
+   everyone else it isn't.
+
+The switch appears or goes when someone next opens Settings or reloads the page,
+not live. To take the switch and the new look away from everyone, turn the flag
+off.
+
+## Monitoring (Grafana Cloud)
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the API sends traces, metrics and
+logs to Grafana Cloud over OTLP. `docs/METRICS_REVIEW.md` lists every metric
+and what it's for. The dashboard and alert rules live in
+`observability/grafana/`. They aren't provisioned automatically, so import
+them by hand:
+
+1. **Dashboard.** In Grafana go to *Dashboards → New → Import*, upload
+   `observability/grafana/dashboards/service-overview.json`, pick the Grafana
+   Cloud Prometheus data source, then *Import*. Re-importing with the same
+   UID (`gvm-service-overview`) overwrites the previous copy.
+2. **Alert rules.** Go to *Alerting → Alert rules*, then click *Import to
+   Grafana-managed rules* (on newer stacks: *More → Import alert rules*).
+   Choose **Prometheus YAML file** as the import source and upload
+   `observability/grafana/alerts/go-volunteer-media.rules.yaml`. Pick the
+   Grafana Cloud Prometheus data source, set a new target folder (for
+   example `go-volunteer-media`), click *Import*, then *Yes, import*. Then
+   import `observability/grafana/alerts/go-volunteer-media.loki-rules.yaml`
+   the same way, picking the Grafana Cloud Logs (Loki) data source. To
+   re-import after editing a file, import into the same folder: rules with
+   the same group name get overwritten. Imported rules arrive paused, so
+   unpause them. In the converted rules, edit any annotation that uses
+   `{{ $value }}` to use `{{ $values.query.Value }}`.
+3. **Notifications.** Every rule carries `app: go-volunteer-media` and a
+   `severity: critical|warning` label. Add a notification policy that routes
+   `app=go-volunteer-media` to your contact points. Without one, alerts go to
+   the default policy.
+4. **Check it.** The dashboard's "Metric exports" stat should be above 0,
+   and *Alerting → Alert rules* should list nine `GVM*` rules as Normal.
+
+To test changes to the rules locally, install
+[promtool](https://prometheus.io/download/) and run:
+
+```bash
+promtool check rules observability/grafana/alerts/go-volunteer-media.rules.yaml
+promtool test rules  observability/grafana/alerts/go-volunteer-media.rules.test.yaml
+```
 
 ## Security Features
 
@@ -260,7 +346,9 @@ For detailed documentation, see [STORAGE.md](STORAGE.md).
 ├── internal/
 │   ├── auth/             # Authentication logic
 │   ├── database/         # Database connection and migrations
+│   ├── featureflag/      # Per-user feature flags (LaunchDarkly)
 │   ├── handlers/         # HTTP request handlers
+│   ├── mcpserver/        # MCP server and OAuth sign-in for Claude
 │   ├── middleware/       # HTTP middleware
 │   └── models/           # Data models
 ├── frontend/

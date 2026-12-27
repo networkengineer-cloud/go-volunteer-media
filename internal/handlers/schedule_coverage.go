@@ -6,17 +6,21 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/groupme"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/ratelimit"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -24,6 +28,8 @@ var (
 	errNoMatchingSlot    = errors.New("no matching recurring shift for that date and hour")
 	errDuplicateRequest  = errors.New("a coverage request already exists for that date and hour")
 	errPastDate          = errors.New("date must not be in the past")
+	errDateTooFar        = fmt.Errorf("date must be within the next %d days", maxEffectiveDateDays)
+	errTooManyRequests   = errors.New("too many open coverage requests in this group; cancel some first")
 	errRequestNotFound   = errors.New("coverage request not found")
 	errRequestNotOpen    = errors.New("coverage request is no longer open")
 	errSelfClaim         = errors.New("cannot claim your own coverage request")
@@ -33,6 +39,45 @@ var (
 	errRequestNotClaimed = errors.New("coverage request is not currently claimed")
 )
 
+const (
+	// maxOpenCoverageRequests is how many open requests one member may have
+	// in a group: several weeks of whole-day shifts.
+	maxOpenCoverageRequests = 500
+
+	// maxListedCoverageRequests bounds ListCoverageRequests, soonest first.
+	maxListedCoverageRequests = 2000
+)
+
+// Each reopen tells the whole group, so a member may give a shift back only
+// so often. Group admins, who may announce anyway, are not limited.
+var (
+	reopenSameRequestLimit = ratelimit.Rule{Name: "coverage:reopen_request", Limit: 2, Window: 24 * time.Hour}
+	reopenMemberLimit      = ratelimit.Rule{Name: "coverage:reopen_member", Limit: 40, Window: 24 * time.Hour}
+)
+
+// mayReopenAgain counts a reopen of requestID by userID. If the count can't
+// be kept it allows the reopen: a shift nobody covers is the greater harm.
+func mayReopenAgain(ctx context.Context, db *gorm.DB, userID, requestID uint) bool {
+	limiter := ratelimit.New(db)
+	for _, limit := range []struct {
+		rule    ratelimit.Rule
+		subject string
+	}{
+		{reopenSameRequestLimit, fmt.Sprintf("%d/%d", userID, requestID)},
+		{reopenMemberLimit, strconv.FormatUint(uint64(userID), 10)},
+	} {
+		allowed, _, err := limiter.Hit(ctx, limit.rule, limit.subject)
+		if err != nil {
+			logging.WithContext(ctx).Error("Failed to count a coverage reopen", err)
+			return true
+		}
+		if !allowed {
+			return false
+		}
+	}
+	return true
+}
+
 // hasConflictingCommitment reports whether userID already has a real-world
 // scheduling conflict at date/hour: either an active recurring ShiftSlot (in
 // any group - a time conflict doesn't respect group boundaries) or an
@@ -40,15 +85,13 @@ var (
 // ClaimCoverageRequest and ReassignShiftsBatch, which both need to guarantee the
 // person ending up on the shift isn't double-booked.
 func hasConflictingCommitment(tx *gorm.DB, userID uint, date time.Time, hour int) (bool, error) {
-	var conflictingSlots []models.ShiftSlot
-	if err := tx.Where("user_id = ? AND day_of_week = ? AND hour = ?", userID, int(date.Weekday()), hour).
-		Find(&conflictingSlots).Error; err != nil {
+	// The schedule in force on date, so a pending future change counts.
+	commitments, err := loadUserCommitments(tx, userID)
+	if err != nil {
 		return false, err
 	}
-	for _, s := range conflictingSlots {
-		if slotActiveForWeek(s.Cadence, weekStartOf(date)) {
-			return true, nil
-		}
+	if commitments.hasSlotOn(date, hour) {
+		return true, nil
 	}
 	var conflictCount int64
 	if err := tx.Model(&models.ShiftCoverageRequest{}).
@@ -275,6 +318,12 @@ func groupCoverageRuns(requests []models.ShiftCoverageRequest, reopenedIDs map[u
 	return runs
 }
 
+// withoutDeletedRequesters drops the requests of deleted accounts, which stay
+// open although nobody has those shifts any more. RequestedByUser must be preloaded.
+func withoutDeletedRequesters(requests []models.ShiftCoverageRequest) []models.ShiftCoverageRequest {
+	return slices.DeleteFunc(requests, func(r models.ShiftCoverageRequest) bool { return r.RequestedByUser.ID == 0 })
+}
+
 // buildMultiRequesterCoverageContent groups requests by requester, in the
 // order each requester first appears, and renders one
 // buildCoverageRequestSummary paragraph per requester, joined into a single
@@ -304,35 +353,41 @@ func buildMultiRequesterCoverageContent(requests []models.ShiftCoverageRequest, 
 }
 
 // createOneCoverageRequest validates and creates a single coverage
-// request: the date must not be in the past, the target user must have a
+// request: the date must not be in the past or beyond the horizon that
+// schedule changes have, the target user must have room for another open
+// request (maxOpenCoverageRequests) and a
 // matching ShiftSlot for the date's weekday and the given hour that is
 // actually active that week (a biweekly slot on its off-week does not match),
 // and there must not already be an active (non-cancelled) request for that
 // exact date/hour. Returns the created row, or one of the sentinel errors
-// errPastDate / errNoMatchingSlot / errDuplicateRequest. Runs its own
+// errPastDate / errDateTooFar / errTooManyRequests / errNoMatchingSlot /
+// errDuplicateRequest. today is the
+// shelter's current date (shelterclock.Today). Runs its own
 // transaction - a caller creating several requests (see
 // CreateCoverageRequestsBatch) calls this once per item rather than
 // wrapping the whole batch in one transaction, so one item's failure
 // doesn't roll back the others.
-func createOneCoverageRequest(db *gorm.DB, groupIDUint, targetUserID uint, date time.Time, hour int, priority string) (models.ShiftCoverageRequest, error) {
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+func createOneCoverageRequest(db *gorm.DB, today time.Time, groupIDUint, targetUserID uint, date time.Time, hour int, priority string) (models.ShiftCoverageRequest, error) {
 	if date.Before(today) {
 		return models.ShiftCoverageRequest{}, errPastDate
+	}
+	if date.After(today.AddDate(0, 0, maxEffectiveDateDays)) {
+		return models.ShiftCoverageRequest{}, errDateTooFar
 	}
 
 	var created models.ShiftCoverageRequest
 	err := db.Transaction(func(tx *gorm.DB) error {
-		var slot models.ShiftSlot
-		if err := tx.Where("user_id = ? AND group_id = ? AND day_of_week = ? AND hour = ?",
-			targetUserID, groupIDUint, int(date.Weekday()), hour).First(&slot).Error; err != nil {
-			return errNoMatchingSlot
+		// The schedule in force on date, so a pending future change counts.
+		hasSlot, err := hasEffectiveSlot(tx, targetUserID, groupIDUint, date, hour)
+		if err != nil {
+			return err
 		}
-		if !slotActiveForWeek(slot.Cadence, weekStartOf(date)) {
+		if !hasSlot {
 			return errNoMatchingSlot
 		}
 
 		var existing models.ShiftCoverageRequest
-		err := tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
+		err = tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
 			groupIDUint, targetUserID, date, hour, models.CoverageRequestCancelled).
 			First(&existing).Error
 		if err == nil {
@@ -340,6 +395,17 @@ func createOneCoverageRequest(db *gorm.DB, groupIDUint, targetUserID uint, date 
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
+		}
+
+		var open int64
+		if err := tx.Model(&models.ShiftCoverageRequest{}).
+			Where("group_id = ? AND requested_by_user_id = ? AND status = ? AND date >= ?",
+				groupIDUint, targetUserID, models.CoverageRequestOpen, today).
+			Count(&open).Error; err != nil {
+			return err
+		}
+		if open >= maxOpenCoverageRequests {
+			return errTooManyRequests
 		}
 
 		created = models.ShiftCoverageRequest{
@@ -390,7 +456,11 @@ func notifyGroupOfOpenCoverageRequests(rawDB *gorm.DB, emailService *email.Servi
 			}).Error("Coverage announcement: failed to load "+what, err)
 		}
 	}
-	logReadErr("requester", rawDB.First(&requester, targetUserID).Error)
+	err := rawDB.First(&requester, targetUserID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return // the account was deleted meanwhile: see withoutDeletedRequesters
+	}
+	logReadErr("requester", err)
 	logReadErr("group", rawDB.Select("name").First(&grp, groupIDUint).Error)
 	// Filtered to the claimed ids, so a request created after the claim is
 	// not in this message - it stays notified_at NULL and gets its own
@@ -482,7 +552,7 @@ func notifyGroupOfOpenCoverageRequestsForReopens(rawDB *gorm.DB, emailService *e
 				"request_ids":  ids,
 			}).Error("Reopen announcement: failed to load requests; they are stamped but will not be announced", err)
 		}
-		allOpenRequests = append(allOpenRequests, openRequests...)
+		allOpenRequests = append(allOpenRequests, withoutDeletedRequesters(openRequests)...)
 	}
 	if len(allOpenRequests) == 0 {
 		return
@@ -535,10 +605,7 @@ func CreateCoverageRequest(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -560,7 +627,7 @@ func CreateCoverageRequest(db *gorm.DB) gin.HandlerFunc {
 
 		targetUserID := callerUserID
 		if req.UserID != nil && *req.UserID != callerUserID {
-			if !checkGroupAdminAccess(db, userID, isAdmin, groupIDParam) {
+			if !callerCan(c, db, authz.ManageSchedule, groupIDParam) {
 				c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required to request coverage for another member"})
 				return
 			}
@@ -591,16 +658,13 @@ func CreateCoverageRequest(db *gorm.DB) gin.HandlerFunc {
 		}
 		groupIDUint := uint(groupIDUint64)
 
-		created, err := createOneCoverageRequest(db, groupIDUint, targetUserID, date, req.Hour, priority)
+		created, err := createOneCoverageRequest(db, shelterclock.Today(shelterclock.Location(db)), groupIDUint, targetUserID, date, req.Hour, priority)
 		switch {
-		case errors.Is(err, errPastDate):
-			c.JSON(http.StatusBadRequest, gin.H{"error": errPastDate.Error()})
+		case errors.Is(err, errPastDate), errors.Is(err, errDateTooFar), errors.Is(err, errNoMatchingSlot):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
-		case errors.Is(err, errNoMatchingSlot):
-			c.JSON(http.StatusBadRequest, gin.H{"error": errNoMatchingSlot.Error()})
-			return
-		case errors.Is(err, errDuplicateRequest):
-			c.JSON(http.StatusConflict, gin.H{"error": errDuplicateRequest.Error()})
+		case errors.Is(err, errDuplicateRequest), errors.Is(err, errTooManyRequests):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		case err != nil:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create coverage request"})
@@ -630,10 +694,7 @@ func ClaimCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServi
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -803,10 +864,7 @@ func ReassignShiftsBatch(db *gorm.DB, emailService *email.Service, groupMeServic
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
@@ -837,7 +895,7 @@ func ReassignShiftsBatch(db *gorm.DB, emailService *email.Service, groupMeServic
 			c.JSON(http.StatusBadRequest, gin.H{"error": "date must be in YYYY-MM-DD format"})
 			return
 		}
-		today := time.Now().UTC().Truncate(24 * time.Hour)
+		today := shelterclock.Today(shelterclock.Location(db))
 		if date.Before(today) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": errPastDate.Error()})
 			return
@@ -878,17 +936,16 @@ func ReassignShiftsBatch(db *gorm.DB, emailService *email.Service, groupMeServic
 		for _, hour := range req.Hours {
 			var created models.ShiftCoverageRequest
 			err := db.Transaction(func(tx *gorm.DB) error {
-				var slot models.ShiftSlot
-				if err := tx.Where("user_id = ? AND group_id = ? AND day_of_week = ? AND hour = ?",
-					req.FromUserID, groupIDUint, int(date.Weekday()), hour).First(&slot).Error; err != nil {
-					return errNoMatchingSlot
+				hasSlot, err := hasEffectiveSlot(tx, req.FromUserID, groupIDUint, date, hour)
+				if err != nil {
+					return err
 				}
-				if !slotActiveForWeek(slot.Cadence, weekStartOf(date)) {
+				if !hasSlot {
 					return errNoMatchingSlot
 				}
 
 				var existing models.ShiftCoverageRequest
-				err := tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
+				err = tx.Where("group_id = ? AND requested_by_user_id = ? AND date = ? AND hour = ? AND status != ?",
 					groupIDUint, req.FromUserID, date, hour, models.CoverageRequestCancelled).
 					First(&existing).Error
 				if err == nil {
@@ -1010,42 +1067,40 @@ func claimConflictKey(date time.Time, hour int) string {
 	return fmt.Sprintf("%s-%d", date.Format("2006-01-02"), hour)
 }
 
-// loadUserConflictKeys loads every recurring ShiftSlot and already-claimed
-// ShiftCoverageRequest userID has (in any group - a real-world time
-// conflict doesn't respect group boundaries). Slots are returned as-is
-// (not pre-keyed) since whether a slot actually conflicts with a specific
-// coverage request depends on that request's date (biweekly parity), not
-// just its weekday/hour. claimKeys stays a flat set since a claimed
-// ShiftCoverageRequest is inherently tied to one exact date already.
-func loadUserConflictKeys(db *gorm.DB, userID uint) (slots []models.ShiftSlot, claimKeys map[string]struct{}, err error) {
-	if err := db.Where("user_id = ?", userID).Find(&slots).Error; err != nil {
-		return nil, nil, err
+// loadUserConflictKeys loads userID's recurring commitments (current slots
+// plus pending changes, in any group - a real-world time conflict doesn't
+// respect group boundaries) and already-claimed ShiftCoverageRequests.
+// Commitments stay unkeyed since whether one conflicts with a specific
+// coverage request depends on that request's date (pending changes,
+// biweekly parity), not just its weekday/hour. claimKeys stays a flat set
+// since a claimed ShiftCoverageRequest is inherently tied to one exact date.
+func loadUserConflictKeys(db *gorm.DB, userID uint) (commitments userCommitments, claimKeys map[string]struct{}, err error) {
+	commitments, err = loadUserCommitments(db, userID)
+	if err != nil {
+		return commitments, nil, err
 	}
 
 	var claimed []models.ShiftCoverageRequest
 	if err := db.Where("claimed_by_user_id = ? AND status = ?", userID, models.CoverageRequestClaimed).Find(&claimed).Error; err != nil {
-		return nil, nil, err
+		return commitments, nil, err
 	}
 	claimKeys = make(map[string]struct{}, len(claimed))
 	for _, r := range claimed {
 		claimKeys[claimConflictKey(r.Date, r.Hour)] = struct{}{}
 	}
-	return slots, claimKeys, nil
+	return commitments, claimKeys, nil
 }
 
 // isRequestClaimableGiven reports whether userID could claim req right
 // now, given userID's own conflict data (see loadUserConflictKeys): not
-// their own request, and no conflicting ShiftSlot (active on req's date's
-// week) or already-claimed coverage request at that exact date/hour.
-func isRequestClaimableGiven(req models.ShiftCoverageRequest, userID uint, slots []models.ShiftSlot, claimKeys map[string]struct{}) bool {
+// their own request, and no slot in force on req's date at that hour or
+// already-claimed coverage request at that exact date/hour.
+func isRequestClaimableGiven(req models.ShiftCoverageRequest, userID uint, commitments userCommitments, claimKeys map[string]struct{}) bool {
 	if req.RequestedByUserID == userID {
 		return false
 	}
-	weekStart := weekStartOf(req.Date)
-	for _, s := range slots {
-		if s.DayOfWeek == int(req.Date.Weekday()) && s.Hour == req.Hour && slotActiveForWeek(s.Cadence, weekStart) {
-			return false
-		}
+	if commitments.hasSlotOn(req.Date, req.Hour) {
+		return false
 	}
 	_, conflict := claimKeys[claimConflictKey(req.Date, req.Hour)]
 	return !conflict
@@ -1062,10 +1117,7 @@ func ListCoverageRequests(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ViewGroup, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -1079,17 +1131,18 @@ func ListCoverageRequests(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		today := time.Now().UTC().Truncate(24 * time.Hour)
+		today := shelterclock.Today(shelterclock.Location(db))
 		var requests []models.ShiftCoverageRequest
 		if err := db.Preload("RequestedByUser").
 			Where("group_id = ? AND status = ? AND date >= ?", groupIDParam, models.CoverageRequestOpen, today).
 			Order("date, hour").
+			Limit(maxListedCoverageRequests).
 			Find(&requests).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
 		}
 
-		slots, claimKeys, err := loadUserConflictKeys(db, callerUserID)
+		commitments, claimKeys, err := loadUserConflictKeys(db, callerUserID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
@@ -1097,7 +1150,7 @@ func ListCoverageRequests(db *gorm.DB) gin.HandlerFunc {
 
 		items := make([]coverageRequestListItem, 0, len(requests))
 		for _, r := range requests {
-			claimable := isRequestClaimableGiven(r, callerUserID, slots, claimKeys)
+			claimable := isRequestClaimableGiven(r, callerUserID, commitments, claimKeys)
 			items = append(items, coverageRequestListItem{
 				ID:                r.ID,
 				GroupID:           r.GroupID,
@@ -1122,10 +1175,7 @@ func CancelCoverageRequest(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -1163,7 +1213,7 @@ func CancelCoverageRequest(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		isAdminCaller := checkGroupAdminAccess(db, userID, isAdmin, groupIDParam)
+		isAdminCaller := callerCan(c, db, authz.ManageSchedule, groupIDParam)
 		isOwnOpenRequest := reqRow.RequestedByUserID == callerUserID && reqRow.Status == models.CoverageRequestOpen
 		// isOwnClaim: the volunteer currently covering this shift backing out
 		// of their own claim (e.g. something came up and they can no longer
@@ -1236,10 +1286,7 @@ func UpdateCoverageRequestPriority(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
@@ -1335,10 +1382,7 @@ func CreateCoverageRequestsBatch(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -1411,10 +1455,12 @@ func CreateCoverageRequestsBatch(db *gorm.DB) gin.HandlerFunc {
 			Created: make([]coverageRequestResponse, 0, len(parsedItems)),
 			Skipped: make([]coverageRequestBatchSkipped, 0),
 		}
+		today := shelterclock.Today(shelterclock.Location(db))
 		for _, item := range parsedItems {
-			created, err := createOneCoverageRequest(db, groupIDUint, callerUserID, item.date, item.hour, item.priority)
+			created, err := createOneCoverageRequest(db, today, groupIDUint, callerUserID, item.date, item.hour, item.priority)
 			switch {
-			case errors.Is(err, errPastDate), errors.Is(err, errNoMatchingSlot), errors.Is(err, errDuplicateRequest):
+			case errors.Is(err, errPastDate), errors.Is(err, errDateTooFar), errors.Is(err, errNoMatchingSlot),
+				errors.Is(err, errDuplicateRequest), errors.Is(err, errTooManyRequests):
 				response.Skipped = append(response.Skipped, coverageRequestBatchSkipped{
 					Date: item.date.Format("2006-01-02"), Hour: item.hour, Reason: err.Error(),
 				})
@@ -1471,10 +1517,7 @@ func CancelCoverageRequestsBatch(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -1503,7 +1546,7 @@ func CancelCoverageRequestsBatch(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		isAdminCaller := checkGroupAdminAccess(db, userID, isAdmin, groupIDParam)
+		isAdminCaller := callerCan(c, db, authz.ManageSchedule, groupIDParam)
 
 		response := coverageRequestCancelBatchResponse{
 			Cancelled: make([]coverageRequestResponse, 0, len(req.RequestIDs)),
@@ -1593,10 +1636,7 @@ func ClaimCoverageRequestsBatch(db *gorm.DB, emailService *email.Service, groupM
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -1771,17 +1811,16 @@ func notifyRequesterOfClaimBatch(db *gorm.DB, emailService *email.Service, group
 // claimed), but it reappears in their name on the Needs Coverage list and
 // the schedule overview exactly like a freshly-created request would, so
 // no other code path needs to know the difference. A group admin may also
-// reopen a claim on the claimant's behalf (e.g. an unresponsive volunteer).
+// reopen a claim on the claimant's behalf (e.g. an unresponsive volunteer),
+// and so may the original requester once the claimant's account is deleted:
+// nobody is coming then, and there is no claimant left to do it.
 func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeService *groupme.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		rawDB := db
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageOwnSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -1815,19 +1854,37 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 			c.JSON(http.StatusConflict, gin.H{"error": errRequestNotClaimed.Error()})
 			return
 		}
+		// Reopening tells the whole group, which is no use for a past day.
+		if reqRow.Date.Before(shelterclock.Today(shelterclock.Location(db))) {
+			c.JSON(http.StatusConflict, gin.H{"error": "This shift is in the past"})
+			return
+		}
 
-		isAdminCaller := checkGroupAdminAccess(db, userID, isAdmin, groupIDParam)
+		isAdminCaller := callerCan(c, db, authz.ManageSchedule, groupIDParam)
 		isOwnClaim := reqRow.ClaimedByUserID != nil && *reqRow.ClaimedByUserID == callerUserID
-		if !isOwnClaim && !isAdminCaller {
+		claimantIsGone := false
+		if !isOwnClaim && !isAdminCaller && reqRow.RequestedByUserID == callerUserID && reqRow.ClaimedByUserID != nil {
+			var claimants int64
+			if err := db.Model(&models.User{}).Where("id = ?", *reqRow.ClaimedByUserID).Count(&claimants).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reopen coverage request"})
+				return
+			}
+			claimantIsGone = claimants == 0
+		}
+		if !isOwnClaim && !isAdminCaller && !claimantIsGone {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot reopen this coverage request"})
+			return
+		}
+		if !isAdminCaller && !mayReopenAgain(c.Request.Context(), db, callerUserID, reqRow.ID) {
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "You've given shifts back too many times today. Please ask a group admin to reopen this one."})
 			return
 		}
 
 		// Conditional update, gated on the state actually authorized above,
 		// closes the race with a concurrent cancel/reopen landing between the
 		// read above and this write, same technique used throughout this
-		// file. An admin may reopen any claimed request; a non-admin
-		// claimant may only reopen their own.
+		// file. An admin may reopen any claimed request; anyone else only
+		// while the claimant checked above still has it.
 		//
 		// notified_at is stamped (if still NULL) in this same UPDATE, so the
 		// row never becomes open-and-unannounced, not even for a moment. A
@@ -1848,7 +1905,7 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 				Updates(reopenUpdates)
 		} else {
 			result = db.Model(&models.ShiftCoverageRequest{}).
-				Where("id = ? AND claimed_by_user_id = ? AND status = ?", reqRow.ID, callerUserID, models.CoverageRequestClaimed).
+				Where("id = ? AND claimed_by_user_id = ? AND status = ?", reqRow.ID, *reqRow.ClaimedByUserID, models.CoverageRequestClaimed).
 				Updates(reopenUpdates)
 		}
 		if result.Error != nil {
@@ -1985,10 +2042,7 @@ func SendCoverageReminder(db *gorm.DB, emailService *email.Service, groupMeServi
 		db := middleware.GetDB(c, db)
 		groupIDParam := c.Param("id")
 
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
-
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupIDParam) {
+		if !callerCan(c, db, authz.ManageSchedule, groupIDParam) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
@@ -2003,7 +2057,7 @@ func SendCoverageReminder(db *gorm.DB, emailService *email.Service, groupMeServi
 		}
 		groupIDUint := uint(groupIDUint64)
 
-		today := time.Now().UTC().Truncate(24 * time.Hour)
+		today := shelterclock.Today(shelterclock.Location(db))
 		var openRequests []models.ShiftCoverageRequest
 		if err := db.Preload("RequestedByUser").
 			Where("group_id = ? AND status = ? AND date >= ?", groupIDUint, models.CoverageRequestOpen, today).
@@ -2012,6 +2066,7 @@ func SendCoverageReminder(db *gorm.DB, emailService *email.Service, groupMeServi
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
 		}
+		openRequests = withoutDeletedRequesters(openRequests)
 
 		if len(openRequests) == 0 {
 			c.JSON(http.StatusOK, sendCoverageReminderResponse{Message: "No open coverage requests to remind about."})

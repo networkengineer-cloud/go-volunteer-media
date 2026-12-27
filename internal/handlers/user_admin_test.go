@@ -46,7 +46,7 @@ func setupUserAdminTestDB(t *testing.T) *gorm.DB {
 	}
 
 	// Run migrations
-	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{})
+	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.APIToken{}, &models.MCPGrant{}, &models.LoginAttempt{})
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
 	}
@@ -559,8 +559,18 @@ func TestSelfServicePasswordChange(t *testing.T) {
 		handler := AdminResetUserPassword(db)
 		handler(c)
 
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("Expected status %d, got %d. Body: %s", http.StatusUnauthorized, w.Code, w.Body.String())
+		// A 401 would sign the user out of every open tab.
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected status %d, got %d. Body: %s", http.StatusBadRequest, w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "Current password is incorrect") {
+			t.Errorf("Expected the reason in the response, got %s", w.Body.String())
+		}
+
+		var after models.User
+		db.First(&after, user.ID)
+		if err := auth.CheckPassword(after.Password, "password123"); err != nil {
+			t.Error("The password should be unchanged")
 		}
 	})
 
@@ -1530,6 +1540,11 @@ func TestUnlockUserAccount(t *testing.T) {
 					"locked_until":          &futureTime,
 					"failed_login_attempts": 5,
 				})
+				for range MaxFailedLoginAttempts {
+					if _, err := countLoginAttempt(db, target.Username, "192.0.2.1"); err != nil {
+						t.Fatal(err)
+					}
+				}
 				return actor.ID, target.ID
 			},
 			userIDParam:    func(targetID uint) string { return fmt.Sprintf("%d", targetID) },
@@ -1542,6 +1557,9 @@ func TestUnlockUserAccount(t *testing.T) {
 				}
 				if u.FailedLoginAttempts != 0 {
 					t.Error("Expected FailedLoginAttempts to be 0 after unlock")
+				}
+				if state, err := countLoginAttempt(db, u.Username, "192.0.2.1"); err != nil || state.Refused {
+					t.Errorf("sign-in after unlock: state %+v, err %v; want it allowed", state, err)
 				}
 			},
 		},

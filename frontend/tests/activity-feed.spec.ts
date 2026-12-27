@@ -148,7 +148,6 @@ test.describe('Activity Feed UX', () => {
     const modsquadId = await getGroupIdByName(page, MODSQUAD_GROUP_NAME);
     await page.goto(`/groups/${modsquadId}`);
 
-    const activityTab = page.getByRole('tab', { name: /^Activity Feed$/ });
     const animalsTab = page.getByRole('tab', { name: /^Animals\s*\(\d+\)$/ });
 
     // On mobile-safari, Tab navigation can be inconsistent; verify keyboard activation works

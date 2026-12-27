@@ -2,6 +2,7 @@ package embedding
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/pgvector/pgvector-go"
@@ -48,4 +49,20 @@ func PersistEmbedding(db *gorm.DB, table string, id uint, updatedAt time.Time, v
 func TouchEmbeddingTimestamp(db *gorm.DB, table string, id uint, updatedAt time.Time) error {
 	updateSQL := fmt.Sprintf("UPDATE %s SET embedding_updated_at = now() WHERE id = ? AND updated_at = ? AND embedding IS NOT NULL", table)
 	return db.Exec(updateSQL, id, updatedAt).Error
+}
+
+// blankChars is the text that isn't worth embedding, spelled out so that Go and
+// SQL agree on it.
+const blankChars = " \t\r\n"
+
+// IsBlank reports whether text has nothing to embed. The API refuses empty
+// input, and one such row would fail its whole sweep batch every tick.
+func IsBlank(text string) bool {
+	return strings.Trim(text, blankChars) == ""
+}
+
+// ClearEmbedding drops the vector of a row that no longer has any text.
+func ClearEmbedding(db *gorm.DB, table string, id uint) error {
+	updateSQL := fmt.Sprintf("UPDATE %s SET embedding = NULL, embedding_updated_at = NULL WHERE id = ?", table)
+	return db.Exec(updateSQL, id).Error
 }

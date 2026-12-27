@@ -5,16 +5,19 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/telemetry"
 	"go.opentelemetry.io/otel/metric"
 	"gorm.io/gorm"
@@ -31,7 +34,7 @@ func escapeSQLWildcards(input string) string {
 	return result
 }
 
-// animalWithCounts extends Animal with photo/video counts for the list endpoint.
+// animalWithCounts extends Animal with photo/video counts.
 type animalWithCounts struct {
 	models.Animal
 	ImageCount int `json:"image_count"`
@@ -83,40 +86,14 @@ func GetAnimals(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
 		// Check access
-		if !checkGroupAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
-		// Build query with filters
-		query := db.Where("group_id = ?", groupID)
-
-		// Status filter (default to "available", "bite_quarantine", "under_vet_care", and "under_behavior_mod" if not specified)
-		status := c.Query("status")
-		if status == "" {
-			// Default: show available, bite_quarantine, under_vet_care, and under_behavior_mod animals
-			query = query.Where("status IN ?", []string{"available", "bite_quarantine", "under_vet_care", "under_behavior_mod"})
-		} else if status != "all" {
-			// Support comma-separated statuses for multiple filters
-			if strings.Contains(status, ",") {
-				statuses := strings.Split(status, ",")
-				query = query.Where("status IN ?", statuses)
-			} else {
-				query = query.Where("status = ?", status)
-			}
-		}
-
-		// Name search filter
-		nameSearch := c.Query("name")
-		if nameSearch != "" {
-			// Escape SQL wildcards to prevent unintended pattern matching
-			escaped := escapeSQLWildcards(strings.ToLower(nameSearch))
-			query = query.Where("LOWER(name) LIKE ?", "%"+escaped+"%")
-		}
+		query := GroupAnimalsQuery(db, groupID, c.Query("status"), c.Query("name"))
 
 		var baseAnimals []models.Animal
 		if err := query.Preload("Tags").Find(&baseAnimals).Error; err != nil {
@@ -173,22 +150,35 @@ func GetAnimal(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 		animalID := c.Param("animalId")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
 		// Check access
-		if !checkGroupAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
 
 		var animal models.Animal
-		if err := db.Preload("Tags").Preload("NameHistory").Preload("Scripts").Preload("BQIncidents", "end_date IS NOT NULL").Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
+		if err := AnimalProfileQuery(db).Preload("BQIncidents").Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found"})
 			return
 		}
+		if len(animal.BQIncidents) > 0 {
+			// Only past quarantines: the page shows the current one from the
+			// animal's own fields.
+			history, ongoing := BQHistory(animal, shelterclock.Location(db))
+			animal.BQIncidents = slices.DeleteFunc(history, func(b models.AnimalBQIncident) bool { return b.ID == ongoing })
+		}
 
-		c.JSON(http.StatusOK, animal)
+		// Best-effort: without them the page still renders.
+		var images, videos int64
+		if err := db.Model(&models.AnimalImage{}).Where("animal_id = ?", animal.ID).Count(&images).Error; err != nil {
+			log.Printf("GetAnimal: failed to count photos: %v", err)
+		}
+		if err := db.Model(&models.AnimalVideo{}).Where("animal_id = ?", animal.ID).Count(&videos).Error; err != nil {
+			log.Printf("GetAnimal: failed to count videos: %v", err)
+		}
+
+		c.JSON(http.StatusOK, animalWithCounts{Animal: animal, ImageCount: int(images), VideoCount: int(videos)})
 	}
 }
 
@@ -212,10 +202,9 @@ func CreateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
 		// Check for group admin or site admin access
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ManageAnimals, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
@@ -274,7 +263,7 @@ func CreateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		case "foster":
 			animal.FosterStartDate = &now
 		case "bite_quarantine":
-			startDate, endDate, err := resolveNewQuarantineDates(now, req)
+			startDate, endDate, err := resolveNewQuarantineDates(shelterclock.DateOf(now, shelterclock.Location(db)), req)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
@@ -316,7 +305,7 @@ func CreateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				StartDate:       *animal.QuarantineStartDate,
 			}).Error; err != nil {
 				// Log error but don't fail the create
-				c.Error(err)
+				_ = c.Error(err)
 			}
 			sendQuarantineNotificationEmail(rawDB, emailService, &animal)
 		}
@@ -356,10 +345,9 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		groupID := c.Param("id")
 		animalID := c.Param("animalId")
 		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
 		// Check for group admin or site admin access
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ManageAnimals, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}
@@ -374,8 +362,16 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 			return
 		}
 
+		// The animal, its name history and its bite incidents change together.
+		tx := db.Begin()
+		if err := tx.Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+			return
+		}
+		defer tx.Rollback() // does nothing once committed
+
 		var animal models.Animal
-		if err := db.Preload("Tags").Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
+		if err := lockAnimals(tx).Preload("Tags").Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found"})
 			return
 		}
@@ -401,9 +397,10 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				NewName:   req.Name,
 				ChangedBy: changedByID,
 			}
-			if err := db.Create(&nameHistory).Error; err != nil {
-				// Log error but don't fail the update
-				c.Error(err)
+			if err := tx.Create(&nameHistory).Error; err != nil {
+				_ = c.Error(err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+				return
 			}
 		}
 
@@ -411,11 +408,12 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		oldStatus := animal.Status
 		newStatus := req.Status
 		now := time.Now()
+		today := shelterclock.DateOf(now, shelterclock.Location(tx))
 		enteredQuarantine := false
 		leftQuarantine := newStatus != "" && newStatus != oldStatus && oldStatus == "bite_quarantine"
 		var incidentEndDateAtExit *time.Time
 		if leftQuarantine {
-			resolvedEndDate, err := resolveBQExitEndDate(req.QuarantineEndDate, animal.QuarantineEndDate, animal.QuarantineStartDate, now)
+			resolvedEndDate, err := resolveBQExitEndDate(req.QuarantineEndDate, animal.QuarantineEndDate, animal.QuarantineStartDate, today)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
@@ -452,7 +450,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				animal.ArchivedDate = nil
 				animal.QuarantineIncidentDetails = ""
 			case "bite_quarantine":
-				startDate, endDate, err := resolveNewQuarantineDates(now, req)
+				startDate, endDate, err := resolveNewQuarantineDates(today, req)
 				if err != nil {
 					c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 					return
@@ -462,6 +460,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 				// Always start clean, then apply provided value if any
 				animal.QuarantineApprovalStatus = ""
 				animal.QuarantineApprovalDate = nil
+				animal.QuarantineIncidentDetails = ""
 				if req.QuarantineApprovalStatus != nil && *req.QuarantineApprovalStatus != "" {
 					animal.QuarantineApprovalStatus = *req.QuarantineApprovalStatus
 					animal.QuarantineApprovalDate = &now
@@ -555,7 +554,47 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 			animal.Age = animal.AgeYearsFromBirthDate()
 		}
 
-		if err := db.Save(&animal).Error; err != nil {
+		if err := tx.Save(&animal).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+			return
+		}
+
+		if enteredQuarantine {
+			if err := tx.Create(&models.AnimalBQIncident{
+				AnimalID:        animal.ID,
+				IncidentDetails: animal.QuarantineIncidentDetails,
+				StartDate:       *animal.QuarantineStartDate,
+			}).Error; err != nil {
+				_ = c.Error(err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+				return
+			}
+		}
+		if leftQuarantine {
+			if err := currentBQIncident(tx, animal.ID).Update("end_date", incidentEndDateAtExit).Error; err != nil {
+				_ = c.Error(err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+				return
+			}
+		}
+		if midBQEdit {
+			incidentUpdates := map[string]interface{}{}
+			if req.QuarantineIncidentDetails != nil {
+				incidentUpdates["incident_details"] = *req.QuarantineIncidentDetails
+			}
+			if midBQStartDate != nil {
+				incidentUpdates["start_date"] = *midBQStartDate
+			}
+			if len(incidentUpdates) > 0 {
+				if err := currentBQIncident(tx, animal.ID).Updates(incidentUpdates).Error; err != nil {
+					_ = c.Error(err)
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
+					return
+				}
+			}
+		}
+		if err := tx.Commit().Error; err != nil {
+			_ = c.Error(err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal"})
 			return
 		}
@@ -565,7 +604,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		// the reconciliation sweep only ever retries rows that are actually
 		// stale, so nothing is lost by not re-embedding unchanged text. When
 		// skipped, embedding_updated_at is touched forward to the new
-		// updated_at instead: db.Save above always bumps updated_at
+		// updated_at instead: the save above always bumps updated_at
 		// regardless of which fields changed, so without this the sweep
 		// would see the row as stale on its very next tick and re-embed the
 		// exact unchanged text anyway.
@@ -578,40 +617,7 @@ func UpdateAnimal(db *gorm.DB, emailService *email.Service, embedder embedding.E
 		}
 
 		if enteredQuarantine {
-			if err := db.Create(&models.AnimalBQIncident{
-				AnimalID:        animal.ID,
-				IncidentDetails: animal.QuarantineIncidentDetails,
-				StartDate:       *animal.QuarantineStartDate,
-			}).Error; err != nil {
-				// Log error but don't fail the update
-				c.Error(err)
-			}
 			sendQuarantineNotificationEmail(rawDB, emailService, &animal)
-		}
-		if leftQuarantine {
-			if err := db.Model(&models.AnimalBQIncident{}).
-				Where("animal_id = ? AND end_date IS NULL", animal.ID).
-				Update("end_date", incidentEndDateAtExit).Error; err != nil {
-				// Log error but don't fail the update
-				c.Error(err)
-			}
-		}
-		if midBQEdit {
-			incidentUpdates := map[string]interface{}{}
-			if req.QuarantineIncidentDetails != nil {
-				incidentUpdates["incident_details"] = *req.QuarantineIncidentDetails
-			}
-			if midBQStartDate != nil {
-				incidentUpdates["start_date"] = *midBQStartDate
-			}
-			if len(incidentUpdates) > 0 {
-				if err := db.Model(&models.AnimalBQIncident{}).
-					Where("animal_id = ? AND end_date IS NULL", animal.ID).
-					Updates(incidentUpdates).Error; err != nil {
-					// Log error but don't fail the update
-					c.Error(err)
-				}
-			}
 		}
 
 		// If an image_url was provided, link any unlinked images with this URL to this animal
@@ -642,11 +648,9 @@ func DeleteAnimal(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 		animalID := c.Param("animalId")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
 		// Check for group admin or site admin access
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ManageAnimals, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			return
 		}

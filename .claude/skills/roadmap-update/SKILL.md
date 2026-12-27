@@ -1,6 +1,6 @@
 ---
 name: roadmap-update
-description: Communicate a feature completion or roadmap-impacting change to the Product Owner. Creates a GitHub issue with the roadmap-update label or adds a Roadmap Impact section to the current PR. ROADMAP.md is managed by the Product Owner only — never edit it directly. Use explicitly when a feature is complete and needs roadmap reflection.
+description: "Use when a feature is complete, or a change affects the roadmap, and the Product Owner needs to be told."
 disable-model-invocation: true
 argument-hint: [feature name or PR number]
 ---
@@ -43,11 +43,8 @@ Create an issue with the `roadmap-update` label using this template:
 
 **Labels to apply:** `roadmap-update`
 
-To open the issue:
-1. Go to the repository's Issues tab on GitHub
-2. Click "New issue"
-3. Use the template above
-4. Apply the `roadmap-update` label before submitting
+Open it with `gh issue create --title "[Roadmap Update] <Feature Name>" --label roadmap-update --body-file <file>`,
+with the body written to a file from the template above.
 
 ---
 

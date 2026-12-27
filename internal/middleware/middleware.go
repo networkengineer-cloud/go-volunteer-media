@@ -147,9 +147,34 @@ func AuthRequired(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Store user info in context
-		c.Set("user_id", claims.UserID)
-		c.Set("is_admin", claims.IsAdmin)
+		// The token only proves who signed in up to 24 hours ago. What they may
+		// do now comes from their account, so that deleting or demoting someone,
+		// or changing their password, takes effect at once.
+		var user models.User
+		err = db.WithContext(ctx).Select("id", "is_admin", "token_version").First(&user, claims.UserID).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			// Not a 401: the web app would throw away a good token.
+			GetLogger(c).Error("Failed to load the signed-in user", err)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Service temporarily unavailable"})
+			c.Abort()
+			return
+		}
+		if err != nil || user.TokenVersion != claims.TokenVersion {
+			GetLogger(c).WithFields(map[string]interface{}{
+				"ip":       c.ClientIP(),
+				"endpoint": c.Request.URL.Path,
+				"method":   c.Request.Method,
+				"user_id":  claims.UserID,
+			}).Warn("Token refused: account deleted or signed out")
+			logging.LogUnauthorizedAccess(ctx, c.ClientIP(), c.Request.URL.Path, "token_revoked")
+			telemetry.SetSpanAttributes(ctx, attribute.String("auth_failure_reason", "token_revoked"))
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired token"})
+			c.Abort()
+			return
+		}
+
+		c.Set("user_id", user.ID)
+		c.Set("is_admin", user.IsAdmin)
 		c.Next()
 	}
 }

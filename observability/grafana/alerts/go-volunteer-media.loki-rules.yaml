@@ -1,0 +1,30 @@
+# Log-based alert rules for go-volunteer-media, in Loki rule-file format.
+#
+# Kept apart from go-volunteer-media.rules.yaml because a rule file is
+# imported against a single data source. Import into Grafana Cloud as
+# Grafana-managed rules:
+#   Alerting -> Alert rules -> More -> Import to Grafana-managed rules,
+#   pick the Grafana Cloud Logs (Loki) data source, upload this file.
+#
+# After importing: rules arrive paused (unpause them), and the `app` label is
+# what the notification policy routes on, so keep it.
+#
+# promtool cannot check LogQL. Validate a change by running the expression in
+# Grafana Explore against the Logs data source before importing.
+groups:
+  - name: go-volunteer-media-logs
+    interval: 1m
+    rules:
+      # More than 10 unauthorized responses in 15 minutes: a burst of bad or
+      # expired tokens, or someone probing the API.
+      - alert: GVMAuth401Spike
+        expr: |
+          sum(count_over_time({service_name="go-volunteer-media", deployment_environment_name="production"} | status="401" [15m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+          app: go-volunteer-media
+          env: production
+        annotations:
+          summary: "go-volunteer-media (prod) more than 10 HTTP 401s in 15 minutes"
+          description: "A burst of unauthorized requests. Check the logs for the client IPs and routes involved."

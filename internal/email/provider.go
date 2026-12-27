@@ -12,10 +12,10 @@ type Provider interface {
 	// SendEmail sends an email to a single recipient
 	// Context can be used for timeouts, cancellation, and tracing
 	SendEmail(ctx context.Context, to, subject, htmlBody string) error
-	
+
 	// IsConfigured returns true if the provider is properly configured
 	IsConfigured() bool
-	
+
 	// GetProviderName returns the name of the provider for logging
 	GetProviderName() string
 }

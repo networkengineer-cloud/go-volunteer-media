@@ -4,8 +4,9 @@ import ScheduleTab from './ScheduleTab';
 import { scheduleApi, groupsApi } from '../../api/client';
 import { CanceledError } from 'axios';
 import type { AxiosResponse } from 'axios';
-import type { ScheduleResponse, GroupMember, ScheduleOverviewResponse, CoverageRequestListItem } from '../../api/client';
+import type { ScheduleResponse, GroupMember, ScheduleOverviewResponse, CoverageRequestListItem, PendingScheduleChangesResponse } from '../../api/client';
 import { ToastProvider } from '../../contexts/ToastContext';
+import * as shelterZone from '../../hooks/useShelterTimeZone';
 
 // DateRangePicker's own calendar-click mechanics are covered by its own
 // test suite; standing in a plain two-input control here (matching
@@ -28,6 +29,10 @@ vi.mock('../../api/client', () => ({
     updateMine: vi.fn(),
     getForMember: vi.fn(),
     updateForMember: vi.fn(),
+    getMyPending: vi.fn(),
+    cancelMyPending: vi.fn(),
+    getMemberPending: vi.fn(),
+    cancelMemberPending: vi.fn(),
     getOverview: vi.fn(),
     listCoverageRequests: vi.fn(),
   },
@@ -44,11 +49,20 @@ function renderScheduleTab(canManageMembers: boolean) {
   );
 }
 
+function futureIsoDays(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 describe('ScheduleTab', () => {
   beforeEach(() => {
     vi.mocked(scheduleApi.getMine).mockResolvedValue({ data: { slots: [] } } as unknown as AxiosResponse<ScheduleResponse>);
     vi.mocked(scheduleApi.updateMine).mockResolvedValue({ data: { slots: [] } } as unknown as AxiosResponse<ScheduleResponse>);
     vi.mocked(groupsApi.getMembers).mockResolvedValue({ data: [] } as unknown as AxiosResponse<GroupMember[]>);
+    vi.mocked(scheduleApi.getMyPending).mockResolvedValue({ data: { changes: [] } } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
+    vi.mocked(scheduleApi.getMemberPending).mockResolvedValue({ data: { changes: [] } } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
     vi.mocked(scheduleApi.getOverview).mockResolvedValue({ data: { slots: [] } } as unknown as AxiosResponse<ScheduleOverviewResponse>);
     vi.mocked(scheduleApi.listCoverageRequests).mockResolvedValue({ data: [] } as unknown as AxiosResponse<CoverageRequestListItem[]>);
   });
@@ -80,9 +94,117 @@ describe('ScheduleTab', () => {
     });
   });
 
+  it('saving with a future effective date sends it and keeps the current schedule in the grid', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const futureIso = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+    vi.mocked(scheduleApi.updateMine).mockResolvedValue({
+      data: { slots: [], pending_change: { id: 7, effective_date: futureIso } },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+
+    vi.mocked(scheduleApi.getMyPending).mockClear();
+    renderScheduleTab(false);
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(1));
+
+    // Picking the date first loads the schedule in force then; the edit is
+    // made on top of it.
+    await screen.findByRole('cell', { name: 'Wed 10:00 AM' });
+    fireEvent.change(screen.getByLabelText(/effective from/i), { target: { value: futureIso } });
+    await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalledWith(1, expect.objectContaining({ date: futureIso })));
+    await waitFor(() => expect(screen.getByRole('button', { name: /save schedule/i })).toBeEnabled());
+    const slot = screen.getByRole('cell', { name: 'Wed 10:00 AM' });
+    fireEvent.click(slot);
+    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+
+    await waitFor(() => {
+      expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, [{ day_of_week: 3, hour: 10, cadence: 'weekly' }], futureIso);
+    });
+    // Grid goes back to the (unchanged) current schedule, the date clears,
+    // and the upcoming list is refreshed.
+    await waitFor(() => expect(slot).toHaveAttribute('aria-pressed', 'false'));
+    expect(screen.getByLabelText(/effective from/i)).toHaveValue('');
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(2));
+  });
+
+  it('uses the shelter\'s calendar, not the browser\'s, for the earliest effective date', async () => {
+    // Noon UTC is already the next day in Kiritimati (UTC+14).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-10T12:00:00Z'));
+    const zoneSpy = vi.spyOn(shelterZone, 'useShelterTimeZone').mockReturnValue('Pacific/Kiritimati');
+    try {
+      renderScheduleTab(false);
+      const slot = await screen.findByRole('cell', { name: 'Wed 10:00 AM' });
+      const dateInput = screen.getByLabelText(/effective from/i);
+      expect(dateInput).toHaveAttribute('min', '2026-08-11');
+
+      // The shelter's today applies now, so no date is sent.
+      vi.mocked(scheduleApi.updateMine).mockClear();
+      fireEvent.change(dateInput, { target: { value: '2026-08-11' } });
+      fireEvent.click(slot);
+      fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+      await waitFor(() => {
+        expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, [{ day_of_week: 3, hour: 10, cadence: 'weekly' }]);
+      });
+    } finally {
+      zoneSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('an immediate save refreshes the upcoming changes list', async () => {
+    vi.mocked(scheduleApi.updateMine).mockResolvedValue({
+      data: { slots: [{ day_of_week: 3, hour: 10, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+    vi.mocked(scheduleApi.getMyPending).mockClear();
+    renderScheduleTab(false);
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(await screen.findByRole('cell', { name: 'Wed 10:00 AM' }));
+    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+
+    await waitFor(() => expect(scheduleApi.updateMine).toHaveBeenCalled());
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows upcoming changes and cancels one', async () => {
+    vi.mocked(scheduleApi.getMyPending).mockResolvedValue({
+      data: {
+        changes: [{
+          id: 5,
+          effective_date: '2099-01-05',
+          slots: [{ day_of_week: 3, hour: 10, cadence: 'weekly' }],
+          added: [{ day_of_week: 3, hour: 10, cadence: 'weekly' }],
+          removed: [{ day_of_week: 2, hour: 9, cadence: 'weekly' }],
+          created_by_user_id: 1,
+        }],
+      },
+    } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
+    vi.mocked(scheduleApi.cancelMyPending).mockImplementation(async () => {
+      // After the cancel, the server no longer lists it.
+      vi.mocked(scheduleApi.getMyPending).mockResolvedValue({
+        data: { changes: [] },
+      } as unknown as AxiosResponse<PendingScheduleChangesResponse>);
+      return { data: { message: 'ok' } } as unknown as AxiosResponse<{ message: string }>;
+    });
+
+    renderScheduleTab(false);
+    const list = await screen.findByRole('region', { name: /upcoming changes/i });
+    expect(within(list).getByText(/adds wed 10:00 am/i)).toBeInTheDocument();
+    expect(within(list).getByText(/drops tue 9:00 am/i)).toBeInTheDocument();
+
+    const loadsBeforeCancel = vi.mocked(scheduleApi.getMyPending).mock.calls.length;
+    fireEvent.click(within(list).getByRole('button', { name: /cancel change/i }));
+    await waitFor(() => expect(scheduleApi.cancelMyPending).toHaveBeenCalledWith(1, 5));
+    // The list is refetched so later changes' summaries stay accurate.
+    await waitFor(() => expect(scheduleApi.getMyPending).toHaveBeenCalledTimes(loadsBeforeCancel + 1));
+    await waitFor(() => expect(screen.queryByRole('region', { name: /upcoming changes/i })).not.toBeInTheDocument());
+  });
+
   it('does not show the volunteer picker for a non-admin member', async () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
+    await screen.findByRole('table', { name: /weekly shift schedule/i });
     expect(screen.queryByLabelText(/viewing schedule for/i)).not.toBeInTheDocument();
   });
 
@@ -97,7 +219,7 @@ describe('ScheduleTab', () => {
     renderScheduleTab(true);
     await waitFor(() => expect(groupsApi.getMembers).toHaveBeenCalledWith(1));
 
-    fireEvent.change(screen.getByLabelText(/viewing schedule for/i), { target: { value: '42' } });
+    fireEvent.change(await screen.findByLabelText(/viewing schedule for/i), { target: { value: '42' } });
 
     await waitFor(() => expect(scheduleApi.getForMember).toHaveBeenCalledWith(1, 42, expect.objectContaining({ signal: expect.any(AbortSignal) })));
     const slot = await screen.findByRole('cell', { name: 'Fri 4:00 PM' });
@@ -176,7 +298,7 @@ describe('ScheduleTab', () => {
     renderScheduleTab(true);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: /overview/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /overview/i }));
 
     await waitFor(() => expect(scheduleApi.getOverview).toHaveBeenCalledWith(1, expect.objectContaining({ signal: expect.any(AbortSignal) })));
     expect(screen.queryByLabelText(/viewing schedule for/i)).not.toBeInTheDocument();
@@ -206,7 +328,7 @@ describe('ScheduleTab', () => {
 
       renderScheduleTab(true);
       await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
-      fireEvent.click(screen.getByRole('button', { name: /overview/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /overview/i }));
       await waitFor(() => expect(scheduleApi.getOverview).toHaveBeenCalled());
 
       const cell = await screen.findByRole('cell', { name: /Tue 9:00 AM/i });
@@ -221,7 +343,7 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
-    const individualButton = screen.getByRole('button', { name: /individual/i });
+    const individualButton = await screen.findByRole('button', { name: /individual/i });
     const overviewButton = screen.getByRole('button', { name: /overview/i });
     expect(individualButton).toHaveClass('schedule-tab__view-toggle-btn--active');
     expect(overviewButton).not.toHaveClass('schedule-tab__view-toggle-btn--active');
@@ -236,7 +358,7 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: /needs coverage/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /needs coverage/i }));
 
     await waitFor(() => expect(scheduleApi.listCoverageRequests).toHaveBeenCalledWith(1, expect.objectContaining({ signal: expect.any(AbortSignal) })));
     expect(await screen.findByText(/no shifts currently need coverage/i)).toBeInTheDocument();
@@ -356,14 +478,14 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
+    // The weekend's terminal slot (3:00-4:30pm) is still a live, clickable cell.
+    expect(await screen.findByRole('cell', { name: 'Sun 3:00–4:30 PM' })).toBeInTheDocument();
     // Disabled cells stay real `role="cell"` elements (marked
     // aria-disabled) rather than `role="presentation"`, so every row in the
     // ARIA table exposes the same number of cells - see the next test for a
     // dedicated check of that ARIA contract.
     expect(screen.queryByRole('cell', { name: /Sun 4:00 PM/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('cell', { name: /Sun 5:00 PM/ })).not.toBeInTheDocument();
-    // The weekend's terminal slot (3:00-4:30pm) is still a live, clickable cell.
-    expect(screen.getByRole('cell', { name: 'Sun 3:00–4:30 PM' })).toBeInTheDocument();
     // Weekdays keep their full range including the terminal slot.
     expect(screen.getByRole('cell', { name: 'Mon 5:00–6:30 PM' })).toBeInTheDocument();
   });
@@ -379,7 +501,7 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
-    const table = screen.getByRole('table', { name: /weekly shift schedule/i });
+    const table = await screen.findByRole('table', { name: /weekly shift schedule/i });
     const rows = within(table).getAllByRole('row');
     // First row is the header row; the rest are the 10 hour rows (8am-5pm).
     const hourRows = rows.slice(1);
@@ -417,7 +539,7 @@ describe('ScheduleTab', () => {
   it('shows the A/B legend above the grid', async () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
-    expect(screen.getByText(/Week A:/)).toBeInTheDocument();
+    expect(await screen.findByText(/Week A:/)).toBeInTheDocument();
     expect(screen.getByText(/Week B:/)).toBeInTheDocument();
   });
 
@@ -425,7 +547,7 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
-    expect(screen.getByText(/Weekdays: 8am–6:30pm/)).toBeInTheDocument();
+    expect(await screen.findByText(/Weekdays: 8am–6:30pm/)).toBeInTheDocument();
     expect(screen.getByText(/Weekends: 8am–4:30pm/)).toBeInTheDocument();
     expect(screen.getByText(/last shift 90 min/)).toBeInTheDocument();
   });
@@ -435,7 +557,7 @@ describe('ScheduleTab', () => {
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
     // An ordinary row, uniform across weekday and weekend, is a plain range.
-    expect(screen.getByRole('rowheader', { name: '10:00–11:00 AM' })).toBeInTheDocument();
+    expect(await screen.findByRole('rowheader', { name: '10:00–11:00 AM' })).toBeInTheDocument();
 
     // The weekday-only terminal hour (5-6:30pm) needs no note - no weekend
     // cell exists in that row to be misled by it.
@@ -466,13 +588,64 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
+    const save = await screen.findByRole('button', { name: /save schedule/i });
     // Never rendered as an interactive, checked toggle.
     expect(screen.queryByRole('cell', { name: /Sat 5:00 PM/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+    fireEvent.click(save);
 
     await waitFor(() => {
       expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, []);
     });
+  });
+
+  it('picking a future date shows the schedule in force on that date', async () => {
+    const futureIso = futureIsoDays(5);
+    vi.mocked(scheduleApi.getMine).mockImplementation((_groupId, options) => Promise.resolve({
+      data: { slots: options?.date ? [{ day_of_week: 4, hour: 11, cadence: 'weekly' }] : [{ day_of_week: 2, hour: 9, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>));
+    renderScheduleTab(false);
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'Tue 9:00 AM' })).toHaveAttribute('aria-pressed', 'true'));
+
+    const dateInput = screen.getByLabelText(/effective from/i);
+    fireEvent.change(dateInput, { target: { value: futureIso } });
+
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'Thu 11:00 AM' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByRole('cell', { name: 'Tue 9:00 AM' })).toHaveAttribute('aria-pressed', 'false');
+    // The grid reloads in place, so the date input isn't unmounted.
+    expect(screen.getByLabelText(/effective from/i)).toBe(dateInput);
+  });
+
+  it('a save that resolves after the admin switched volunteers leaves the new view alone', async () => {
+    vi.mocked(groupsApi.getMembers).mockResolvedValue({
+      data: [{ user_id: 42, username: 'vol2', is_group_admin: false, is_site_admin: false, email: '', skill_tags: [] }],
+    } as unknown as AxiosResponse<GroupMember[]>);
+    vi.mocked(scheduleApi.getForMember).mockResolvedValue({
+      data: { slots: [{ day_of_week: 5, hour: 16, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+    vi.mocked(scheduleApi.getMine).mockResolvedValue({
+      data: { slots: [{ day_of_week: 1, hour: 8, cadence: 'weekly' }] },
+    } as unknown as AxiosResponse<ScheduleResponse>);
+    let resolveSave!: (value: AxiosResponse<ScheduleResponse>) => void;
+    vi.mocked(scheduleApi.updateForMember).mockReturnValue(new Promise(resolve => { resolveSave = resolve; }));
+
+    renderScheduleTab(true);
+    await waitFor(() => expect(groupsApi.getMembers).toHaveBeenCalledWith(1));
+    fireEvent.change(await screen.findByLabelText(/viewing schedule for/i), { target: { value: '42' } });
+    await screen.findByRole('cell', { name: 'Fri 4:00 PM' });
+    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+    await waitFor(() => expect(scheduleApi.updateForMember).toHaveBeenCalled());
+
+    // Back to the admin's own schedule while the save is in flight.
+    fireEvent.change(screen.getByLabelText(/viewing schedule for/i), { target: { value: '' } });
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'Mon 8:00 AM' })).toHaveAttribute('aria-pressed', 'true'));
+    const memberPendingLoads = vi.mocked(scheduleApi.getMemberPending).mock.calls.length;
+
+    await act(async () => {
+      resolveSave({ data: { slots: [{ day_of_week: 5, hour: 16, cadence: 'weekly' }] } } as unknown as AxiosResponse<ScheduleResponse>);
+    });
+
+    expect(scheduleApi.getMemberPending).toHaveBeenCalledTimes(memberPendingLoads);
+    expect(screen.getByRole('cell', { name: 'Mon 8:00 AM' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

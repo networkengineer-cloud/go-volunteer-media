@@ -85,7 +85,7 @@ func NewResendProvider() *ResendProvider {
 	// sendBatchChunk appends "/batch"; a configured trailing slash would
 	// otherwise produce ".../emails//batch".
 	apiURL = strings.TrimRight(apiURL, "/")
-	
+
 	return &ResendProvider{
 		APIKey:    os.Getenv("RESEND_API_KEY"),
 		FromEmail: os.Getenv("RESEND_FROM_EMAIL"),
@@ -109,10 +109,10 @@ func (p *ResendProvider) GetProviderName() string {
 
 // ResendEmailRequest represents the Resend API request structure
 type ResendEmailRequest struct {
-	From    string `json:"from"`
+	From    string   `json:"from"`
 	To      []string `json:"to"`
-	Subject string `json:"subject"`
-	HTML    string `json:"html"`
+	Subject string   `json:"subject"`
+	HTML    string   `json:"html"`
 }
 
 // ResendEmailResponse represents the Resend API response structure
@@ -140,7 +140,7 @@ type ResendBatchEmailResponse struct {
 // SendEmail sends an email using Resend API
 func (p *ResendProvider) SendEmail(ctx context.Context, to, subject, htmlBody string) error {
 	if !p.IsConfigured() {
-		return fmt.Errorf("Resend provider is not configured")
+		return fmt.Errorf("resend provider is not configured")
 	}
 
 	ctx, span := tracer.Start(ctx, "email.resend.send", trace.WithAttributes(
@@ -181,7 +181,7 @@ func (p *ResendProvider) SendEmail(ctx context.Context, to, subject, htmlBody st
 	if err != nil {
 		return telemetry.Fail(span, fmt.Errorf("failed to send request: %w", err), "request failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Read response body
 	body, err := io.ReadAll(resp.Body)
@@ -193,12 +193,12 @@ func (p *ResendProvider) SendEmail(ctx context.Context, to, subject, htmlBody st
 	if resp.StatusCode != http.StatusOK {
 		var resendResp ResendEmailResponse
 		if err := json.Unmarshal(body, &resendResp); err != nil {
-			return telemetry.Fail(span, fmt.Errorf("Resend API error: status %d, body: %s", resp.StatusCode, string(body)), "non-200 response")
+			return telemetry.Fail(span, fmt.Errorf("resend API error: status %d, body: %s", resp.StatusCode, string(body)), "non-200 response")
 		}
 		if resendResp.Error.Message != "" {
-			return telemetry.Fail(span, fmt.Errorf("Resend API error: %s", resendResp.Error.Message), "non-200 response")
+			return telemetry.Fail(span, fmt.Errorf("resend API error: %s", resendResp.Error.Message), "non-200 response")
 		}
-		return telemetry.Fail(span, fmt.Errorf("Resend API error: status %d", resp.StatusCode), "non-200 response")
+		return telemetry.Fail(span, fmt.Errorf("resend API error: status %d", resp.StatusCode), "non-200 response")
 	}
 
 	return nil

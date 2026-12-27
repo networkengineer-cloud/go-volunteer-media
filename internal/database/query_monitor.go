@@ -125,7 +125,7 @@ func (p *QueryPerformancePlugin) afterQuery(db *gorm.DB) {
 
 	// Log slow queries
 	if elapsedMs > int64(p.SlowQueryThresholdMs) {
-		sql := db.Dialector.Explain(db.Statement.SQL.String(), db.Statement.Vars...)
+		sql := db.Explain(db.Statement.SQL.String(), db.Statement.Vars...)
 
 		logging.WithFields(map[string]interface{}{
 			"duration_ms": elapsedMs,

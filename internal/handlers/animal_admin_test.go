@@ -1118,11 +1118,11 @@ func TestUpdateAnimalAdmin_BQExit_InvalidExplicitEndDate_RejectsBeforeSaving(t *
 	}
 }
 
-// TestUpdateAnimalAdmin_LeaveQuarantine_EarlyExit_CapsEndDateAtNow verifies that when
+// TestUpdateAnimalAdmin_LeaveQuarantine_EarlyExit_CapsEndDateAtToday verifies that when
 // an animal leaves bite_quarantine before its stored end date has arrived (no
-// explicit end date provided), the closed incident is stamped with now, not the
+// explicit end date provided), the closed incident is stamped with today, not the
 // future stored date.
-func TestUpdateAnimalAdmin_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing.T) {
+func TestUpdateAnimalAdmin_LeaveQuarantine_EarlyExit_CapsEndDateAtToday(t *testing.T) {
 	db := setupAnimalTestDB(t)
 	user, group := createAnimalTestUser(t, db, "admin", "admin@example.com", true)
 	animal := createTestAnimal(t, db, group.ID, "Rex", "Dog")
@@ -1143,7 +1143,7 @@ func TestUpdateAnimalAdmin_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing
 		t.Fatalf("seed incident row: %v", err)
 	}
 
-	beforeRequest := time.Now()
+	today := scheduleToday(db)
 	updateReq := AnimalRequest{Name: "Rex", Status: "available"}
 	jsonData, _ := json.Marshal(updateReq)
 
@@ -1154,7 +1154,6 @@ func TestUpdateAnimalAdmin_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing
 
 	handler := UpdateAnimalAdmin(db, nil, &embedding.StubEmbedder{})
 	handler(c)
-	afterRequest := time.Now()
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("Expected 200, got %d. Body: %s", w.Code, w.Body.String())
@@ -1167,8 +1166,8 @@ func TestUpdateAnimalAdmin_LeaveQuarantine_EarlyExit_CapsEndDateAtNow(t *testing
 	if incident.EndDate == nil {
 		t.Fatal("Expected EndDate to be stamped, got nil")
 	}
-	if incident.EndDate.Before(beforeRequest) || incident.EndDate.After(afterRequest) {
-		t.Errorf("Expected EndDate to be capped at now (between %v and %v), got %v (stored future end date was %v)", beforeRequest, afterRequest, *incident.EndDate, futureEndDate)
+	if !incident.EndDate.Equal(today) {
+		t.Errorf("Expected EndDate to be capped at today (%v), got %v (stored future end date was %v)", today, *incident.EndDate, futureEndDate)
 	}
 }
 

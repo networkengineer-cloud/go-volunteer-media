@@ -24,7 +24,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 )
 
-// blockingImageProvider simulates an Azure download in flight: GetImage
+// blockingImageProvider simulates an Azure download in flight: OpenImage
 // signals that it has started, then blocks until the request context ends
 // and returns ctx.Err() wrapped the way the Azure provider wraps it
 // ("azure blob storage error: %w").
@@ -34,10 +34,10 @@ type blockingImageProvider struct {
 	startedOnce sync.Once
 }
 
-func (p *blockingImageProvider) GetImage(ctx context.Context, _ string) ([]byte, string, error) {
+func (p *blockingImageProvider) OpenImage(ctx context.Context, _ string) (*storage.Blob, error) {
 	p.startedOnce.Do(func() { close(p.started) })
 	<-ctx.Done()
-	return nil, "", fmt.Errorf("azure blob storage error: %w", ctx.Err())
+	return nil, fmt.Errorf("azure blob storage error: %w", ctx.Err())
 }
 
 // captureLogs swaps the package-level default logger for one writing to a
@@ -100,7 +100,7 @@ func TestServeImage_ClientCancelMidDownload(t *testing.T) {
 	select {
 	case <-store.started:
 	case <-time.After(5 * time.Second):
-		t.Fatal("GetImage was never called")
+		t.Fatal("OpenImage was never called")
 	}
 	cancel() // client hangs up mid-download
 	select {

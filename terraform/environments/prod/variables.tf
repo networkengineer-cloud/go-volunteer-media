@@ -208,6 +208,13 @@ variable "voyage_api_key" {
   default     = ""
 }
 
+variable "launchdarkly_sdk_key" {
+  type        = string
+  description = "LaunchDarkly server-side SDK key for this environment, used for per-user feature flags such as mcp-pilot. Optional: leave empty to keep those features off."
+  sensitive   = true
+  default     = ""
+}
+
 variable "semantic_search_enabled" {
   type        = bool
   description = "Whether to enable semantic (embedding-based) search. Defaults to false so setting voyage_api_key alone doesn't silently turn it on — flip explicitly once ready."
@@ -232,40 +239,10 @@ variable "weekly_coverage_reminder_enabled" {
   default     = true
 }
 
-# Axiom / OpenTelemetry Configuration
-variable "axiom_api_token" {
-  type        = string
-  description = "Axiom API token for OpenTelemetry OTLP export (traces, metrics, logs)"
-  sensitive   = true
-}
-
-variable "axiom_dataset" {
-  type        = string
-  description = "Axiom dataset name to export OpenTelemetry data into"
-  default     = "myhaws-prd" # Separate dataset for prod environment
-}
-
-variable "axiom_endpoint" {
-  type        = string
-  description = "Axiom OTLP ingest endpoint for OpenTelemetry export"
-  default     = "https://api.axiom.co"
-}
-
-variable "axiom_metrics_dataset" {
-  type        = string
-  description = "Axiom dataset name for OpenTelemetry metrics export. Must be a dataset created with type \"Metrics\" in Axiom, not \"Events\" — Axiom requires metrics on their own dataset with a dedicated x-axiom-metrics-dataset header, separate from the Events-type dataset (axiom_dataset) used for logs/traces. Optional — leave empty to keep metrics export unconfigured until that dataset exists."
-  default     = ""
-}
-
 # Grafana Cloud / OpenTelemetry Configuration
-#
-# The axiom_* variables above are no longer read by the OTLP wiring in
-# main.tf (see the otel-exporter-otlp-headers secret and
-# OTEL_EXPORTER_OTLP_ENDPOINT env var) - left in place rather than deleted,
-# in case Axiom is wanted again as a fallback or point of comparison.
 variable "grafana_otlp_endpoint" {
   type        = string
-  description = "Grafana Cloud OTLP gateway endpoint for OpenTelemetry export (traces, metrics, logs) - e.g. https://otlp-gateway-prod-us-central-0.grafana.net/otlp. Per-stack/region, unlike Axiom's single shared ingest host, so there's no sensible default."
+  description = "Grafana Cloud OTLP gateway endpoint for OpenTelemetry export (traces, metrics, logs) - e.g. https://otlp-gateway-prod-us-central-0.grafana.net/otlp. Per-stack/region, so there's no sensible default."
 }
 
 variable "grafana_instance_id" {
@@ -392,3 +369,9 @@ variable "cloudflare_zone_id" {
 #     error_message = "cloudflare_api_token must be set when custom_domain is provided."
 #   }
 # }
+
+variable "cloudflare_block_scanner_probes" {
+  type        = bool
+  description = "Create a Cloudflare WAF custom rule that blocks scanner probes (/.env, /.git, *.php, /wp-*). Needs a Cloudflare API token with Zone WAF edit permission."
+  default     = false
+}

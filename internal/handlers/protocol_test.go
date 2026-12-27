@@ -31,7 +31,7 @@ func TestUploadProtocolImage(t *testing.T) {
 			isAdmin:        true,
 			makeGroupAdmin: false,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", testPNG(t))
 			},
 			expectedStatus: http.StatusOK,
 			expectedBody:   "/api/images/test-uuid",
@@ -42,7 +42,7 @@ func TestUploadProtocolImage(t *testing.T) {
 			isAdmin:        false,
 			makeGroupAdmin: true,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", testPNG(t))
 			},
 			expectedStatus: http.StatusOK,
 			expectedBody:   "/api/images/test-uuid",
@@ -53,21 +53,21 @@ func TestUploadProtocolImage(t *testing.T) {
 			isAdmin:        false,
 			makeGroupAdmin: false,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", testPNG(t))
 			},
 			expectedStatus: http.StatusForbidden,
 			expectedBody:   "Admin access required",
 		},
 		{
-			name:           "storage provider error returns 500",
+			name:           "storage provider error falls back to the database",
 			provider:       &mockStorageProvider{UploadImageErr: errors.New("blob unavailable")},
 			isAdmin:        true,
 			makeGroupAdmin: false,
 			request: func(t *testing.T) *http.Request {
-				return createImageMultipartRequest(t, "image", "protocol.png", minimalPNG)
+				return createImageMultipartRequest(t, "image", "protocol.png", testPNG(t))
 			},
-			expectedStatus: http.StatusInternalServerError,
-			expectedBody:   "Failed to upload image",
+			expectedStatus: http.StatusOK,
+			expectedBody:   "/api/images/",
 		},
 		{
 			name:           "missing file field returns 400",
@@ -103,7 +103,7 @@ func TestUploadProtocolImage(t *testing.T) {
 
 			group := CreateTestGroup(t, db, "Test Group", "Description")
 
-			user := CreateTestUser(t, db, "testuser", "user@example.com", "pass1234", false)
+			user := CreateTestUser(t, db, "testuser", "user@example.com", "pass1234", tt.isAdmin)
 			if tt.makeGroupAdmin {
 				AddUserToGroupWithAdmin(t, db, user.ID, group.ID, true)
 			}

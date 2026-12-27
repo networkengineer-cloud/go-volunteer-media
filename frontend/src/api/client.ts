@@ -18,6 +18,20 @@ export const usersApi = {
   unlock: (userId: number) => api.post<{ message: string; user: User }>(`/users/${userId}/unlock`),
 };
 
+// Connecting Claude (MCP pilot). params is the OAuth request Claude sent the
+// browser here with, passed on unchanged.
+export interface ClaudeAuthorization {
+  username: string;
+  redirect_host: string; // where approving sends the user
+  is_local: boolean; // true for an app on this computer (Claude Code)
+}
+
+export const claudeAuthorizationApi = {
+  get: (params: Record<string, string>) => api.get<ClaudeAuthorization>('/oauth/authorize', { params }),
+  decide: (params: Record<string, string>, approve: boolean) =>
+    api.post<{ redirect_url: string }>('/oauth/authorize', { ...params, approve }),
+};
+
 // API Tokens (admin, self-service — each admin manages only their own)
 export const apiTokensApi = {
   list: () => api.get<ApiToken[]>('/admin/api-tokens'),
@@ -47,6 +61,7 @@ export const groupAdminApi = {
 };
 import axios from 'axios';
 import { clearPreviewRoleState } from '../utils/previewRole';
+import { markSessionExpired } from '../utils/sessionToken';
 
 const api = axios.create({
   baseURL: '/api',
@@ -65,8 +80,16 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      // Clear invalid token
+    // From /login it means a wrong password, not that a session has ended.
+    if (error.response?.status === 401 && error.config?.url !== '/login') {
+      // The refused token may have been replaced while this request was pending
+      // (another tab logged in, or the password changed). Keep the new one.
+      const stored = localStorage.getItem('token');
+      const sent = error.config?.headers?.Authorization;
+      if (stored && sent && sent !== 'Bearer ' + stored) return Promise.reject(error);
+
+      // Clear invalid token. Other tabs act as soon as it goes, so say why first.
+      markSessionExpired(true);
       localStorage.removeItem('token');
       clearPreviewRoleState();
 
@@ -92,8 +115,20 @@ export interface PaginatedResponse<T> {
   hasMore: boolean;
 }
 
+// Who wrote, uploaded, requested or claimed something. Contact details are only
+// on the members list and profiles, never here.
+export interface Author {
+  id: number;
+  public_id?: string; // As on User; missing if the user was deleted
+  username: string;
+  first_name: string;
+  last_name: string;
+}
+
+// A user's whole account: your own, or one you manage
 export interface User {
   id: number;
+  public_id: string; // Random UUID; use instead of the numeric id outside the app
   username: string;
   first_name?: string;
   last_name?: string;
@@ -108,6 +143,8 @@ export interface User {
   deleted_at?: string | null;
   requires_password_setup?: boolean; // True if user hasn't completed initial password setup
   last_login?: string;
+  // Only on GET /me: whether to offer the "Try the new look" switch (see utils/newLook)
+  new_look_available?: boolean;
   // Lockout fields — only present in admin-scoped responses
   locked_until?: string | null;
   failed_login_attempts?: number;
@@ -137,6 +174,7 @@ export type CreateUserResponse =
 // GroupMember represents a user's membership in a group with admin status
 export interface GroupMember {
   user_id: number;
+  public_id: string | null; // Random UUID, as on User; null if the user was deleted
   username: string;
   first_name?: string;
   last_name?: string;
@@ -265,9 +303,10 @@ export interface Update {
   title: string;
   content: string;
   image_url: string;
+  send_email: boolean;
   send_groupme: boolean;
   created_at: string;
-  user?: User;
+  user?: Author;
 }
 
 export interface Announcement {
@@ -278,7 +317,7 @@ export interface Announcement {
   send_email: boolean;
   send_groupme: boolean;
   created_at: string;
-  user?: User;
+  user?: Author;
 }
 
 export interface AnimalImage {
@@ -293,7 +332,7 @@ export interface AnimalImage {
   file_size: number;
   created_at: string;
   deleted_at?: string | null;
-  user?: User;
+  user?: Author;
 }
 
 export interface AnimalVideo {
@@ -307,7 +346,7 @@ export interface AnimalVideo {
   duration_seconds: number;
   file_size: number;
   created_at: string;
-  user?: User;
+  user?: Author;
 }
 
 export interface AnimalMedia {
@@ -320,14 +359,15 @@ export interface AnimalComment {
   animal_id: number;
   user_id: number;
   content: string;
-  image_url: string;
+  image_url: string; // The first one
+  image_urls?: string[]; // All of them, when there are several
   is_edited: boolean;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
   metadata?: SessionMetadata;
   tags?: CommentTag[];
-  user?: User;
+  user?: Author;
 }
 
 export interface SessionMetadata {
@@ -348,9 +388,10 @@ export interface CommentHistory {
   comment_id: number;
   content: string;
   image_url: string;
+  image_urls?: string[];
   metadata?: SessionMetadata;
   edited_by: number;
-  user?: User;
+  user?: Author;
 }
 
 export interface PaginatedCommentsResponse {
@@ -399,7 +440,7 @@ export interface CoverageRequestShift {
   hour: number;
   status: string;
   priority: string;
-  claimed_by_user?: User;
+  claimed_by_user?: Author;
 }
 
 export interface ActivityItem {
@@ -408,10 +449,11 @@ export interface ActivityItem {
   created_at: string;
   updated_at?: string;
   user_id: number;
-  user?: User;
+  user?: Author;
   content: string;
   title?: string;
   image_url?: string;
+  image_urls?: string[]; // As on AnimalComment
   animal_id?: number;
   animal?: Animal;
   tags?: CommentTag[];
@@ -427,6 +469,8 @@ export interface ActivityFeedResponse {
   limit: number;
   offset: number;
   hasMore: boolean;
+  // Whether this server puts coverage requests in the feed at all.
+  includes_coverage_requests?: boolean;
   summary?: {
     behavior_concerns_count: number;
     medical_concerns_count: number;
@@ -508,6 +552,7 @@ export interface ProfileSkillTag {
 
 export interface UserProfile {
   id: number;
+  public_id: string; // Random UUID; use instead of the numeric id outside the app
   username: string;
   first_name?: string;
   last_name?: string;
@@ -547,6 +592,7 @@ export const authApi = {
     api.put<{
       message: string;
       id: number;
+      public_id: string;
       first_name?: string;
       last_name?: string;
       email: string;
@@ -557,8 +603,18 @@ export const authApi = {
   
   // Shares the same endpoint as usersApi.resetPassword. When changing your own
   // password, current_password is verified server-side; admin resets omit it.
-  changePassword: (userId: number, currentPassword: string, newPassword: string) =>
-    api.post(`/users/${userId}/reset-password`, { current_password: currentPassword, new_password: newPassword }),
+  // The change ends every session, so the response carries a new token for this
+  // one.
+  changePassword: async (userId: number, currentPassword: string, newPassword: string) => {
+    const response = await api.post<{ message: string; token?: string }>(`/users/${userId}/reset-password`, {
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
+    if (response.data.token) {
+      localStorage.setItem('token', response.data.token);
+    }
+    return response;
+  },
 
   setDefaultGroup: (groupId: number) => api.put('/default-group', { group_id: groupId }),
   
@@ -589,10 +645,12 @@ export const groupsApi = {
   getActivityFeed: (id: number, options?: {
     limit?: number;
     offset?: number;
-    type?: 'all' | 'comments' | 'announcements' | 'coverage_requests';
+    // Sessions and quick notes are the two kinds of comments.
+    type?: 'all' | 'comments' | 'sessions' | 'quick_notes' | 'announcements' | 'coverage_requests';
     animal?: number;
     tags?: string;
     rating?: string;
+    // An instant, or a YYYY-MM-DD for that whole day at the shelter.
     from?: string;
     to?: string;
     signal?: AbortSignal;
@@ -645,7 +703,32 @@ export interface ScheduleSlot {
 
 export interface ScheduleResponse {
   slots: ScheduleSlot[];
+  // Set when the save had a future effective_date: slots is then the
+  // unchanged current schedule and the new one is stored as this change.
+  pending_change?: { id: number; effective_date: string };
+  // Set on a future-dated save that matched the schedule already planned
+  // before its date, so nothing was stored.
+  unchanged?: boolean;
 }
+
+// A whole-schedule change saved with a future effective date (YYYY-MM-DD).
+// added/removed are relative to the schedule in force just before it.
+export interface PendingScheduleChange {
+  id: number;
+  effective_date: string;
+  slots: ScheduleSlot[];
+  added: ScheduleSlot[];
+  removed: ScheduleSlot[];
+  created_by_user_id: number;
+}
+
+export interface PendingScheduleChangesResponse {
+  changes: PendingScheduleChange[];
+}
+
+// effective_date is only sent when set: blank means "apply now".
+const scheduleUpdateBody = (slots: ScheduleSlot[], effectiveDate?: string) =>
+  effectiveDate ? { slots, effective_date: effectiveDate } : { slots };
 
 export interface ScheduleOverviewMember {
   user_id: number;
@@ -658,6 +741,8 @@ export interface ScheduleOverviewMember {
   coverage_request_id?: number;
   claimable?: boolean;
   conflict?: boolean;
+  // Whose shift it was, when status is 'covering'.
+  covering_for?: Author;
 }
 
 export interface ScheduleOverviewSlot {
@@ -670,6 +755,24 @@ export interface ScheduleOverviewSlot {
 export interface ScheduleOverviewResponse {
   week_start: string;
   slots: ScheduleOverviewSlot[];
+}
+
+// One dated hour of your own. 'covered' is one that someone else has taken,
+// without covered_by if that account is gone.
+export interface UpcomingShift {
+  date: string;
+  hour: number;
+  cadence?: ScheduleCadence;
+  status: ScheduleOverviewMember['status'] | 'covered';
+  priority?: CoverageRequestPriority;
+  coverage_request_id?: number;
+  covering_for?: Author;
+  covered_by?: Author;
+}
+
+export interface UpcomingShiftsResponse {
+  through: string;
+  shifts: UpcomingShift[];
 }
 
 export type CoverageRequestPriority = 'normal' | 'optional';
@@ -751,14 +854,36 @@ export interface SendCoverageReminderResult {
 }
 
 export const scheduleApi = {
-  getMine: (groupId: number, options?: { signal?: AbortSignal }) =>
-    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/me`, { signal: options?.signal }),
-  updateMine: (groupId: number, slots: ScheduleSlot[]) =>
-    api.put<ScheduleResponse>(`/groups/${groupId}/schedule/me`, { slots }),
-  getForMember: (groupId: number, userId: number, options?: { signal?: AbortSignal }) =>
-    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, { signal: options?.signal }),
-  updateForMember: (groupId: number, userId: number, slots: ScheduleSlot[]) =>
-    api.put<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, { slots }),
+  // date (YYYY-MM-DD) returns the schedule in force on that day, pending
+  // changes due by then included; omitted means today.
+  getMine: (groupId: number, options?: { signal?: AbortSignal; date?: string }) =>
+    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/me`, {
+      params: options?.date ? { date: options.date } : undefined,
+      signal: options?.signal,
+    }),
+  updateMine: (groupId: number, slots: ScheduleSlot[], effectiveDate?: string) =>
+    api.put<ScheduleResponse>(`/groups/${groupId}/schedule/me`, scheduleUpdateBody(slots, effectiveDate)),
+  // Your own dated hours from today, that many weeks ahead (4 if omitted, 53 at most).
+  getMyUpcoming: (groupId: number, options?: { signal?: AbortSignal; weeks?: number }) =>
+    api.get<UpcomingShiftsResponse>(`/groups/${groupId}/schedule/me/upcoming`, {
+      params: options?.weeks ? { weeks: options.weeks } : undefined,
+      signal: options?.signal,
+    }),
+  getForMember: (groupId: number, userId: number, options?: { signal?: AbortSignal; date?: string }) =>
+    api.get<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, {
+      params: options?.date ? { date: options.date } : undefined,
+      signal: options?.signal,
+    }),
+  updateForMember: (groupId: number, userId: number, slots: ScheduleSlot[], effectiveDate?: string) =>
+    api.put<ScheduleResponse>(`/groups/${groupId}/schedule/${userId}`, scheduleUpdateBody(slots, effectiveDate)),
+  getMyPending: (groupId: number, options?: { signal?: AbortSignal }) =>
+    api.get<PendingScheduleChangesResponse>(`/groups/${groupId}/schedule/me/pending`, { signal: options?.signal }),
+  cancelMyPending: (groupId: number, changeId: number) =>
+    api.delete<{ message: string }>(`/groups/${groupId}/schedule/me/pending/${changeId}`),
+  getMemberPending: (groupId: number, userId: number, options?: { signal?: AbortSignal }) =>
+    api.get<PendingScheduleChangesResponse>(`/groups/${groupId}/schedule/${userId}/pending`, { signal: options?.signal }),
+  cancelMemberPending: (groupId: number, userId: number, changeId: number) =>
+    api.delete<{ message: string }>(`/groups/${groupId}/schedule/${userId}/pending/${changeId}`),
   getOverview: (groupId: number, options?: { weekStart?: string; signal?: AbortSignal }) =>
     api.get<ScheduleOverviewResponse>(`/groups/${groupId}/schedule/overview`, {
       params: options?.weekStart ? { week_start: options.weekStart } : undefined,
@@ -816,19 +941,31 @@ export const animalsApi = {
     api.put<Animal>('/groups/' + groupId + '/animals/' + id, data),
   delete: (groupId: number, id: number) =>
     api.delete('/groups/' + groupId + '/animals/' + id),
-  uploadImage: (file: File) => {
+  // An upload that is tried again with the same uploadKey isn't added twice.
+  uploadImage: (file: File, options?: { timeout?: number; uploadKey?: string }) => {
     const formData = new FormData();
     formData.append('image', file);
-    return api.post<{ url: string }>('/animals/upload-image', formData);
+    if (options?.uploadKey) formData.append('upload_key', options.uploadKey);
+    return api.post<{ url: string }>('/animals/upload-image', formData, { timeout: options?.timeout });
   },
   // Image gallery API
   getImages: (groupId: number, animalId: number) =>
     api.get<AnimalImage[]>('/groups/' + groupId + '/animals/' + animalId + '/images'),
-  uploadImageToGallery: (groupId: number, animalId: number, file: File, caption?: string) => {
+  uploadImageToGallery: (
+    groupId: number,
+    animalId: number,
+    file: File,
+    caption?: string,
+    options?: { timeout?: number; uploadKey?: string; onProgress?: (fraction: number) => void },
+  ) => {
     const formData = new FormData();
     formData.append('image', file);
+    if (options?.uploadKey) formData.append('upload_key', options.uploadKey);
     if (caption) formData.append('caption', caption);
-    return api.post<AnimalImage>('/groups/' + groupId + '/animals/' + animalId + '/images', formData);
+    return api.post<AnimalImage>('/groups/' + groupId + '/animals/' + animalId + '/images', formData, {
+      timeout: options?.timeout,
+      onUploadProgress: options?.onProgress && (({ loaded, total }) => total && options.onProgress!(loaded / total)),
+    });
   },
   deleteImage: (groupId: number, animalId: number, imageId: number) =>
     api.delete('/groups/' + groupId + '/animals/' + animalId + '/images/' + imageId),
@@ -855,7 +992,7 @@ export const animalsApi = {
   deleteVideo: (groupId: number, animalId: number, videoId: number) =>
     api.delete('/groups/' + groupId + '/animals/' + animalId + '/videos/' + videoId),
   getDeletedImages: (groupId: number) =>
-    api.get<AnimalImage[]>('/admin/groups/' + groupId + '/deleted-images'),
+    api.get<{ data: AnimalImage[] }>('/admin/groups/' + groupId + '/deleted-images'),
   setProfilePicture: (groupId: number, animalId: number, imageId: number) =>
     api.put<AnimalImage>(`/groups/${groupId}/animals/${animalId}/images/${imageId}/set-profile`),
   // Protocol document API
@@ -922,25 +1059,28 @@ export const animalCommentsApi = {
     limit?: number;
     offset?: number;
     order?: 'asc' | 'desc';
+    signal?: AbortSignal;
   }) => {
     const params: Record<string, string | number> = {};
     if (options?.tagFilter) params.tags = options.tagFilter;
     if (options?.limit) params.limit = options.limit;
     if (options?.offset) params.offset = options.offset;
     if (options?.order) params.order = options.order;
-    return api.get<PaginatedCommentsResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments', { params });
+    return api.get<PaginatedCommentsResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments', { params, signal: options?.signal });
   },
-  create: (groupId: number, animalId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata) =>
+  create: (groupId: number, animalId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata, image_urls?: string[]) =>
     api.post<AnimalComment>('/groups/' + groupId + '/animals/' + animalId + '/comments', {
       content,
       image_url,
+      image_urls, // all of them, for a note with more than one
       tag_ids,
       metadata,
     }),
-  update: (groupId: number, animalId: number, commentId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata) =>
+  update: (groupId: number, animalId: number, commentId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata, image_urls?: string[]) =>
     api.put<AnimalComment>('/groups/' + groupId + '/animals/' + animalId + '/comments/' + commentId, {
       content,
       image_url,
+      image_urls,
       tag_ids,
       metadata,
     }),
@@ -956,11 +1096,12 @@ export const animalCommentsApi = {
   getPosition: (groupId: number, animalId: number, commentId: number, options?: {
     tagFilter?: string;
     order?: 'asc' | 'desc';
+    signal?: AbortSignal;
   }) => {
     const params: Record<string, string> = {};
     if (options?.tagFilter) params.tags = options.tagFilter;
     if (options?.order) params.order = options.order;
-    return api.get<CommentPositionResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments/' + commentId + '/position', { params });
+    return api.get<CommentPositionResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments/' + commentId + '/position', { params, signal: options?.signal });
   },
 };
 
@@ -1016,6 +1157,8 @@ export const scriptsApi = {
 // Updates API
 export const updatesApi = {
   getAll: (groupId: number) => api.get<Update[]>('/groups/' + groupId + '/updates'),
+  getById: (groupId: number, updateId: number, options?: { signal?: AbortSignal }) =>
+    api.get<Update>('/groups/' + groupId + '/updates/' + updateId, options),
   create: (groupId: number, title: string, content: string, send_email: boolean, send_groupme: boolean, image_url?: string) =>
     api.post<Update>('/groups/' + groupId + '/updates', { title, content, image_url, send_email, send_groupme }),
   delete: (groupId: number, updateId: number) => api.delete('/groups/' + groupId + '/updates/' + updateId),

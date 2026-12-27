@@ -3,6 +3,7 @@ package logging
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // AuditEvent represents different types of security events
@@ -15,6 +16,8 @@ const (
 	AuditEventAccountLocked        AuditEvent = "account_locked"
 	AuditEventPasswordResetRequest AuditEvent = "password_reset_request"
 	AuditEventPasswordResetSuccess AuditEvent = "password_reset_success"
+	AuditEventPasswordSetup        AuditEvent = "password_setup"
+	AuditEventPasswordChanged      AuditEvent = "password_changed"
 	AuditEventRegistration         AuditEvent = "user_registration"
 
 	// Admin events
@@ -31,6 +34,10 @@ const (
 	AuditEventUserRemovedFromGroup AuditEvent = "user_removed_from_group"
 	AuditEventAPITokenCreated      AuditEvent = "api_token_created"
 	AuditEventAPITokenRevoked      AuditEvent = "api_token_revoked"
+
+	// MCP events (internal/mcpserver)
+	AuditEventMCPAccessApproved AuditEvent = "mcp_access_approved"
+	AuditEventMCPToolCall       AuditEvent = "mcp_tool_call"
 
 	// Data events
 	AuditEventAnimalCreated       AuditEvent = "animal_created"
@@ -134,6 +141,24 @@ func (al *AuditLogger) LogPasswordResetSuccess(ctx context.Context, userID uint,
 	})
 }
 
+// LogPasswordSetup logs that an invited user set their first password
+func (al *AuditLogger) LogPasswordSetup(ctx context.Context, userID uint, ip string) {
+	al.Log(ctx, AuditEventPasswordSetup, map[string]interface{}{
+		"user_id": userID,
+		"ip":      ip,
+	})
+}
+
+// LogPasswordChanged logs that a signed-in user changed a password, their own or
+// one they administer
+func (al *AuditLogger) LogPasswordChanged(ctx context.Context, targetUserID, changedBy uint, ip string) {
+	al.Log(ctx, AuditEventPasswordChanged, map[string]interface{}{
+		"target_user_id": targetUserID,
+		"user_id":        changedBy,
+		"ip":             ip,
+	})
+}
+
 // LogRegistration logs new user registration
 func (al *AuditLogger) LogRegistration(ctx context.Context, userID uint, username, email, ip string) {
 	al.Log(ctx, AuditEventRegistration, map[string]interface{}{
@@ -180,6 +205,26 @@ func (al *AuditLogger) LogFileUploadRejected(ctx context.Context, userID uint, f
 	})
 }
 
+// LogMCPAccessApproved logs a user approving Claude's access to their account
+func (al *AuditLogger) LogMCPAccessApproved(ctx context.Context, userID uint, ip string) {
+	al.Log(ctx, AuditEventMCPAccessApproved, map[string]interface{}{
+		"user_id": userID,
+		"ip":      ip,
+	})
+}
+
+// LogMCPToolCall logs one MCP tool call. It takes no arguments or results, so
+// that nothing about animals or volunteers ends up in the logs.
+func (al *AuditLogger) LogMCPToolCall(ctx context.Context, userID uint, tool string, calledAt time.Time, succeeded bool) {
+	al.Log(ctx, AuditEventMCPToolCall, map[string]interface{}{
+		"user_id":     userID,
+		"tool":        tool,
+		"called_at":   calledAt.UTC().Format(time.RFC3339),
+		"duration_ms": time.Since(calledAt).Milliseconds(),
+		"succeeded":   succeeded,
+	})
+}
+
 // Default audit logger instance
 var defaultAuditLogger = NewAuditLogger()
 
@@ -215,6 +260,16 @@ func LogPasswordResetSuccess(ctx context.Context, userID uint, ip string) {
 	defaultAuditLogger.LogPasswordResetSuccess(ctx, userID, ip)
 }
 
+// LogPasswordSetup logs a first password using default audit logger
+func LogPasswordSetup(ctx context.Context, userID uint, ip string) {
+	defaultAuditLogger.LogPasswordSetup(ctx, userID, ip)
+}
+
+// LogPasswordChanged logs a password change using default audit logger
+func LogPasswordChanged(ctx context.Context, targetUserID, changedBy uint, ip string) {
+	defaultAuditLogger.LogPasswordChanged(ctx, targetUserID, changedBy, ip)
+}
+
 // LogRegistration logs new user registration using default audit logger
 func LogRegistration(ctx context.Context, userID uint, username, email, ip string) {
 	defaultAuditLogger.LogRegistration(ctx, userID, username, email, ip)
@@ -238,4 +293,14 @@ func LogUnauthorizedAccess(ctx context.Context, ip, endpoint, reason string) {
 // LogFileUploadRejected logs rejected file uploads using default audit logger
 func LogFileUploadRejected(ctx context.Context, userID uint, filename, reason string) {
 	defaultAuditLogger.LogFileUploadRejected(ctx, userID, filename, reason)
+}
+
+// LogMCPAccessApproved logs an MCP approval using default audit logger
+func LogMCPAccessApproved(ctx context.Context, userID uint, ip string) {
+	defaultAuditLogger.LogMCPAccessApproved(ctx, userID, ip)
+}
+
+// LogMCPToolCall logs an MCP tool call using default audit logger
+func LogMCPToolCall(ctx context.Context, userID uint, tool string, calledAt time.Time, succeeded bool) {
+	defaultAuditLogger.LogMCPToolCall(ctx, userID, tool, calledAt, succeeded)
 }

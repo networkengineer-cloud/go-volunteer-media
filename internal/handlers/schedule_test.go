@@ -1223,7 +1223,7 @@ func TestGetGroupScheduleOverview_EffectiveRoster(t *testing.T) {
 	// calendar date/hour.
 	db.Create(&models.ShiftSlot{UserID: requester2.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 10})
 
-	weekStart := time.Now().UTC().Truncate(24 * time.Hour)
+	weekStart := testToday()
 	weekStart = weekStart.AddDate(0, 0, -int(weekStart.Weekday())) // this week's Sunday
 	tuesday := weekStart.AddDate(0, 0, 2)
 
@@ -1315,6 +1315,9 @@ func TestGetGroupScheduleOverview_EffectiveRoster(t *testing.T) {
 				}
 				if m.UserID == claimant.ID && m.Status == "covering" {
 					claimantPresent = true
+					if m.CoveringFor == nil || m.CoveringFor.ID != requester.ID {
+						t.Errorf("covering_for = %+v, want the requester", m.CoveringFor)
+					}
 					claimantCoverageRequestID = m.CoverageRequestID
 				}
 			}
@@ -1411,7 +1414,7 @@ func TestGetGroupScheduleOverview_SurfacesRequestPriority(t *testing.T) {
 	db.Model(group).Update("scheduling_enabled", true)
 	db.Create(&models.ShiftSlot{UserID: requester.ID, GroupID: group.ID, DayOfWeek: 2, Hour: 10})
 
-	weekStart := time.Now().UTC().Truncate(24 * time.Hour)
+	weekStart := testToday()
 	weekStart = weekStart.AddDate(0, 0, -int(weekStart.Weekday()))
 	tuesday := weekStart.AddDate(0, 0, 2)
 
@@ -1466,7 +1469,7 @@ func TestGetGroupScheduleOverview_SurfacesRequestPriority(t *testing.T) {
 func TestParseWeekStart(t *testing.T) {
 	t.Run("a non-Sunday input snaps back to that week's Sunday", func(t *testing.T) {
 		// 2026-08-12 is a Wednesday; that week's Sunday is 2026-08-09.
-		got, err := parseWeekStart("2026-08-12")
+		got, err := parseWeekStart("2026-08-12", time.Time{})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1480,7 +1483,7 @@ func TestParseWeekStart(t *testing.T) {
 	})
 
 	t.Run("a Sunday input is returned unchanged", func(t *testing.T) {
-		got, err := parseWeekStart("2026-08-09")
+		got, err := parseWeekStart("2026-08-09", time.Time{})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1490,23 +1493,21 @@ func TestParseWeekStart(t *testing.T) {
 		}
 	})
 
-	t.Run("an empty string defaults to the current week's Sunday", func(t *testing.T) {
-		got, err := parseWeekStart("")
+	t.Run("an empty string defaults to the week containing today", func(t *testing.T) {
+		// today is the shelter's date (shelterclock.Today); Thursday 2026-08-13.
+		today := time.Date(2026, 8, 13, 0, 0, 0, 0, time.UTC)
+		got, err := parseWeekStart("", today)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if got.Weekday() != time.Sunday {
-			t.Fatalf("expected result to be a Sunday, got %s", got.Weekday())
-		}
-		now := time.Now().UTC()
-		wantWeekStart := now.Truncate(24*time.Hour).AddDate(0, 0, -int(now.Weekday()))
-		if !got.Equal(wantWeekStart) {
-			t.Fatalf("expected %s (this week's Sunday), got %s", wantWeekStart.Format("2006-01-02"), got.Format("2006-01-02"))
+		want := time.Date(2026, 8, 9, 0, 0, 0, 0, time.UTC)
+		if !got.Equal(want) {
+			t.Fatalf("expected %s (that week's Sunday), got %s", want.Format("2006-01-02"), got.Format("2006-01-02"))
 		}
 	})
 
 	t.Run("an invalid date string is rejected", func(t *testing.T) {
-		if _, err := parseWeekStart("not-a-date"); err == nil {
+		if _, err := parseWeekStart("not-a-date", time.Time{}); err == nil {
 			t.Fatal("expected an error for an invalid date string")
 		}
 	})
@@ -1748,6 +1749,33 @@ func TestGetGroupScheduleOverview_BiweeklyViewerConflictParity(t *testing.T) {
 			t.Error("expected Claimable true on the viewer's off-week")
 		}
 	})
+}
+
+func TestScheduleRoster_ViewerClaimInAnotherGroupConflicts(t *testing.T) {
+	db := SetupTestDB(t)
+	viewer, requester, group := setupCoverageTestGroup(t, db)
+	otherGroup := createSchedulingEnabledGroup(t, db, "Elsewhere", "")
+	date := time.Date(2030, 1, 3, 0, 0, 0, 0, time.UTC) // a Thursday
+	db.Create(&models.ShiftSlot{UserID: requester.ID, GroupID: group.ID, DayOfWeek: 4, Hour: 9})
+	db.Create(&models.ShiftCoverageRequest{GroupID: group.ID, RequestedByUserID: requester.ID, Date: date, Hour: 9, Status: models.CoverageRequestOpen})
+	claim := models.ShiftCoverageRequest{GroupID: otherGroup.ID, RequestedByUserID: requester.ID, Date: date, Hour: 9, Status: models.CoverageRequestClaimed, ClaimedByUserID: &viewer.ID}
+	db.Create(&claim)
+
+	conflict := func() bool {
+		t.Helper()
+		roster, err := ScheduleRoster(db, group.ID, viewer.ID, date, date)
+		if err != nil || len(roster) != 1 || len(roster[0].Members) != 1 {
+			t.Fatalf("roster = %+v, %v", roster, err)
+		}
+		return roster[0].Members[0].Conflict
+	}
+	if !conflict() {
+		t.Error("a claim in another group at the same time should conflict")
+	}
+	db.Model(&claim).Update("status", models.CoverageRequestCancelled)
+	if conflict() {
+		t.Error("a cancelled one should not")
+	}
 }
 
 // TestGetGroupScheduleOverview_ViewerConflictAcrossMultipleGroups verifies

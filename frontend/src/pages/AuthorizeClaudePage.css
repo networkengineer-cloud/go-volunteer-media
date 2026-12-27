@@ -1,0 +1,49 @@
+.authorize-claude {
+  display: flex;
+  justify-content: center;
+  padding: 2rem 1rem;
+}
+
+.authorize-claude__card {
+  width: 100%;
+  max-width: 30rem;
+  padding: 1.5rem;
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  line-height: 1.5;
+}
+
+.authorize-claude__card p {
+  margin: 0 0 1rem;
+}
+
+.authorize-claude__title {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+}
+
+.authorize-claude__list {
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+}
+
+.authorize-claude__card .authorize-claude__warning {
+  padding: 0.75rem;
+  background: var(--warning-badge-bg);
+  border: 1px solid var(--warning-badge-border);
+  border-radius: 8px;
+}
+
+.authorize-claude__card .authorize-claude__error {
+  padding: 0.75rem;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+}
+
+.authorize-claude__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}

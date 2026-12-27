@@ -3,7 +3,9 @@ import type { AnimalComment } from '../api/client';
 import './SessionCommentDisplay.css';
 
 interface SessionCommentDisplayProps {
-  comment: AnimalComment;
+  // Only the text and session metadata are read, so activity-feed items
+  // can be passed as well as comments.
+  comment: Pick<AnimalComment, 'content' | 'metadata'>;
 }
 
 const getRatingEmoji = (rating: number): string => {

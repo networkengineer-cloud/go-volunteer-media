@@ -164,23 +164,23 @@ func TestValidateDocumentUpload(t *testing.T) {
 func createMockFileHeader(filename string, content []byte) *multipart.FileHeader {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
-	
+
 	h := make(textproto.MIMEHeader)
 	h.Set("Content-Disposition", `form-data; name="file"; filename="`+filename+`"`)
 	h.Set("Content-Type", "application/octet-stream")
-	
+
 	part, _ := writer.CreatePart(h)
 	part.Write(content)
 	writer.Close()
-	
+
 	// Parse the multipart data to get a FileHeader
 	reader := multipart.NewReader(body, writer.Boundary())
 	form, _ := reader.ReadForm(int64(len(content)) + 1024)
-	
+
 	if len(form.File["file"]) > 0 {
 		return form.File["file"][0]
 	}
-	
+
 	// Fallback: create a minimal FileHeader
 	return &multipart.FileHeader{
 		Filename: filename,
@@ -190,6 +190,6 @@ func createMockFileHeader(filename string, content []byte) *multipart.FileHeader
 
 // contains checks if a string contains a substring
 func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(substr) == 0 || 
+	return len(s) >= len(substr) && (s == substr || len(substr) == 0 ||
 		bytes.Contains([]byte(s), []byte(substr)))
 }

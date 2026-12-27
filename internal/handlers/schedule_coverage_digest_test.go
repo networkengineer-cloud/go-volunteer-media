@@ -944,6 +944,38 @@ func TestNotifyGroupOfOpenCoverageRequestsForReopens_FallsBackToFreshSubjectWhen
 	}
 }
 
+// An account deleted while its announcement waited has no name to announce, and
+// nobody has its shifts any more.
+func TestCoverageAnnouncements_LeaveOutDeletedAccounts(t *testing.T) {
+	t.Setenv("SCHEDULE_EMAIL_NOTIFICATIONS_ENABLED", "true")
+	db := SetupTestDB(t)
+	requester, member, group := setupCoverageTestGroup(t, db)
+	if err := db.Model(member).Update("email_notifications_enabled", true).Error; err != nil {
+		t.Fatalf("Failed to enable recipient email: %v", err)
+	}
+	date, _ := time.Parse("2006-01-02", nextWeekday(time.Tuesday))
+	request := createOpenCoverageRequest(t, db, group.ID, requester.ID, 2, 11, date)
+	provider := &recordingEmailProvider{}
+	emailSvc := email.NewServiceWithProvider(provider, db)
+	announce := func() int {
+		provider.sends = nil
+		notifyGroupOfOpenCoverageRequests(db, emailSvc, nil, group.ID, requester.ID, []uint{request.ID})
+		notifyGroupOfOpenCoverageRequestsForReopens(db, emailSvc, nil, group.ID,
+			map[uint]map[uint]bool{requester.ID: {request.ID: true}})
+		return len(provider.sends)
+	}
+
+	if got := announce(); got != 2 {
+		t.Fatalf("expected a new and a reopened announcement, got %d", got)
+	}
+	if err := db.Delete(requester).Error; err != nil {
+		t.Fatalf("Failed to delete the requester: %v", err)
+	}
+	if got := announce(); got != 0 {
+		t.Errorf("expected no announcement for a deleted account, got:\n%s", provider.sends[0].body)
+	}
+}
+
 // The reopen email lists only what's news to the group: the reopened
 // shift and any never-announced sibling. A sibling the group was already
 // told about is left out - repeating an unchanged list buried the one shift

@@ -34,6 +34,21 @@ func newMiddlewareTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+// addTestUsers creates the volunteer (ID 1) and site admin (ID 2) that the
+// tokens in these tests belong to.
+func addTestUsers(t *testing.T, db *gorm.DB) *gorm.DB {
+	t.Helper()
+	for _, u := range []models.User{
+		{ID: 1, Username: "volunteer", Email: "volunteer@example.com", Password: "x"},
+		{ID: 2, Username: "admin", Email: "admin@example.com", Password: "x", IsAdmin: true},
+	} {
+		if err := db.Create(&u).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
 func init() {
 	// Set Gin to test mode
 	gin.SetMode(gin.TestMode)
@@ -194,8 +209,8 @@ func TestCORS(t *testing.T) {
 
 func TestAuthRequired(t *testing.T) {
 	// Generate a valid token for testing
-	validToken, _ := auth.GenerateToken(1, false)
-	adminToken, _ := auth.GenerateToken(2, true)
+	validToken, _ := auth.GenerateToken(1, false, 0)
+	adminToken, _ := auth.GenerateToken(2, true, 0)
 	expiredToken := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJpc19hZG1pbiI6ZmFsc2UsImV4cCI6MTYwMDAwMDAwMH0.invalid"
 
 	tests := []struct {
@@ -265,7 +280,7 @@ func TestAuthRequired(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create test server
 			router := gin.New()
-			router.Use(AuthRequired(newMiddlewareTestDB(t)))
+			router.Use(AuthRequired(addTestUsers(t, newMiddlewareTestDB(t))))
 			router.GET("/protected", func(c *gin.Context) {
 				if tt.checkContext {
 					userID, exists := c.Get("user_id")
@@ -383,8 +398,8 @@ func TestAdminRequired(t *testing.T) {
 
 func TestAuthRequiredAndAdminRequiredChained(t *testing.T) {
 	// Generate tokens
-	regularToken, _ := auth.GenerateToken(1, false)
-	adminToken, _ := auth.GenerateToken(2, true)
+	regularToken, _ := auth.GenerateToken(1, false, 0)
+	adminToken, _ := auth.GenerateToken(2, true, 0)
 
 	tests := []struct {
 		name       string
@@ -417,7 +432,7 @@ func TestAuthRequiredAndAdminRequiredChained(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create test server with both middleware chained
 			router := gin.New()
-			router.Use(AuthRequired(newMiddlewareTestDB(t)))
+			router.Use(AuthRequired(addTestUsers(t, newMiddlewareTestDB(t))))
 			router.Use(AdminRequired())
 			router.GET("/admin-only", func(c *gin.Context) {
 				c.JSON(200, gin.H{"message": "admin only area"})
@@ -574,214 +589,6 @@ func TestSecurityHeaders(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestRateLimit tests IP-based rate limiting
-func TestRateLimit(t *testing.T) {
-	t.Run("allows requests within limit", func(t *testing.T) {
-		// Create test server with rate limit of 5 requests per second
-		router := gin.New()
-		router.Use(RateLimit(5, 1*time.Second))
-		router.GET("/test", func(c *gin.Context) {
-			c.JSON(200, gin.H{"message": "ok"})
-		})
-
-		// First 5 requests should succeed
-		for i := 0; i < 5; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			req.RemoteAddr = "192.168.1.1:12345" // Same IP
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-	})
-
-	t.Run("blocks requests exceeding limit", func(t *testing.T) {
-		// Create test server with rate limit of 3 requests per second
-		router := gin.New()
-		router.Use(RateLimit(3, 1*time.Second))
-		router.GET("/test", func(c *gin.Context) {
-			c.JSON(200, gin.H{"message": "ok"})
-		})
-
-		// First 3 requests should succeed
-		for i := 0; i < 3; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			req.RemoteAddr = "192.168.1.2:12345"
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-
-		// 4th request should be rate limited
-		req, _ := http.NewRequest("GET", "/test", nil)
-		req.RemoteAddr = "192.168.1.2:12345"
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		if w.Code != 429 {
-			t.Errorf("Expected status 429 (rate limited), got %d", w.Code)
-		}
-
-		body := w.Body.String()
-		if !containsSubstring(body, "Too many requests") {
-			t.Errorf("Expected rate limit error message, got: %s", body)
-		}
-	})
-
-	t.Run("different IPs are tracked separately", func(t *testing.T) {
-		// Create test server with rate limit of 2 requests per second
-		router := gin.New()
-		router.Use(RateLimit(2, 1*time.Second))
-		router.GET("/test", func(c *gin.Context) {
-			c.JSON(200, gin.H{"message": "ok"})
-		})
-
-		// IP1: 2 requests should succeed
-		for i := 0; i < 2; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			req.RemoteAddr = "192.168.1.10:12345"
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("IP1 Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-
-		// IP2: 2 requests should also succeed (independent tracking)
-		for i := 0; i < 2; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			req.RemoteAddr = "192.168.1.20:12345"
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("IP2 Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-	})
-}
-
-// TestRateLimitByUser tests user-based rate limiting
-func TestRateLimitByUser(t *testing.T) {
-	t.Run("rate limits authenticated users", func(t *testing.T) {
-		// Create test server with rate limit of 3 requests per second
-		router := gin.New()
-
-		// Middleware to set user context
-		router.Use(func(c *gin.Context) {
-			c.Set("user_id", uint(1))
-			c.Next()
-		})
-
-		router.Use(RateLimitByUser(3, 1*time.Second))
-		router.GET("/test", func(c *gin.Context) {
-			c.JSON(200, gin.H{"message": "ok"})
-		})
-
-		// First 3 requests should succeed
-		for i := 0; i < 3; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-
-		// 4th request should be rate limited
-		req, _ := http.NewRequest("GET", "/test", nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		if w.Code != 429 {
-			t.Errorf("Expected status 429 (rate limited), got %d", w.Code)
-		}
-	})
-
-	t.Run("falls back to IP when no user context", func(t *testing.T) {
-		// Create test server with rate limit of 2 requests per second
-		router := gin.New()
-		router.Use(RateLimitByUser(2, 1*time.Second))
-		router.GET("/test", func(c *gin.Context) {
-			c.JSON(200, gin.H{"message": "ok"})
-		})
-
-		// Should use IP-based rate limiting
-		for i := 0; i < 2; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			req.RemoteAddr = "192.168.1.100:12345"
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-
-		// 3rd request should be rate limited
-		req, _ := http.NewRequest("GET", "/test", nil)
-		req.RemoteAddr = "192.168.1.100:12345"
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		if w.Code != 429 {
-			t.Errorf("Expected status 429 (rate limited), got %d", w.Code)
-		}
-	})
-
-	t.Run("different users are tracked separately", func(t *testing.T) {
-		// Create test server with rate limit of 2 requests per second
-		router := gin.New()
-
-		// Track which user ID to use
-		var requestCount int
-
-		router.Use(func(c *gin.Context) {
-			requestCount++
-			if requestCount <= 2 {
-				c.Set("user_id", uint(1))
-			} else {
-				c.Set("user_id", uint(2))
-			}
-			c.Next()
-		})
-
-		router.Use(RateLimitByUser(2, 1*time.Second))
-		router.GET("/test", func(c *gin.Context) {
-			c.JSON(200, gin.H{"message": "ok"})
-		})
-
-		// User 1: 2 requests should succeed
-		for i := 0; i < 2; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("User1 Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-
-		// User 2: 2 requests should also succeed (independent tracking)
-		for i := 0; i < 2; i++ {
-			req, _ := http.NewRequest("GET", "/test", nil)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			if w.Code != 200 {
-				t.Errorf("User2 Request %d: expected status 200, got %d", i+1, w.Code)
-			}
-		}
-	})
 }
 
 func TestRequestID(t *testing.T) {

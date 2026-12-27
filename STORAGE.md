@@ -164,8 +164,11 @@ type Provider interface {
 	// UploadDocument uploads a document and returns its URL
 	UploadDocument(ctx context.Context, data []byte, mimeType, filename string) (string, error)
 	
-	// GetImage retrieves an image by its identifier
-	GetImage(ctx context.Context, identifier string) ([]byte, string, error)
+	// UploadVideo stores a video as it is read, without holding it in memory
+	UploadVideo(ctx context.Context, body io.Reader, mimeType string, metadata map[string]string) (identifier, extension string, err error)
+	
+	// OpenImage opens an image or video by its identifier, to be streamed
+	OpenImage(ctx context.Context, identifier string) (*Blob, error)
 	
 	// GetDocument retrieves a document by its identifier
 	GetDocument(ctx context.Context, identifier string) ([]byte, string, error)
@@ -382,11 +385,11 @@ if animalImage.StorageProvider == "azure" {
 **Alternative (Proxy through API):**
 ```go
 // For stricter access control, proxy through API
-data, mimeType, err := storageProvider.GetImage(ctx, animalImage.BlobIdentifier)
+blob, err := storageProvider.OpenImage(ctx, animalImage.BlobIdentifier)
 if err != nil {
 	return err
 }
-c.Data(http.StatusOK, mimeType, data)
+serveBlob(c, blob, animalImage.MimeType) // streams it, with Range support
 ```
 
 ## Migration Strategy

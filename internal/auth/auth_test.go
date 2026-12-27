@@ -12,8 +12,7 @@ import (
 
 // resetJWTSecret resets the JWT secret for testing
 func resetJWTSecret() {
-	jwtSecretOnce = sync.Once{}
-	jwtSecret = nil
+	getJWTSecret = sync.OnceValues(loadJWTSecret)
 }
 
 func TestHashPassword(t *testing.T) {
@@ -214,7 +213,7 @@ func TestGenerateToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token, err := GenerateToken(tt.userID, tt.isAdmin)
+			token, err := GenerateToken(tt.userID, tt.isAdmin, 0)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("GenerateToken() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -242,8 +241,8 @@ func TestValidateToken(t *testing.T) {
 	resetJWTSecret()
 
 	// Generate a valid token
-	validToken, _ := GenerateToken(1, false)
-	adminToken, _ := GenerateToken(2, true)
+	validToken, _ := GenerateToken(1, false, 0)
+	adminToken, _ := GenerateToken(2, true, 0)
 
 	// Generate an expired token
 	claims := Claims{
@@ -429,7 +428,7 @@ func TestTokenGenerateAndValidateRoundTrip(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run("roundtrip", func(t *testing.T) {
 			// Generate token
-			token, err := GenerateToken(tc.userID, tc.isAdmin)
+			token, err := GenerateToken(tc.userID, tc.isAdmin, 0)
 			if err != nil {
 				t.Fatalf("GenerateToken() failed: %v", err)
 			}
@@ -458,5 +457,22 @@ func TestTokenGenerateAndValidateRoundTrip(t *testing.T) {
 				t.Errorf("Token issued in the future")
 			}
 		})
+	}
+}
+
+func TestCheckJWTSecret(t *testing.T) {
+	defer resetJWTSecret()
+	for secret, wantErr := range map[string]bool{
+		"":                      true,
+		"short":                 true,
+		strings.Repeat("a", 40): true,
+		"change-this-to-a-secure-random-32-char-string": true,
+		"L5WTt6D+6R55YfKzwqPRAEX5bR0bkNo4i58jYKL0wsk=":  false,
+	} {
+		t.Setenv("JWT_SECRET", secret)
+		resetJWTSecret()
+		if err := CheckJWTSecret(); (err != nil) != wantErr {
+			t.Errorf("CheckJWTSecret() with a %d-character secret = %v, want an error: %t", len(secret), err, wantErr)
+		}
 	}
 }

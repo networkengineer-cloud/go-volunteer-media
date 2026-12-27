@@ -16,12 +16,12 @@ func TestNewProvider(t *testing.T) {
 	}()
 
 	tests := []struct {
-		name          string
-		envProvider   string
-		envEnabled    string
-		wantType      string
-		wantNil       bool
-		wantErr       bool
+		name        string
+		envProvider string
+		envEnabled  string
+		wantType    string
+		wantNil     bool
+		wantErr     bool
 	}{
 		{
 			name:        "default to SMTP when not set",

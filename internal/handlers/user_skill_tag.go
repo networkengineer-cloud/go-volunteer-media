@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"gorm.io/gorm"
@@ -25,10 +26,8 @@ func GetUserSkillTags(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 			return
 		}
@@ -50,10 +49,8 @@ func CreateUserSkillTag(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		logger := middleware.GetLogger(c)
 		groupID := c.Param("id")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ManageMembers, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Only group admins can create skill tags"})
 			return
 		}
@@ -97,10 +94,8 @@ func UpdateUserSkillTag(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 		tagID := c.Param("tagId")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ManageMembers, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Only group admins can update skill tags"})
 			return
 		}
@@ -144,10 +139,8 @@ func DeleteUserSkillTag(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 		tagID := c.Param("tagId")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ManageMembers, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Only group admins can delete skill tags"})
 			return
 		}
@@ -186,10 +179,8 @@ func AssignUserSkillTags(db *gorm.DB) gin.HandlerFunc {
 		db := middleware.GetDB(c, db)
 		groupID := c.Param("id")
 		targetUserID := c.Param("userId")
-		userID, _ := c.Get("user_id")
-		isAdmin, _ := c.Get("is_admin")
 
-		if !checkGroupAdminAccess(db, userID, isAdmin, groupID) {
+		if !callerCan(c, db, authz.ManageMembers, groupID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Only group admins can assign skill tags"})
 			return
 		}
@@ -200,9 +191,10 @@ func AssignUserSkillTags(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Verify the target user is a member of the group (exclude soft-deleted memberships)
+		// Verify the target user is a member of the group. Leaving a group deletes
+		// the user_groups row, so there is no deleted_at to filter on.
 		var ug models.UserGroup
-		if err := db.Where("user_id = ? AND group_id = ? AND deleted_at IS NULL", targetUserID, groupID).First(&ug).Error; err != nil {
+		if err := db.Where("user_id = ? AND group_id = ?", targetUserID, groupID).First(&ug).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User is not a member of this group"})
 			return
 		}
@@ -233,7 +225,7 @@ func AssignUserSkillTags(db *gorm.DB) gin.HandlerFunc {
 
 		// Load the target user
 		var targetUser models.User
-		if err := db.First(&targetUser, targetUserID).Error; err != nil {
+		if err := db.First(&targetUser, ug.UserID).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
 			return
 		}

@@ -7,6 +7,7 @@ import { useSiteSettings } from '../hooks/useSiteSettings';
 import { useTheme } from '../hooks/useTheme';
 import type { ThemePreference } from '../contexts/ThemeContext';
 import { getPasswordStrength } from '../utils/passwordStrength';
+import { newLookChosen, saveNewLookChoice } from '../utils/newLook';
 import './Settings.css';
 
 const EyeIcon = () => (
@@ -47,6 +48,10 @@ const Settings: React.FC = () => {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  // Whose "Try the new look" switch to show; null hides it. Taken from the
+  // response loaded below, not useAuth(), so a flag change shows on opening Settings.
+  const [newLookPublicId, setNewLookPublicId] = useState<string | null>(null);
+  const [newLook, setNewLook] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -86,6 +91,8 @@ const Settings: React.FC = () => {
       setHidePhoneNumber(userRes.data.hide_phone_number || false);
       setEmailNotificationsEnabled(prefsRes.data.email_notifications_enabled || false);
       setShowLengthOfStay(prefsRes.data.show_length_of_stay || false);
+      setNewLookPublicId(userRes.data.new_look_available ? userRes.data.public_id : null);
+      setNewLook(newLookChosen(userRes.data));
       setError('');
     } catch (err: unknown) {
       console.error('Failed to load settings:', err);
@@ -162,6 +169,14 @@ const Settings: React.FC = () => {
     }
   };
 
+  const handleNewLookChange = (publicId: string, on: boolean) => {
+    if (saveNewLookChoice(publicId, on)) {
+      setNewLook(on);
+    } else {
+      showToast("Your browser didn't let us save this choice on this device", 'error');
+    }
+  };
+
   const handleChangePassword = async () => {
     if (!user) return;
 
@@ -196,11 +211,7 @@ const Settings: React.FC = () => {
     } catch (err: unknown) {
       console.error('Failed to change password:', err);
       const axiosError = err as { response?: { status?: number; data?: { error?: string } } };
-      if (axiosError.response?.status === 401) {
-        showToast('Current password is incorrect', 'error');
-      } else {
-        showToast(axiosError.response?.data?.error || 'Failed to change password', 'error');
-      }
+      showToast(axiosError.response?.data?.error || 'Failed to change password', 'error');
     } finally {
       setSavingPassword(false);
     }
@@ -519,6 +530,38 @@ const Settings: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* New Look Section: only for people targeted by the new-look-toggle flag */}
+        {newLookPublicId && (
+          <div className="settings-section">
+            <h2>New Look</h2>
+            <p className="settings-description">
+              We're working on a new look for the site, and you can be one of the first to try it.
+            </p>
+
+            <div className="setting-item">
+              <div className="setting-info">
+                <label htmlFor="new-look">
+                  <strong>Try the new look</strong>
+                </label>
+                <p className="setting-help">
+                  Turn this on to use the new look on this device. Your choice is saved right away. If nothing changes, reload the page.
+                </p>
+              </div>
+              <div className="toggle-wrapper">
+                <label className="toggle">
+                  <input
+                    id="new-look"
+                    type="checkbox"
+                    checked={newLook}
+                    onChange={(e) => handleNewLookChange(newLookPublicId, e.target.checked)}
+                  />
+                  <span className="toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Change Password Section */}
         <div className="settings-section">

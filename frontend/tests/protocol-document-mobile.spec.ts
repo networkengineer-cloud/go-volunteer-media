@@ -1,6 +1,6 @@
 /// <reference types="node" />
 
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 import { testUsers } from './helpers/auth';
 import fs from 'fs';
 import os from 'os';

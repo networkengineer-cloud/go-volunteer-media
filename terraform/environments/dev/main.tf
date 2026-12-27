@@ -124,15 +124,6 @@ resource "azurerm_key_vault_secret" "jwt_secret" {
   depends_on = [azurerm_key_vault_access_policy.terraform]
 }
 
-# Store Axiom API token in Key Vault
-resource "azurerm_key_vault_secret" "axiom_api_token" {
-  name         = "axiom-api-token"
-  value        = var.axiom_api_token
-  key_vault_id = azurerm_key_vault.main.id
-
-  depends_on = [azurerm_key_vault_access_policy.terraform]
-}
-
 # Store Grafana Cloud API token in Key Vault
 resource "azurerm_key_vault_secret" "grafana_api_token" {
   name         = "grafana-api-token"
@@ -392,6 +383,15 @@ resource "azurerm_container_app" "main" {
         }
       }
 
+      # Per-user feature flags (LaunchDarkly). Without the key they are all off.
+      dynamic "env" {
+        for_each = var.launchdarkly_sdk_key != "" ? [1] : []
+        content {
+          name        = "LAUNCHDARKLY_SDK_KEY"
+          secret_name = "launchdarkly-sdk-key"
+        }
+      }
+
       env {
         name  = "SEMANTIC_SEARCH_ENABLED"
         value = var.semantic_search_enabled ? "true" : "false"
@@ -407,6 +407,11 @@ resource "azurerm_container_app" "main" {
       env {
         name  = "WEEKLY_COVERAGE_REMINDER_ENABLED"
         value = var.weekly_coverage_reminder_enabled ? "true" : "false"
+      }
+
+      env {
+        name  = "COVERAGE_REQUESTS_FEED_ENABLED"
+        value = var.coverage_requests_feed_enabled ? "true" : "false"
       }
 
       # Azure Storage Configuration
@@ -443,9 +448,7 @@ resource "azurerm_container_app" "main" {
       }
 
       # Monitoring — OpenTelemetry exported to Grafana Cloud. Grafana's OTLP
-      # gateway takes a single Basic-auth header for all three signals - no
-      # per-signal dataset routing like Axiom needed, so there's no
-      # metrics-specific header/env var pair here anymore.
+      # gateway takes a single Basic-auth header for all three signals.
       env {
         name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
         value = var.grafana_otlp_endpoint
@@ -495,6 +498,14 @@ resource "azurerm_container_app" "main" {
     for_each = var.voyage_api_key != "" ? [var.voyage_api_key] : []
     content {
       name  = "voyage-api-key"
+      value = secret.value
+    }
+  }
+
+  dynamic "secret" {
+    for_each = var.launchdarkly_sdk_key != "" ? [var.launchdarkly_sdk_key] : []
+    content {
+      name  = "launchdarkly-sdk-key"
       value = secret.value
     }
   }

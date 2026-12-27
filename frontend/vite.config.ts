@@ -21,6 +21,10 @@ export default defineConfig({
           });
         },
       },
+      // The MCP server's endpoints. /oauth/authorize is a page, so Vite serves it.
+      '/mcp': 'http://localhost:8080',
+      '/oauth/token': 'http://localhost:8080',
+      '/.well-known/oauth-': 'http://localhost:8080',
       '/uploads': {
         target: 'http://localhost:8080',
         changeOrigin: true,

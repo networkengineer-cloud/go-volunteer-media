@@ -1,0 +1,84 @@
+/* Tokens only, no [data-theme='dark'] block: --surface, --border,
+   --text-*, --success-text and --danger-text are all re-defined for dark
+   mode in index.css. */
+.upcoming-schedule-changes {
+  margin-top: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.upcoming-schedule-changes__heading {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  color: var(--text-primary);
+}
+
+.upcoming-schedule-changes__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.upcoming-schedule-changes__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.upcoming-schedule-changes__item:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.upcoming-schedule-changes__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.upcoming-schedule-changes__date {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.upcoming-schedule-changes__added {
+  color: var(--success-text);
+}
+
+.upcoming-schedule-changes__removed {
+  color: var(--danger-text);
+}
+
+.upcoming-schedule-changes__none {
+  color: var(--text-secondary);
+}
+
+/* Scoped class rather than the global .btn-secondary, which several page
+   stylesheets restyle (e.g. Login.css sets width: 100%). */
+.upcoming-schedule-changes__cancel {
+  flex-shrink: 0;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.upcoming-schedule-changes__cancel:hover:not(:disabled) {
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+}
+
+.upcoming-schedule-changes__cancel:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

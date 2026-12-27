@@ -78,6 +78,7 @@ const playgroupUpdate: SearchUpdateResult = {
   title: 'Playgroup Saturday',
   content: 'Pairings: Rex+Fido, Bella+Max. 10am at the field.',
   image_url: '',
+  send_email: false,
   send_groupme: false,
   created_at: '2026-07-01T00:00:00Z',
   rank: 0.4,
