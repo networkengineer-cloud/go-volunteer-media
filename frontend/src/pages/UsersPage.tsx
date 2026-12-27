@@ -9,12 +9,14 @@ import { getPasswordStrength } from '../utils/passwordStrength';
 import { formatRelativeTime } from '../utils/dateUtils';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
+import { useNewLook } from '../hooks/useNewLook';
+import NewLookUsers from '../components/newlook/admin/people/UsersPage';
 import SkeletonLoader from '../components/SkeletonLoader';
 
 type SortBy = 'name' | 'email' | 'last_active' | 'last_login' | 'most_active';
 
 
-const UsersPage: React.FC = () => {
+const TodaysUsers: React.FC = () => {
   const { user: currentUser, isAdmin, isGroupAdmin } = useAuth();
   const canManageUsers = isAdmin || isGroupAdmin;
   const [users, setUsers] = React.useState<User[]>([]);
@@ -1836,5 +1838,7 @@ const UsersPage: React.FC = () => {
   );
 };
 
+
+const UsersPage: React.FC = () => (useNewLook() ? <NewLookUsers /> : <TodaysUsers />);
 
 export default UsersPage;

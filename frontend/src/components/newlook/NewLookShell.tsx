@@ -23,7 +23,8 @@ const VIEW_TITLES: Partial<Record<GroupView, string>> = {
 
 const PAGE_TITLES: Record<string, string> = {
   '/settings': 'My settings',
-  '/users': 'Admin · Users',
+  '/users': 'Users',
+  '/users/new': 'Add user',
   '/admin/dashboard': 'Admin',
   '/admin/groups': 'Admin · Groups',
   '/admin/site-settings': 'Admin · Site settings',
@@ -33,7 +34,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/oauth/authorize': 'Connect Claude',
 };
 
-const isAdminPage = (path: string) => path === '/users' || path.startsWith('/admin/');
+const isAdminPage = (path: string) => path === '/users' || path === '/users/new' || path.startsWith('/admin/');
 
 // The new look's frame around every signed-in page: a header with the title and
 // a bottom nav on phones, one bar on desktop. CSS shows one or the other.
@@ -99,7 +100,7 @@ const NewLookShell: React.FC = () => {
   const activeView = view ?? pageView;
   const inMore = activeView !== undefined && !['activity', 'animals', 'schedule'].includes(activeView);
   const onAdminPage = isAdminPage(pathname);
-  const onAccountPage = pathname === '/settings' || pathname.startsWith('/users/');
+  const onAccountPage = pathname === '/settings' || (pathname.startsWith('/users/') && !onAdminPage);
 
   let title = pageTitle ?? PAGE_TITLES[pathname] ?? '';
   if (onRegularHours) title = 'Regular hours';
@@ -112,7 +113,12 @@ const NewLookShell: React.FC = () => {
   // person came from, or up a level if they opened the page directly.
   const hasBack = !view || onRegularHours || ['protocols', 'members', 'documents'].includes(view);
 
-  const up = onRegularHours && groupId ? scheduleTabPath(groupId, 'mine') : to(pageView ?? (openFile && view ? view : 'more'));
+  const up = () => {
+    if (onRegularHours && groupId) return scheduleTabPath(groupId, 'mine');
+    if (pathname === '/users/new' || (pathname === '/users' && new URLSearchParams(search).has('person'))) return '/users';
+    if (onAdminPage && isAdmin && pathname !== '/admin/dashboard') return '/admin/dashboard';
+    return to(pageView ?? (openFile && view ? view : 'more'));
+  };
 
   const tab = (target: GroupView, active: boolean, className: string, children: React.ReactNode) => (
     // Replacing the address we are already on keeps Back useful.
@@ -138,7 +144,7 @@ const NewLookShell: React.FC = () => {
 
       <header className={`nl-bar ${view === 'activity' || view === 'more' ? 'nl-bar--tall' : ''}`}>
         {hasBack && (
-          <button type="button" className="nl-bar__back" aria-label="Back" onClick={() => goBack(up)}>
+          <button type="button" className="nl-bar__back" aria-label="Back" onClick={() => goBack(up())}>
             <BackIcon />
           </button>
         )}

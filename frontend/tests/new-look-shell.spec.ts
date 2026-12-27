@@ -430,7 +430,7 @@ test.describe('new look on desktop', () => {
   test('group admins keep the three admin pages they may open', async ({ page }) => {
     await loginAsGroupAdmin(page);
     await turnOnNewLook(page);
-    for (const [link, path] of [['Edit animals', '/admin/animals'], ['Manage tags', '/admin/animal-tags'], ['Users', '/users']]) {
+    for (const [link, path] of [['Edit animals', '/admin/animals'], ['Manage tags', '/admin/animal-tags'], ['Team members', '/users']]) {
       await header(page).getByRole('button', { name: 'My settings' }).click();
       await header(page).getByRole('link', { name: link }).click();
       await expect(page).toHaveURL(path);

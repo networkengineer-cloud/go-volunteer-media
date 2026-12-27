@@ -1,0 +1,204 @@
+/*
+ * The admin pages of the new look. .nl-page and what is in it outrank index.css,
+ * which styles all buttons, links and headings.
+ */
+.nl-admin {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+/* The header above has it. */
+.nl-admin .nl-admin__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nl-admin .nl-admin__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.nl-admin .nl-admin__tile {
+  flex-direction: column-reverse; /* the label comes first in the code */
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 12px;
+}
+
+.nl-admin__tile dt {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-admin__tile dd {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.nl-admin__columns,
+.nl-admin__links {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nl-admin__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nl-admin .nl-admin__more {
+  align-self: flex-start;
+  margin-top: -8px;
+}
+
+/* --- Rows that open something --- */
+
+.nl-page .nl-admin__rows {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  list-style: none;
+}
+
+.nl-admin__rows li + li {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-page .nl-admin__row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: var(--nl-heading);
+  cursor: pointer;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  text-decoration: none;
+}
+
+.nl-page .nl-admin__row:hover {
+  background: var(--nl-page);
+}
+
+/* Inset, because the list clips what is outside it. */
+.nl-page .nl-admin__row:focus-visible {
+  border-radius: 12px;
+  outline: 2px solid var(--nl-link);
+  outline-offset: -3px;
+}
+
+.nl-admin__what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nl-admin__what strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nl-admin__row > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--nl-text-secondary);
+}
+
+.nl-admin__row .nl-animal-photo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+.nl-admin__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+  max-width: 45%;
+}
+
+.nl-page .nl-admin__pills .nl-pill {
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (min-width: 900px) {
+  .nl-admin {
+    gap: 20px;
+    padding: 24px 32px;
+  }
+
+  .nl-admin .nl-admin__heading {
+    position: static;
+    width: auto;
+    height: auto;
+    color: var(--nl-heading);
+    clip-path: none;
+    font-size: 24px;
+    letter-spacing: normal;
+  }
+
+  .nl-admin .nl-admin__tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .nl-admin__columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    align-items: start;
+  }
+
+  /* What needs a look on the right, though it comes first. */
+  .nl-admin__columns > .nl-admin__section {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .nl-admin__columns > .nl-admin__links {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .nl-admin__pages > .nl-admin__links {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+}

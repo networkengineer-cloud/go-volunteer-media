@@ -77,6 +77,6 @@ export const GroupAdminRows: React.FC = () => (
   <>
     <LinkRow to="/admin/animals">Edit animals</LinkRow>
     <ManageTagsRow />
-    <LinkRow to="/users">Users</LinkRow>
+    <LinkRow to="/users">Team members</LinkRow>
   </>
 );

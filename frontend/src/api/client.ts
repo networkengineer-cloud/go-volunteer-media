@@ -2,6 +2,8 @@
 // TODO: Implement proper pagination in admin UI; limit=100 is a temporary workaround
 export const usersApi = {
   getAll: () => api.get<PaginatedResponse<User>>('/admin/users?limit=100'),
+  getPage: (page: { limit: number; offset: number }, signal?: AbortSignal) =>
+    api.get<PaginatedResponse<User>>('/admin/users', { params: page, signal }),
   create: (data: { username: string; first_name?: string; last_name?: string; email: string; password?: string; is_admin?: boolean; group_ids?: number[]; send_setup_email?: boolean }) =>
     api.post<CreateUserResponse>('/admin/users', data),
   update: (userId: number, data: { username?: string; first_name?: string; last_name?: string; email: string; phone_number?: string }) =>
@@ -140,6 +142,7 @@ export interface User {
   is_group_admin?: boolean; // True if user is group admin of at least one group
   default_group_id?: number;
   groups?: Group[];
+  created_at?: string; // Only in admin-scoped responses and on GET /me
   deleted_at?: string | null;
   requires_password_setup?: boolean; // True if user hasn't completed initial password setup
   last_login?: string;
@@ -1198,6 +1201,8 @@ export const settingsApi = {
 export const statisticsApi = {
   getGroupStatistics: () => api.get<PaginatedResponse<GroupStatistics>>('/admin/statistics/groups?limit=100'),
   getUserStatistics: () => api.get<PaginatedResponse<UserStatistics>>('/admin/statistics/users?limit=100'),
+  getUserStatisticsPage: (page: { limit: number; offset: number }, signal?: AbortSignal) =>
+    api.get<PaginatedResponse<UserStatistics>>('/admin/statistics/users', { params: page, signal }),
   getCommentTagStatistics: (groupId?: number) => {
     const params = groupId ? `?group_id=${groupId}&limit=100` : '?limit=100';
     return api.get<PaginatedResponse<CommentTagStatistics>>(`/statistics/comment-tags${params}`);
