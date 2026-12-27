@@ -330,6 +330,8 @@ describe('Change password', () => {
     const sheet = within(screen.getByRole('dialog'));
     expect(await sheet.findByRole('alert')).toHaveTextContent(/may have changed.*try the new password first/);
     expect(sheet.getByRole('button', { name: 'Save password' })).toHaveFocus();
+    await userEvent.type(field('Current password'), '!');
+    expect(sheet.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('says how it went after the sheet is closed', async () => {

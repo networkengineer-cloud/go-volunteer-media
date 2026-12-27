@@ -11,7 +11,7 @@ import './Settings.css';
 interface SettingsPageProps {
   // Whether the new look was turned on just now, on today's page.
   justSwitched?: boolean;
-  // Called when they use the switch between the looks.
+  // Called when the switch between the looks was used and the choice is saved.
   onSwitch?: () => void;
 }
 

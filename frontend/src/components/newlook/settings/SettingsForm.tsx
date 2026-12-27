@@ -162,8 +162,8 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
       setRefusals(refusals + 1);
       return;
     }
-    onSwitch?.();
-    if (!saveNewLookChoice(user.public_id, on)) toast.showError("Your browser didn't let us save this choice on this device");
+    if (saveNewLookChoice(user.public_id, on)) onSwitch?.();
+    else toast.showError("Your browser didn't let us save this choice on this device");
   };
 
   const text = (field: 'first_name' | 'last_name' | 'email' | 'phone_number') => ({

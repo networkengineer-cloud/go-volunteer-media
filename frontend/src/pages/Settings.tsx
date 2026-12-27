@@ -30,7 +30,7 @@ const EyeOffIcon = () => (
 interface TodaysSettingsProps {
   // Whether the new look was turned off just now, on its own page.
   justSwitched: boolean;
-  // Called when they use the switch between the looks.
+  // Called when the switch between the looks was used and the choice is saved.
   onSwitch: () => void;
 }
 
@@ -201,9 +201,9 @@ const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch 
       showToast('Save your changes first. Switching would lose them.', 'error');
       return;
     }
-    onSwitch();
     if (saveNewLookChoice(publicId, on)) {
       setNewLook(on);
+      onSwitch();
     } else {
       showToast("Your browser didn't let us save this choice on this device", 'error');
     }
@@ -748,14 +748,16 @@ const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch 
   );
 };
 
-// Stays the page it opened as until the switch on it is used: turning the look on
-// or off in another tab must not lose what was typed here.
+// Only the switch on the page itself changes the page: turning the look on or off
+// in another tab must not lose what was typed here.
 const SettingsInLook: React.FC = () => {
-  const newLook = useNewLook();
-  const [openedIn] = useState(newLook);
-  const [switched, setSwitched] = useState(false);
-  const props = { justSwitched: switched, onSwitch: () => setSwitched(true) };
-  return (switched ? newLook : openedIn) ? <SettingsPage {...props} /> : <TodaysSettings {...props} />;
+  const { user } = useAuth();
+  const [page, setPage] = useState({ newLook: useNewLook(), justSwitched: false });
+  const props = {
+    justSwitched: page.justSwitched,
+    onSwitch: () => setPage({ newLook: newLookChosen(user), justSwitched: true }),
+  };
+  return page.newLook ? <SettingsPage {...props} /> : <TodaysSettings {...props} />;
 };
 
 const Settings: React.FC = () => {

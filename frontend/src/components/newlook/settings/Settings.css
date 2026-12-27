@@ -133,6 +133,11 @@
 }
 
 @media (max-width: 899px) {
+  /* Or what gets the focus could be under the bottom nav. Taller phones need more, see below. */
+  .nl-settings :is(input, select, button) {
+    scroll-margin-bottom: 90px;
+  }
+
   /* The header above shows it. */
   .nl-settings__state--above {
     position: absolute;
@@ -151,7 +156,6 @@
     z-index: 1;
   }
 
-  /* Or what gets the focus could be under it. */
   .nl-settings :is(input, select, .nl-row) {
     scroll-margin-bottom: 170px;
   }

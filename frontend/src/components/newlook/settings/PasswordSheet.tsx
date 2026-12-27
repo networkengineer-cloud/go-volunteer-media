@@ -74,6 +74,8 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
     onChange: (value: string) => {
       setPasswords({ ...passwords, [name]: value });
       setProblems({ ...problems, [name]: undefined });
+      // It takes up much of a small phone.
+      setFailure(null);
     },
   });
 

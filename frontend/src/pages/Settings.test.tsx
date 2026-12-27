@@ -422,6 +422,20 @@ describe('Settings', () => {
       expect(name).toHaveValue('Ann');
     });
 
+    it('also does so after its own switch was used', async () => {
+      signedInAs(ann, true);
+      localStorage.setItem('token', 't');
+      const user = userEvent.setup();
+      const App = () => (useAuth().user ? <Settings /> : null);
+      renderSettings(<App />);
+      await user.click(await findSwitch());
+      const name = await screen.findByRole('textbox', { name: 'First name' });
+      await user.type(name, 'Ann');
+      act(() => { saveNewLookChoice(ann, false); });
+      expect(name).toBeInTheDocument();
+      expect(name).toHaveValue('Ann');
+    });
+
     it('is gone after logout, and the next person sees only their own', async () => {
       const App = () => {
         const { isAuthenticated, login, logout } = useAuth();
