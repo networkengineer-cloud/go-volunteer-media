@@ -9,7 +9,10 @@ import { newLookKey } from '../../../utils/newLook';
 import SettingsPage from './SettingsPage';
 
 const mocks = vi.hoisted(() => ({ updateUser: vi.fn(), showSuccess: vi.fn(), showError: vi.fn(), setPreference: vi.fn() }));
-vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ updateUser: mocks.updateUser }) }));
+vi.mock('../../../hooks/useAuth', () => {
+  const user = { public_id: 'ann', new_look_available: true };
+  return { useAuth: () => ({ user, updateUser: mocks.updateUser }) };
+});
 vi.mock('../../../hooks/useToast', () => ({ useToast: () => mocks }));
 vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ preference: 'dark', setPreference: mocks.setPreference }) }));
 vi.mock('../../../api/client', () => ({
@@ -44,6 +47,7 @@ const status = () => screen.getByRole('status').textContent;
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
+  localStorage.setItem(newLookKey('ann'), 'on');
   vi.spyOn(console, 'error').mockImplementation(() => {});
   api.getCurrentUser.mockImplementation(() => answer(ann));
   api.updateCurrentUserProfile.mockImplementation((sent) => answer({ ...ann, ...sent }));
@@ -125,6 +129,24 @@ describe('SettingsPage', () => {
     expect(api.updateCurrentUserProfile).not.toHaveBeenCalled();
   });
 
+  const tokenOf = (id: number) => `h.${btoa(JSON.stringify({ user_id: id }))}.s`;
+  it.each([['someone else logged in', tokenOf(8)], ['they logged out', null]])('sends nothing more once %s', async (_, now) => {
+    localStorage.setItem('token', tokenOf(7));
+    await open();
+    await retype('First name', 'Anna');
+    await userEvent.click(toggle('Email me group notifications'));
+    let finish: (result: unknown) => void = () => {};
+    api.getCurrentUser.mockImplementation(() => new Promise((resolve) => { finish = resolve; }) as never);
+    await press('Save changes');
+    if (now) localStorage.setItem('token', now);
+    else localStorage.removeItem('token');
+    // The answer is still about the person who asked.
+    finish({ data: ann });
+    expect(await screen.findByRole('alert')).toHaveTextContent("weren't saved");
+    expect(api.updateCurrentUserProfile).not.toHaveBeenCalled();
+    expect(api.updateEmailPreferences).not.toHaveBeenCalled();
+  });
+
   it('gives the rest of the app the choices it loaded', async () => {
     await open();
     expect(mocks.updateUser).toHaveBeenCalledWith('ann', expect.objectContaining({ show_length_of_stay: true }));
@@ -139,6 +161,9 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Your choices for emails and days at shelter weren't saved. Server is busy.");
     expect(status()).toBe('Not saved yet');
     expect(toggle('Email me group notifications')).toBeChecked();
+    await userEvent.click(toggle('Hide my phone number'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.click(toggle('Hide my phone number'));
     await press('Save changes');
     await waitFor(() => expect(status()).toBe('Saved'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -214,7 +239,6 @@ describe('SettingsPage', () => {
   });
 
   it('goes back to today’s look, but not with unsaved changes', async () => {
-    localStorage.setItem(newLookKey('ann'), 'on');
     await open(true);
     expect(toggle(/Try the new look/)).toHaveFocus();
     await retype('First name', 'Anna');

@@ -27,7 +27,14 @@ const EyeOffIcon = () => (
   </svg>
 );
 
-const TodaysSettings: React.FC<{ justSwitched: boolean }> = ({ justSwitched }) => {
+interface TodaysSettingsProps {
+  // Whether the new look was turned off just now, on its own page.
+  justSwitched: boolean;
+  // Called when they use the switch between the looks.
+  onSwitch: () => void;
+}
+
+const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch }) => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -189,10 +196,12 @@ const TodaysSettings: React.FC<{ justSwitched: boolean }> = ({ justSwitched }) =
 
   const handleNewLookChange = (publicId: string, on: boolean) => {
     const isUnsaved = Object.entries({ ...profile, ...preferences }).some(([field, value]) => value !== saved.current[field]);
-    if (on && (isUnsaved || currentPassword || newPassword || confirmPassword)) {
+    // Not the current password, which browsers can fill in by themselves.
+    if (on && (isUnsaved || newPassword || confirmPassword)) {
       showToast('Save your changes first. Switching would lose them.', 'error');
       return;
     }
+    onSwitch();
     if (saveNewLookChoice(publicId, on)) {
       setNewLook(on);
     } else {
@@ -739,12 +748,19 @@ const TodaysSettings: React.FC<{ justSwitched: boolean }> = ({ justSwitched }) =
   );
 };
 
-const Settings: React.FC = () => {
+// Stays the page it opened as until the switch on it is used: turning the look on
+// or off in another tab must not lose what was typed here.
+const SettingsInLook: React.FC = () => {
   const newLook = useNewLook();
-  // Whether the look was switched here, which keeps the focus on the switch.
-  const [shown, setShown] = useState({ newLook, justSwitched: false });
-  if (shown.newLook !== newLook) setShown({ newLook, justSwitched: true });
-  return newLook ? <SettingsPage justSwitched={shown.justSwitched} /> : <TodaysSettings justSwitched={shown.justSwitched} />;
+  const [openedIn] = useState(newLook);
+  const [switched, setSwitched] = useState(false);
+  const props = { justSwitched: switched, onSwitch: () => setSwitched(true) };
+  return (switched ? newLook : openedIn) ? <SettingsPage {...props} /> : <TodaysSettings {...props} />;
+};
+
+const Settings: React.FC = () => {
+  const { user } = useAuth();
+  return <SettingsInLook key={user?.public_id} />;
 };
 
 export default Settings;

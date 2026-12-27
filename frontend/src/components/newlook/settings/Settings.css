@@ -133,8 +133,8 @@
 }
 
 @media (max-width: 899px) {
-  /* The header shows it. */
-  .nl-settings__state {
+  /* The header above shows it. */
+  .nl-settings__state--above {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -155,6 +155,16 @@
   .nl-settings :is(input, select, .nl-row) {
     scroll-margin-bottom: 170px;
   }
+
+  .nl-settings .nl-settings__form--notice :is(input, select, .nl-row) {
+    scroll-margin-bottom: 330px;
+  }
+}
+
+.nl-settings__state {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 @media (min-width: 900px) {
@@ -187,15 +197,18 @@
     min-height: 44px;
     font-size: 14px;
   }
-
-  .nl-settings__state {
-    color: var(--nl-text-secondary);
-    font-size: 13px;
-    font-weight: 600;
-  }
 }
 
 /* --- Password --- */
+
+.nl-sheet__footer .nl-notice {
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.nl-sheet .nl-settings__password .nl-field__input:read-only {
+  opacity: 0.6;
+}
 
 .nl-sheet .nl-settings__password .nl-field__input {
   padding-right: 64px;

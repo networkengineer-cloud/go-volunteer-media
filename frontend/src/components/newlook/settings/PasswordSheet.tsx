@@ -19,10 +19,11 @@ interface PasswordInputProps {
   hint?: string;
   problem?: string;
   value: string;
+  readOnly: boolean;
   onChange: (value: string) => void;
 }
 
-const PasswordInput: React.FC<PasswordInputProps> = ({ id, label, autoComplete, hint, problem, value, onChange }) => {
+const PasswordInput: React.FC<PasswordInputProps> = ({ id, label, autoComplete, hint, problem, value, readOnly, onChange }) => {
   const [isShown, setIsShown] = useState(false);
   return (
     <Field id={id} label={label} hint={hint} problem={problem}>
@@ -35,6 +36,7 @@ const PasswordInput: React.FC<PasswordInputProps> = ({ id, label, autoComplete, 
             autoCapitalize="none"
             spellCheck={false}
             value={value}
+            readOnly={readOnly}
             onChange={(e) => onChange(e.target.value)}
           />
           <button
@@ -68,8 +70,8 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
     id: IDS[name],
     value: passwords[name],
     problem: problems[name],
+    readOnly: saving,
     onChange: (value: string) => {
-      if (saving) return;
       setPasswords({ ...passwords, [name]: value });
       setProblems({ ...problems, [name]: undefined });
     },
@@ -124,9 +126,13 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
       onClose={onClose}
       title="Change password"
       footer={
-        <button type="submit" form="nl-password-form" className="nl-button nl-button--main nl-settings__save-password" aria-disabled={saving || undefined}>
-          {saving ? 'Saving…' : 'Save password'}
-        </button>
+        <>
+          {/* Here it is in view on small phones too. */}
+          {failure && <Notice tone="danger" title={failure.title} role="alert"><p>{failure.reason}</p></Notice>}
+          <button type="submit" form="nl-password-form" className="nl-button nl-button--main nl-settings__save-password" aria-disabled={saving || undefined}>
+            {saving ? 'Saving…' : 'Save password'}
+          </button>
+        </>
       }
     >
       <form
@@ -155,7 +161,6 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
           label="Type it again"
           autoComplete="new-password"
         />
-        {failure && <Notice tone="danger" title={failure.title} role="alert"><p>{failure.reason}</p></Notice>}
       </form>
     </BottomSheet>
   );

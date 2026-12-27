@@ -11,10 +11,12 @@ import './Settings.css';
 interface SettingsPageProps {
   // Whether the new look was turned on just now, on today's page.
   justSwitched?: boolean;
+  // Called when they use the switch between the looks.
+  onSwitch?: () => void;
 }
 
 // My settings in the new look.
-const SettingsPage: React.FC<SettingsPageProps> = ({ justSwitched }) => {
+const SettingsPage: React.FC<SettingsPageProps> = ({ justSwitched, onSwitch }) => {
   const [version, setVersion] = useState(0);
   const { updateUser } = useAuth();
   // useAuth's user can be as old as the last reload, so it gets what is loaded here.
@@ -30,7 +32,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ justSwitched }) => {
       {/* On phones the header above shows it. */}
       <h1 className="nl-settings__heading">My settings</h1>
       {user ? (
-        <SettingsForm user={user} justSwitched={justSwitched} />
+        <SettingsForm user={user} justSwitched={justSwitched} onSwitch={onSwitch} />
       ) : failed ? (
         <div className="nl-card nl-settings__message" role="alert">
           <p>Couldn't load your settings.</p>

@@ -4,8 +4,10 @@ import { authApi } from '../../../api/client';
 import type { User } from '../../../api/client';
 import { ShellHeaderContext } from '../../../contexts/ShellHeaderContext';
 import { useAuth } from '../../../hooks/useAuth';
+import { useNewLook } from '../../../hooks/useNewLook';
 import { useToast } from '../../../hooks/useToast';
 import { saveNewLookChoice } from '../../../utils/newLook';
+import { isSamePerson } from '../../../utils/sessionToken';
 import Field from '../Field';
 import { CheckIcon } from '../icons';
 import { ThemeRow } from '../MenuRows';
@@ -20,11 +22,14 @@ import PasswordSheet from './PasswordSheet';
 interface SettingsFormProps {
   user: User;
   justSwitched?: boolean;
+  onSwitch?: () => void;
 }
 
-const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
+const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitch }) => {
   const { updateUser } = useAuth();
   const { actionSlot } = useContext(ShellHeaderContext);
+  // Off when it was turned off in another tab, which leaves this page as it is.
+  const newLook = useNewLook();
   const toast = useToast();
   const isOpen = useIsOpen();
   const formRef = useRef<HTMLFormElement>(null);
@@ -37,7 +42,8 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
   const [failures, setFailures] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
-  const [mustSaveFirst, setMustSaveFirst] = useState(false);
+  // How often they tried to switch looks with unsaved changes.
+  const [refusals, setRefusals] = useState(0);
   const [changingPassword, setChangingPassword] = useState(false);
 
   const profileChanged = hasChanged(draft, saved, PROFILE);
@@ -46,9 +52,10 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
   const state = saving ? '' : isChanged ? 'Not saved yet' : justSaved ? 'Saved' : '';
 
   // The notices are beside the Save button, which can be off the screen.
+  const hasNotice = failures.length > 0 || refusals > 0;
   useEffect(() => {
-    if (failures.length > 0 || mustSaveFirst) saveRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [failures, mustSaveFirst]);
+    if (hasNotice) saveRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [hasNotice, refusals]);
 
   const change = (changes: Partial<SettingsDraft>) => {
     // Not by disabling the fields, which would lose the place on the page.
@@ -56,7 +63,9 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
     setDraft({ ...draft, ...changes });
     setProblems(Object.fromEntries(Object.entries(problems).filter(([field]) => !(field in changes))));
     setJustSaved(false);
-    setMustSaveFirst(false);
+    // They cover part of the page on phones.
+    setFailures([]);
+    setRefusals(0);
   };
 
   const showProblems = (found: Problems) => {
@@ -74,8 +83,12 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
   // A request holds all of its part, so what they didn't change here goes as the
   // server has it now. Another tab or device can have changed that.
   const withLatest = async (): Promise<SettingsDraft> => {
+    // What is sent next goes to whoever is logged in by then.
+    const token = localStorage.getItem('token');
     const { data } = await authApi.getCurrentUser();
-    if (data.public_id !== user.public_id) throw new Error('Someone else is signed in now');
+    if (data.public_id !== user.public_id || !isSamePerson(token, localStorage.getItem('token'))) {
+      throw new Error('Someone else is signed in now');
+    }
     const changed = Object.entries(draft).filter(([field, value]) => value !== saved[field as keyof SettingsDraft]);
     return { ...draftOf(data), ...Object.fromEntries(changed) };
   };
@@ -107,7 +120,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
   const save = async () => {
     if (saving) return;
     setFailures([]);
-    setMustSaveFirst(false);
+    setRefusals(0);
     const found = problemsOf(draft, saved);
     if (Object.keys(found).length > 0) {
       showProblems(found);
@@ -137,16 +150,20 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
     }
     const taken = failed.find(({ reason }) => /email address is already in use/i.test(reason));
     setSaving(false);
-    setMustSaveFirst(false);
+    setRefusals(0);
     setFailures(failed.filter((failure) => failure !== taken).map(({ message, reason }) => `${message} ${reason}`));
     setJustSaved(failed.length === 0);
     if (taken) showProblems({ email: taken.reason });
   };
 
-  const leaveNewLook = () => {
-    // Today's page would open without them.
-    if (isChanged || saving) setMustSaveFirst(true);
-    else if (!saveNewLookChoice(user.public_id, false)) toast.showError("Your browser didn't let us save this choice on this device");
+  const switchLook = (on: boolean) => {
+    if (!on && (isChanged || saving)) {
+      // Today's page would open without them.
+      setRefusals(refusals + 1);
+      return;
+    }
+    onSwitch?.();
+    if (!saveNewLookChoice(user.public_id, on)) toast.showError("Your browser didn't let us save this choice on this device");
   };
 
   const text = (field: 'first_name' | 'last_name' | 'email' | 'phone_number') => ({
@@ -164,7 +181,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
     <>
       <form
         ref={formRef}
-        className={`nl-settings__form ${saving ? 'nl-settings__form--saving' : ''}`}
+        className={`nl-settings__form ${saving ? 'nl-settings__form--saving' : ''} ${hasNotice ? 'nl-settings__form--notice' : ''}`}
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -205,9 +222,9 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
             <Switch
               label={<>Try the new look <span className="nl-badge nl-badge--good">Beta</span></>}
               hint="On this device only. Switch back anytime."
-              checked
+              checked={newLook}
               autoFocus={justSwitched}
-              onChange={leaveNewLook}
+              onChange={switchLook}
             />
           </div>
         )}
@@ -221,13 +238,13 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
         </div>
 
         <div ref={saveRef} className="nl-settings__save">
-          {mustSaveFirst && (
+          {refusals > 0 && (
             <Notice tone="okay" role="alert"><p>Save your changes first. Switching back would lose them.</p></Notice>
           )}
           {failures.length > 0 && (
             <Notice tone="danger" role="alert">{failures.map((failure) => <p key={failure}>{failure}</p>)}</Notice>
           )}
-          <span role="status" className="nl-settings__state">{state}</span>
+          <span role="status" className={`nl-settings__state ${actionSlot ? 'nl-settings__state--above' : ''}`}>{state}</span>
           <button type="submit" className="nl-button nl-button--main" aria-disabled={saving || undefined}>
             {saving ? 'Saving…' : 'Save changes'}
           </button>
