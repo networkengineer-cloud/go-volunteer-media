@@ -39,7 +39,7 @@ func main() {
 	}()
 
 	// Run migrations first to ensure all tables exist
-	if err := database.RunMigrations(db); err != nil {
+	if err := database.Migrate(); err != nil {
 		logger.Fatal("Failed to run migrations", err)
 	}
 

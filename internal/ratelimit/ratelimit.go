@@ -279,7 +279,9 @@ func extractField(body []byte, name string) string {
 		},
 	})
 	target := reflect.New(fieldType)
-	if err := json.Unmarshal(body, target.Interface()); err != nil {
+	// Like the handlers, a Decoder ignores what follows the first JSON value.
+	// Unmarshal refuses such a body, which would skip the per-account check.
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(target.Interface()); err != nil {
 		return ""
 	}
 	return strings.ToLower(strings.TrimSpace(target.Elem().Field(0).String()))

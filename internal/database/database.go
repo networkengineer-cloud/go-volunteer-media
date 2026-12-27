@@ -64,8 +64,10 @@ func init() {
 	time.Local = time.UTC
 }
 
-// Initialize creates and returns a database connection
-func Initialize() (*gorm.DB, error) {
+// open connects to the configured database. settings are Postgres settings for
+// every connection of the pool, as "name=value" pairs. Running SET instead would
+// change only the one connection it happened to run on.
+func open(settings string) (*gorm.DB, error) {
 	dbHost := os.Getenv("DB_HOST")
 	dbPort := os.Getenv("DB_PORT")
 	dbUser := os.Getenv("DB_USER")
@@ -105,8 +107,8 @@ func Initialize() (*gorm.DB, error) {
 	}
 
 	// Add connection timeout to prevent hanging if database is unreachable
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=10",
-		dbHost, dbPort, dbUser, dbPassword, dbName, dbSSLMode)
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=10 %s",
+		dbHost, dbPort, dbUser, dbPassword, dbName, dbSSLMode, settings)
 
 	// Configure GORM logger level via env var to control verbosity
 	// Accepted values: silent, error, warn, info
@@ -130,6 +132,37 @@ func Initialize() (*gorm.DB, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
+	}
+	return db, nil
+}
+
+// migrationLockTimeout is how long an upgrade waits for a lock on a table before
+// startup fails. Queries on the table queue behind the wait.
+const migrationLockTimeout = "30s"
+
+// Migrate runs RunMigrations on connections of its own. The time limit on
+// queries doesn't apply to them, because building an index or filling a column
+// can take longer than any query should.
+func Migrate() error {
+	db, err := open("statement_timeout=0 lock_timeout=" + migrationLockTimeout)
+	if err != nil {
+		return err
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("failed to get database instance: %w", err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	return RunMigrations(db)
+}
+
+// Initialize creates and returns a database connection
+func Initialize() (*gorm.DB, error) {
+	// Ends a query that runs too long, so that it can't tie up the database
+	statementTimeoutSeconds := getEnvAsInt("DB_STATEMENT_TIMEOUT_SECONDS", 30)
+	db, err := open(fmt.Sprintf("statement_timeout=%ds", statementTimeoutSeconds))
+	if err != nil {
+		return nil, err
 	}
 
 	// Tracing is an observability nicety, not a startup requirement — a
@@ -169,11 +202,6 @@ func Initialize() (*gorm.DB, error) {
 	// SetConnMaxIdleTime sets the maximum amount of time a connection may be idle
 	connMaxIdleTimeMinutes := getEnvAsInt("DB_CONN_MAX_IDLE_TIME_MINUTES", 10)
 	sqlDB.SetConnMaxIdleTime(time.Duration(connMaxIdleTimeMinutes) * time.Minute)
-
-	// Add statement timeout for query security (prevent long-running queries)
-	// This is a PostgreSQL-specific setting that prevents queries from running indefinitely
-	statementTimeoutSeconds := getEnvAsInt("DB_STATEMENT_TIMEOUT_SECONDS", 30)
-	db.Exec(fmt.Sprintf("SET statement_timeout = '%ds'", statementTimeoutSeconds))
 
 	logging.WithFields(map[string]interface{}{
 		"max_idle_conns":            maxIdleConns,
