@@ -17,6 +17,7 @@ const RUN = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
 const KINDS = {
   scripts: { view: 'protocols', add: 'Add a script', save: 'Add script', search: 'Search scripts' },
+  documents: { view: 'documents', add: 'Upload a document', save: 'Upload document', search: 'Search documents' },
 } as const;
 
 let api: { headers: { Authorization: string } };

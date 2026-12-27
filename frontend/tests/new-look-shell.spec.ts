@@ -107,7 +107,7 @@ const PANELS = {
   schedule: '.nl-schedule',
   protocols: '.nl-list:has(h1:text-is("Scripts"))',
   members: '.nl-list:has(h1:text-is("Members"))',
-  documents: '#documents-panel',
+  documents: '.nl-list:has(h1:text-is("Documents"))',
   more: '.nl-more',
 };
 

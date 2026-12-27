@@ -30,6 +30,7 @@ vi.mock('../api/client', () => ({
   },
   // Read when the new look's pages are imported.
   scriptsApi: {},
+  groupDocumentsApi: {},
 }));
 
 // useSearchParams is routed through a controllable mock (mockUseSearchParams -

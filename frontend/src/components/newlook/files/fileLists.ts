@@ -1,4 +1,4 @@
-import { scriptsApi } from '../../../api/client';
+import { groupDocumentsApi, scriptsApi } from '../../../api/client';
 import type { GroupDocument, Script } from '../../../api/client';
 
 // Scripts and documents are the same pages with other words.
@@ -29,4 +29,16 @@ export const SCRIPTS: FileListKind = {
   create: scriptsApi.create,
   update: scriptsApi.update,
   remove: scriptsApi.delete,
+};
+
+export const DOCUMENTS: FileListKind = {
+  view: 'documents',
+  title: 'Documents',
+  one: 'document',
+  verb: 'Upload',
+  extensions: ['pdf', 'docx', 'xlsx'],
+  fileHint: 'Up to 20 MB. Word and Excel files are turned into PDFs.',
+  load: groupDocumentsApi.getAll,
+  create: groupDocumentsApi.upload,
+  remove: groupDocumentsApi.delete,
 };

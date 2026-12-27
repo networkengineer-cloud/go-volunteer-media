@@ -149,6 +149,11 @@ before touching authorization.
   A photo opens in `photos/PhotoViewer`. A note has all its photos in
   `image_urls` and the first in `image_url`, which is the only one today's look
   shows: read them with `noteImages`.
+  `files/FilesPage` is its scripts and its documents there, told apart by `fileLists.ts`.
+  One that is open has its own address (`groupFilePath`) and shows its first page; the rest
+  is in `FullScreenFile`. What reads PDF and Word files is imported when one is opened.
+  `members/MembersPage` is its members there. Member tags are made and deleted on the Tags
+  page (`memberTagsPath`), not there.
   `settings/SettingsPage` is My settings there; `pages/Settings` picks between the two
   looks. After a save it calls `updateUser` from `useAuth()`, or the rest of the app keeps
   the old name and choices until a reload.
@@ -265,8 +270,8 @@ flag the frontend needs through an API response. The flags:
   gate. The switch is stored per device under the user's `public_id`
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
   group's Home, its schedule, its animals, an animal's page and photos,
-  adding and editing an animal, announcements, and My settings; the other pages
-  are today's.
+  adding and editing an animal, announcements, a group's scripts, members and
+  documents, and My settings; the other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.
