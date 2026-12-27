@@ -28,6 +28,8 @@ import { animalFacts, hasFiles } from './facts';
 import LogAnother from './LogAnother';
 import PastQuarantines from './PastQuarantines';
 import QuarantineCard from './QuarantineCard';
+import UnsavedScripts from './UnsavedScripts';
+import type { AnimalPageState } from './pageState';
 
 interface AnimalViewProps {
   groupId: number;
@@ -35,11 +37,6 @@ interface AnimalViewProps {
   group: Group | null;
   membership: GroupMembership | null;
   onAnimalChanged: (animal: Animal) => void;
-}
-
-// What the browser's history keeps with the page after saving a note.
-interface PageState {
-  saved?: { noteId: number; mode: FormMode };
 }
 
 const noteElementId = (id: number | string) => `comment-${id}`;
@@ -138,7 +135,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     loadDeletedNotes();
   }, [loadDeletedNotes]);
 
-  const { saved } = (state ?? {}) as PageState;
+  const { saved, unsavedScripts } = (state ?? {}) as AnimalPageState;
   const justSaved = saved && wasJustSaved(user?.public_id, saved.noteId) ? saved : undefined;
   const sessions = sessionsSavedToday(user?.public_id, groupId, timeZone);
 
@@ -160,13 +157,17 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     const here = note.animal_id === animal.id;
     navigate(`/groups/${groupId}/animals/${note.animal_id}/view`, {
       replace: here,
-      state: { saved: { noteId: note.id, mode } } satisfies PageState,
+      state: { saved: { noteId: note.id, mode }, ...(here && { unsavedScripts }) } satisfies AnimalPageState,
     });
     if (here) {
       window.scrollTo(0, 0);
       reload();
     }
   };
+
+  // Replaces what the history keeps with the page. The rest of the address stays.
+  const keepState = (next: AnimalPageState) =>
+    navigate({ pathname, search: searchParams.toString() }, { replace: true, state: next });
 
   const noteDeleted = (id: number) => {
     const note = page?.items.find((item) => item.id === id);
@@ -258,6 +259,15 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
             <PastQuarantines animal={animal} />
           </div>
           {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}
+          {canManage && unsavedScripts && (
+            <UnsavedScripts
+              groupId={groupId}
+              animal={animal}
+              scriptIds={unsavedScripts}
+              onChanged={onAnimalChanged}
+              onClose={() => keepState({ saved })}
+            />
+          )}
         </section>
 
         <AnimalTabs groupId={groupId} animal={animal} group={group} tab={tab} noteCount={page?.total} />
@@ -294,7 +304,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
                   type="button"
                   className="nl-saved__close"
                   aria-label="Close"
-                  onClick={() => navigate({ pathname, search: searchParams.toString() }, { replace: true })}
+                  onClick={() => keepState({ unsavedScripts })}
                 >
                   <CloseIcon />
                 </button>

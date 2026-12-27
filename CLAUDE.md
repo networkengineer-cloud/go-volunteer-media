@@ -132,6 +132,11 @@ before touching authorization.
   the two looks. Both looks' forms for a note share `hooks/useSessionForm`
   (fields, drafts, automatic tags): the new one is `notes/SessionForm`, always in
   `notes/NoteSheet`.
+  `animalForm/AnimalFormPage` adds and edits an animal there; `pages/AnimalForm`
+  picks between the two looks. The animal is saved first, then its tags, scripts and
+  protocol, each on its own (`saveAnimal.ts`), and what fails can be tried again
+  without the rest. A change of scripts is applied to a fresh copy, because the
+  server replaces the whole set.
   `photos/PhotosView` is that page's Photos tab, at the address of today's
   `PhotoGallery`, which picks between the two looks. Every new photo goes through
   `photos/picture.ts`, which turns it upright and shrinks it in the browser: the
@@ -251,8 +256,8 @@ flag the frontend needs through an API response. The flags:
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
-  group's Home, its schedule, its animals, an animal's page and photos, and
-  announcements; the other pages are today's.
+  group's Home, its schedule, its animals, an animal's page and photos,
+  adding and editing an animal, and announcements; the other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

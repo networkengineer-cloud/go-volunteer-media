@@ -240,6 +240,25 @@
   }
 }
 
+/* --- A new animal without the scripts picked for it --- */
+
+.nl-animal .nl-animal__unsaved {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: center;
+  background: var(--nl-okay-bg);
+  border-color: transparent;
+  color: var(--nl-okay-text);
+}
+
+.nl-animal .nl-animal__unsaved .nl-button {
+  grid-column: 2;
+  justify-self: start;
+  border-color: currentColor;
+  color: inherit;
+}
+
 /* --- Bite quarantine --- */
 
 .nl-animal .nl-quarantine {

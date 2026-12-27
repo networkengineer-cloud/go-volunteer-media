@@ -132,6 +132,13 @@ export const FlipIcon = () => (
   </Icon>
 );
 
+export const FileIcon = () => (
+  <Icon>
+    <path d="M14 3H6v18h12V7z" />
+    <path d="M14 3v4h4" />
+  </Icon>
+);
+
 export const PlayIcon = () => (
   <Icon>
     <path d="M8 5l11 7-11 7z" fill="currentColor" />
