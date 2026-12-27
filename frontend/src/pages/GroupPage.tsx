@@ -26,6 +26,8 @@ import { previewRoleKey } from '../utils/previewRole';
 import { resolveGroupView } from '../utils/groupView';
 import type { GroupView } from '../utils/groupView';
 import AnimalsPage from '../components/newlook/animals/AnimalsPage';
+import FilesPage from '../components/newlook/files/FilesPage';
+import { SCRIPTS } from '../components/newlook/files/fileLists';
 import HomePage from '../components/newlook/home/HomePage';
 import SchedulePage from '../components/newlook/schedule/SchedulePage';
 import MorePage from '../components/newlook/MorePage';
@@ -707,7 +709,7 @@ const GroupPage: React.FC = () => {
     </div>
   );
 
-  if (newLook && (viewMode === 'activity' || viewMode === 'animals' || viewMode === 'schedule')) {
+  if (newLook && viewMode !== 'members' && viewMode !== 'documents') {
     // Until the group after a switch has loaded, `group` is still the last one.
     if (group.id !== Number(id)) return <SkeletonLoader variant="comment" count={5} />;
     const viewingAsControl = viewingAs && <div className="nl-viewing-as">{viewingAs}{viewingAsBanner}</div>;
@@ -724,6 +726,11 @@ const GroupPage: React.FC = () => {
     }
     if (viewMode === 'animals') {
       return <AnimalsPage key={group.id} groupId={group.id} canManage={canManage} viewingAs={viewingAsControl} />;
+    }
+    if (viewMode === 'protocols') {
+      return (
+        <FilesPage key={group.id} kind={SCRIPTS} groupId={group.id} canManage={canManage} viewingAs={viewingAsControl} />
+      );
     }
     return (
       <HomePage
@@ -1464,8 +1471,7 @@ const GroupPage: React.FC = () => {
             isGroupAdmin={displayMembership?.is_group_admin || displayMembership?.is_site_admin}
             showFormExternal={showProtocolForm}
             onShowFormChange={setShowProtocolForm}
-            // ScriptsList alone would show it to a site admin viewing as a member.
-            hideAddButton={!newLook || !canManage}
+            hideAddButton
           />
         </div>
       )}

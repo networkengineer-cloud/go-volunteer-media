@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { Script } from '../../../api/client';
 import ChooseScriptsSheet from './ChooseScriptsSheet';
-import { fileKind } from './files';
+import { fileKind } from '../fileKind';
 import { FileIcon, PlusIcon } from '../icons';
 import Notice from '../Notice';
 import Section from './Section';

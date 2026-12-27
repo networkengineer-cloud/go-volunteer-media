@@ -37,6 +37,12 @@
   --nl-on-photo-bg: rgba(13, 17, 23, 0.8);
   --nl-on-photo-text: #ffffff;
   --nl-on-photo-dim: rgba(13, 17, 23, 0.6);
+  /* Scripts and documents, white like paper in both themes. */
+  --nl-paper: #ffffff;
+  --nl-paper-line: #d1d5db;
+  --nl-paper-text: #111827;
+  --nl-paper-secondary: #4b5563;
+  --nl-paper-link: #006b54;
 }
 
 [data-theme='dark'] {

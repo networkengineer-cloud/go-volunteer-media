@@ -1272,6 +1272,10 @@ export interface GroupDocument {
   file_uploaded_by_user_id?: number;
 }
 
+// A script's or document's file, which needs the login that api adds.
+export const getFile = (fileUrl: string, options?: { signal?: AbortSignal }) =>
+  api.get<Blob>(fileUrl.replace(/^\/api(?=\/)/, ''), { responseType: 'blob', signal: options?.signal });
+
 export const groupDocumentsApi = {
   getAll: (groupId: number) =>
     api.get<GroupDocument[]>(`/groups/${groupId}/documents`),
@@ -1279,11 +1283,7 @@ export const groupDocumentsApi = {
     api.post<GroupDocument>(`/groups/${groupId}/documents`, formData),
   delete: (groupId: number, docId: number) =>
     api.delete(`/groups/${groupId}/documents/${docId}`),
-  serve: (fileUrl: string) => {
-    const apiBase = '/api';
-    const path = fileUrl.startsWith(apiBase) ? fileUrl.slice(apiBase.length) : fileUrl;
-    return api.get(path, { responseType: 'blob' });
-  },
+  serve: (fileUrl: string) => getFile(fileUrl),
 };
 
 // Keyword/phrase search over a group's animals, comments, and updates

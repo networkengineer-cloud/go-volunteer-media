@@ -19,24 +19,11 @@
   gap: 8px;
 }
 
-.nl-animals__search {
-  position: relative;
+.nl-animals__top .nl-animals__search {
   flex: 1;
-  min-width: 0;
-  color: var(--nl-text-secondary);
-}
-
-.nl-animals__search svg {
-  position: absolute;
-  top: 13px;
-  left: 12px;
-  width: 18px;
-  height: 18px;
-  pointer-events: none;
 }
 
 .nl-animals .nl-animals__search .nl-field__input {
-  padding-left: 38px;
   background: var(--nl-card);
   border-radius: 12px;
 }
@@ -136,7 +123,7 @@
     padding: 24px 32px;
   }
 
-  .nl-animals__search {
+  .nl-animals__top .nl-animals__search {
     max-width: 420px;
   }
 

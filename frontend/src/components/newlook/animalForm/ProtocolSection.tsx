@@ -3,13 +3,12 @@ import { useToast } from '../../../hooks/useToast';
 import ProtocolViewerErrorBoundary from '../../ProtocolViewerErrorBoundary';
 import { FileIcon, PlusIcon } from '../icons';
 import type { Protocol } from './draft';
-import { extensionOf, fileKind, fileSize } from './files';
+import { fileKind, fileProblem, fileSize } from '../fileKind';
 import Section from './Section';
 
 // Loaded on opening one, as it is large.
 const ProtocolViewer = lazy(() => import('../../ProtocolViewer'));
 
-const MAX_MB = 20;
 const ACCEPT = '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 interface ProtocolSectionProps {
@@ -25,10 +24,9 @@ const ProtocolSection: React.FC<ProtocolSectionProps> = ({ protocol, saved, onCh
   const [open, setOpen] = useState(false);
 
   const pick = (file: File) => {
-    if (!['pdf', 'docx'].includes(extensionOf(file.name))) {
-      toast.showError('That file type is not supported. Pick a PDF or Word (DOCX) file.');
-    } else if (file.size > MAX_MB * 1024 * 1024) {
-      toast.showError(`That file is too big. It can be ${MAX_MB} MB at most.`);
+    const problem = fileProblem(file, ['pdf', 'docx']);
+    if (problem) {
+      toast.showError(problem);
     } else {
       onChange({ name: file.name, size: file.size, file });
     }
@@ -68,7 +66,7 @@ const ProtocolSection: React.FC<ProtocolSectionProps> = ({ protocol, saved, onCh
             Add a protocol document
           </button>
           <span className="nl-field__hint">
-            {saved && `${saved.name} goes when you save. `}PDF or Word, up to {MAX_MB} MB. It uploads when you save.
+            {saved && `${saved.name} goes when you save. `}PDF or Word, up to 20 MB. It uploads when you save.
           </span>
           {saved && <button type="button" className="nl-text-button" onClick={() => onChange(saved)}>Keep {saved.name}</button>}
         </>

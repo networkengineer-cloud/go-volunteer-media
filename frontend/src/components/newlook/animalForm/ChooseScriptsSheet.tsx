@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import type { Script } from '../../../api/client';
 import BottomSheet from '../BottomSheet';
-import { CheckIcon, SearchIcon } from '../icons';
-import { fileKind } from './files';
+import { CheckIcon } from '../icons';
+import SearchField from '../SearchField';
+import { fileKind } from '../fileKind';
 
 interface ChooseScriptsSheetProps {
   name: string;
@@ -42,19 +43,7 @@ const ChooseScriptsSheet: React.FC<ChooseScriptsSheetProps> = ({ name, scripts, 
         </>
       }
     >
-      <label className="nl-choose-scripts__search">
-        <SearchIcon />
-        <input
-          type="search"
-          className="nl-field__input"
-          placeholder="Search scripts"
-          aria-label="Search scripts"
-          enterKeyHint="search"
-          autoComplete="off"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </label>
+      <SearchField className="nl-choose-scripts__search" label="Search scripts" value={search} onChange={setSearch} />
       {shown.length === 0 && <p className="nl-sheet-text" role="status">No scripts match “{search.trim()}”.</p>}
       <div role="group" aria-label="Scripts">
         {shown.map((script) => {
