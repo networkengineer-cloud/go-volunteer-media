@@ -456,7 +456,11 @@ func notifyGroupOfOpenCoverageRequests(rawDB *gorm.DB, emailService *email.Servi
 			}).Error("Coverage announcement: failed to load "+what, err)
 		}
 	}
-	logReadErr("requester", rawDB.First(&requester, targetUserID).Error)
+	err := rawDB.First(&requester, targetUserID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return // the account was deleted meanwhile: see withoutDeletedRequesters
+	}
+	logReadErr("requester", err)
 	logReadErr("group", rawDB.Select("name").First(&grp, groupIDUint).Error)
 	// Filtered to the claimed ids, so a request created after the claim is
 	// not in this message - it stays notified_at NULL and gets its own
