@@ -122,6 +122,10 @@ describe('SettingsPage', () => {
     expect(api.updateCurrentUserProfile).toHaveBeenLastCalledWith(expect.objectContaining({ username: 'annie', first_name: 'Ann' }));
     expect(box('Username')).toHaveValue('annie');
     expect(mocks.updateUser).toHaveBeenCalledWith('ann', expect.objectContaining({ username: 'annie' }));
+
+    // Password managers save the new password under this name.
+    await userEvent.click(screen.getByRole('button', { name: /Change password/ }));
+    expect(screen.getByRole('dialog').querySelector('input[autocomplete="username"]')).toHaveValue('annie');
   });
 
   it('leaves the username out when only the rest changed', async () => {

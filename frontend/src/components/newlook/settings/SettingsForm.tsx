@@ -279,7 +279,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
         <span className="nl-settings__header-state" aria-hidden="true">{state === 'Saved' && <CheckIcon />}{state}</span>,
         actionSlot,
       )}
-      {changingPassword && <PasswordSheet user={user} onClose={() => setChangingPassword(false)} />}
+      {changingPassword && <PasswordSheet user={{ ...user, username: saved.username }} onClose={() => setChangingPassword(false)} />}
     </>
   );
 };
