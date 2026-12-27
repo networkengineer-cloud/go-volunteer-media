@@ -1,7 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const knownBroken = readFileSync(new URL('./tests/known-broken.txt', import.meta.url), 'utf8')
+  .split('\n')
+  .filter((line) => line && !line.startsWith('#'))
+  .map((file) => `**/${file}`);
 
 export default defineConfig({
   testDir: './tests',
+  // Set for the checks on a pull request. Without it, everything runs.
+  testIgnore: process.env.E2E_SKIP_KNOWN_BROKEN ? knownBroken : [],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
