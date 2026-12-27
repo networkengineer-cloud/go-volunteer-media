@@ -65,7 +65,7 @@ network. Seeding any other database (`DB_HOST` with a domain name) sets
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` before first run.
+Copy `.env.example` to `.env` before first run and set `JWT_SECRET` in it (`openssl rand -base64 32`): the server refuses to start with the example value.
 
 | Variable | Required | Default (dev) | Description |
 |---|---|---|---|
