@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { ActivityItem, CoverageRequestListItem } from '../../../api/client';
+import type { CoverageRequestListItem } from '../../../api/client';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { formatDateLabel } from '../../../pages/group/scheduleGrid';
 import { blockTime, hoursTime } from '../../../pages/group/shiftBlocks';
-import { scheduleTabPath } from '../../../utils/groupView';
+import { announcementPath, scheduleTabPath } from '../../../utils/groupView';
 import { dayWritten } from '../noteTime';
 import HourSheet from '../schedule/HourSheet';
 import { requestedShifts } from '../schedule/shifts';
@@ -78,11 +78,10 @@ interface TodayPanelProps {
   hasSchedule: boolean;
   today: Today;
   onCovered: () => void;
-  onReadNews: (news: ActivityItem) => void;
 }
 
 // One line on phones, cards on desktop. CSS shows one or the other.
-const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, today, onCovered, onReadNews }) => {
+const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, today, onCovered }) => {
   const timeZone = useShelterTimeZone();
   const [covering, setCovering] = useState<CoverageRequestListItem[] | null>(null);
   const isOver = useIsOver();
@@ -152,9 +151,9 @@ const TodayPanel: React.FC<TodayPanelProps> = ({ groupId, userId, hasSchedule, t
         {news && (
           <section className="nl-card">
             <h2 className="nl-card__label">Latest news</h2>
-            <button type="button" className="nl-today__news" onClick={() => onReadNews(news)}>
+            <Link to={announcementPath(groupId, news.id)} className="nl-today__news">
               {news.title || 'Announcement'}
-            </button>
+            </Link>
             <span className="nl-card__meta">Announcement · {dayWritten(news.created_at, timeZone)}</span>
           </section>
         )}

@@ -21,7 +21,8 @@ import type { NoteTask } from '../notes/NoteSheet';
 import { usePagedList } from '../usePagedList';
 import AboutAnimal from './AboutAnimal';
 import AnimalFiles from './AnimalFiles';
-import { animalFacts, statusLabel, statusTone } from './facts';
+import { StatusPill, TagPill } from '../Pills';
+import { animalFacts } from './facts';
 import LogAnother from './LogAnother';
 import QuarantineCard from './QuarantineCard';
 
@@ -225,8 +226,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     });
   };
 
-  const { breedAndAge, daysHere } = animalFacts(animal, today);
-  const facts = daysHere === undefined ? breedAndAge : [...breedAndAge, `${daysHere} ${daysHere === 1 ? 'day' : 'days'}`];
+  const { facts, daysHere } = animalFacts(animal, today);
   const photosAddress = `/groups/${groupId}/animals/${animal.id}/photos`;
   const pictureCount = (animal.image_count ?? 0) + (animal.video_count ?? 0);
   const taskAnimal = noteTask && noteTask.kind !== 'edit' ? noteTask.animal : undefined;
@@ -257,12 +257,8 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
               {daysHere !== undefined && <span className="nl-animal__at-shelter"> at shelter</span>}
             </span>
             <ul className="nl-animal__tags" aria-label="Status and tags">
-              <li className={`nl-pill nl-pill--${statusTone(animal.status)}`}>{statusLabel(animal.status)}</li>
-              {animal.tags?.map((tag) => (
-                <li key={tag.id} className="nl-pill nl-pill--tag" style={{ '--tag': tag.color } as React.CSSProperties}>
-                  {tag.name}
-                </li>
-              ))}
+              <li><StatusPill status={animal.status} /></li>
+              {animal.tags?.map((tag) => <li key={tag.id}><TagPill tag={tag} /></li>)}
             </ul>
           </div>
           {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}

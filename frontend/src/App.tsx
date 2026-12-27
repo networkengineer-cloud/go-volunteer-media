@@ -10,6 +10,8 @@ import { useNewLook } from './hooks/useNewLook';
 import { groupsApi } from './api/client';
 import Navigation from './components/Navigation';
 import NewLookShell from './components/newlook/NewLookShell';
+import AnnouncementPage from './components/newlook/announcements/AnnouncementPage';
+import NewAnnouncementPage from './components/newlook/announcements/NewAnnouncementPage';
 import LoadingSpinner from './components/LoadingSpinner';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -30,6 +32,7 @@ import UserProfilePage from './pages/UserProfilePage';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminApiTokensPage from './pages/AdminApiTokensPage';
 import AuthorizeClaudePage from './pages/AuthorizeClaudePage';
+import { groupViewPath } from './utils/groupView';
 import { sessionHasExpired } from './utils/sessionToken';
 import './App.css';
 
@@ -131,6 +134,12 @@ const UsersRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
+// For pages that only the new look has. Today's look shows the group's feed.
+const NewLookOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { groupId = '' } = useParams();
+  return useNewLook() ? <>{children}</> : <Navigate to={groupViewPath(groupId, 'activity')} replace />;
+};
+
 // What surrounds every page: today's navigation bar, or the new look's shell.
 const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const newLook = useNewLook();
@@ -200,6 +209,26 @@ function App() {
               <PrivateRoute>
                 <GroupPage />
               </PrivateRoute>
+            }
+          />
+          <Route
+            path="/groups/:groupId/announcements/new"
+            element={
+              <GroupAdminRoute>
+                <NewLookOnly>
+                  <NewAnnouncementPage />
+                </NewLookOnly>
+              </GroupAdminRoute>
+            }
+          />
+          <Route
+            path="/groups/:groupId/announcements/:id"
+            element={
+              <ReturnAfterLoginRoute>
+                <NewLookOnly>
+                  <AnnouncementPage />
+                </NewLookOnly>
+              </ReturnAfterLoginRoute>
             }
           />
           <Route

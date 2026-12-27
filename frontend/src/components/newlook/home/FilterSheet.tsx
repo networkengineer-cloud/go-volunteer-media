@@ -10,6 +10,7 @@ import type { FeedFilters, FeedShow, FeedTag } from '../../../utils/feedFilters'
 import BottomSheet from '../BottomSheet';
 import { RATINGS } from '../ratings';
 import AnimalPicker from '../AnimalPicker';
+import Chip from '../Chip';
 
 const SHOW_LABELS: Record<FeedShow, string> = {
   everything: 'Everything',
@@ -20,21 +21,6 @@ const SHOW_LABELS: Record<FeedShow, string> = {
 };
 const TAG_LABELS: Record<FeedTag, string> = { behavior: 'Behavior', medical: 'Medical' };
 const COUNT_DELAY_MS = 250;
-
-interface ChipProps {
-  type: 'radio' | 'checkbox';
-  name: string;
-  checked: boolean;
-  onChange: () => void;
-  children: string;
-}
-
-const Chip: React.FC<ChipProps> = ({ type, name, checked, onChange, children }) => (
-  <label className="nl-chip">
-    <input type={type} name={name} checked={checked} onChange={onChange} />
-    {children}
-  </label>
-);
 
 interface FilterSheetProps {
   groupId: number;

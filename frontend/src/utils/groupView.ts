@@ -6,6 +6,9 @@ export type GroupView = (typeof GROUP_VIEWS)[number];
 
 export const groupViewPath = (groupId: number | string, view: GroupView) => `/groups/${groupId}?view=${view}`;
 
+// Pages of the new look only. Today's look goes to the group's feed instead.
+export const announcementPath = (groupId: number | string, id: number | 'new') => `/groups/${groupId}/announcements/${id}`;
+
 // The new look's tabs within the schedule: ?view=schedule&tab=. Without one it is Who's on.
 const SCHEDULE_TABS = ['mine', 'cover', 'hours'] as const;
 export type ScheduleTabName = 'on' | (typeof SCHEDULE_TABS)[number];

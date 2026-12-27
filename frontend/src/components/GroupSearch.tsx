@@ -18,6 +18,8 @@ type SearchType = 'all' | 'animals' | 'comments' | 'updates';
 interface GroupSearchProps {
   groupId: number;
   placeholder?: string;
+  // Where an update leads. Without it, to the group's feed.
+  updateHref?: (updateId: number) => string;
 }
 
 function snippet(text: string, length = SNIPPET_LENGTH): string {
@@ -64,6 +66,7 @@ const emptyResults: SearchResults = {
 const GroupSearch: React.FC<GroupSearchProps> = ({
   groupId,
   placeholder = 'Search animals, comments, and updates (e.g. "resource guarding", "playgroup")...',
+  updateHref = () => `/groups/${groupId}?view=activity`,
 }) => {
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query.trim(), DEBOUNCE_MS);
@@ -286,7 +289,7 @@ const GroupSearch: React.FC<GroupSearchProps> = ({
                 {updates.map((update) => (
                   <li key={update.id}>
                     <Link
-                      to={`/groups/${groupId}?view=activity`}
+                      to={updateHref(update.id)}
                       className="group-search__comment-result"
                     >
                       <span className="group-search__comment-animal">{update.title}</span>

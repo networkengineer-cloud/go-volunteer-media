@@ -11,7 +11,7 @@ import ReassignSheet from './ReassignSheet';
 import WeekView from './WeekView';
 import { dayLabel, shiftBlocks, weekShifts } from './shifts';
 import type { PersonShift } from './shifts';
-import { useLoad } from './useLoad';
+import { useLoad } from '../useLoad';
 
 interface WhosOnProps {
   groupId: number;

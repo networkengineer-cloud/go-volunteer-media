@@ -1,0 +1,147 @@
+/*
+ * The new look's list of animals. .nl-animals outranks index.css, which styles
+ * all buttons, links, inputs and headings.
+ */
+.nl-animals {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-animals__top {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-animals__search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  color: var(--nl-text-secondary);
+}
+
+.nl-animals__search svg {
+  position: absolute;
+  top: 13px;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+.nl-animals .nl-animals__search .nl-field__input {
+  padding-left: 38px;
+  background: var(--nl-card);
+  border-radius: 12px;
+}
+
+.nl-animals__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nl-animals .nl-animals__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-animals .nl-animals__message p {
+  margin: 0;
+}
+
+.nl-animals .nl-animals__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-animals .nl-animals__row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--nl-line);
+  color: var(--nl-text-secondary);
+  text-decoration: none;
+}
+
+.nl-animals .nl-animals__row > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.nl-animals .nl-animals__row .nl-animal-photo {
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  font-size: 22px;
+}
+
+.nl-animals__what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nl-animals__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+
+.nl-animals .nl-animals__name {
+  color: var(--nl-heading);
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.nl-animals__quarantine {
+  font-size: 12px;
+}
+
+.nl-animals .nl-pill--tag {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.nl-animals .nl-animals__row:hover .nl-animals__name {
+  color: var(--nl-link);
+}
+
+.nl-animals .nl-animals__row:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+@media (min-width: 900px) {
+  .nl-animals {
+    gap: 14px;
+    padding: 24px 32px;
+  }
+
+  .nl-animals__search {
+    max-width: 420px;
+  }
+
+  .nl-animals .nl-animals__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+  }
+}

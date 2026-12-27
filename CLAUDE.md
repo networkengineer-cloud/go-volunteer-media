@@ -124,6 +124,10 @@ before touching authorization.
   (`scheduleTabPath`). Back-to-back hours are one block (`shiftBlocks`), and every
   change to a shift goes through `HourSheet`. The regular hours are still today's
   component.
+  `animals/AnimalsPage` is its list of animals there, which loads every animal but
+  the archived ones and filters in the browser (`utils/animalFilters.ts`).
+  Announcements are pages there, which today's look doesn't have:
+  `/groups/:groupId/announcements/new` and `/:id`, in `announcements/`.
   `animal/AnimalPage` is an animal's page there; `AnimalDetailPage` picks between
   the two looks. Both looks' forms for a note share `hooks/useSessionForm`
   (fields, drafts, automatic tags): the new one is `notes/SessionForm`, always in
@@ -236,7 +240,8 @@ flag the frontend needs through an API response. The flags:
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
-  group's Home, its schedule and an animal's page; the other pages are today's.
+  group's Home, its schedule, its animals, an animal's page and announcements; the
+  other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

@@ -20,7 +20,7 @@ export function useLoad<T>(fetch: (signal: AbortSignal) => Promise<T>, version: 
       },
       (error) => {
         if (controller.signal.aborted) return;
-        console.error('Failed to load the schedule:', error);
+        console.error('Failed to load:', error);
         setLoaded((shown) => (shown?.fetch === fetch && shown.data !== null ? shown : { fetch, data: null, failed: true }));
       },
     );

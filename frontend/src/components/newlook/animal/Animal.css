@@ -94,37 +94,6 @@
   list-style: none;
 }
 
-.nl-animal .nl-pill {
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.nl-animal .nl-pill--good {
-  background: var(--nl-good-bg);
-  color: var(--nl-good-text);
-}
-
-.nl-animal .nl-pill--okay {
-  background: var(--nl-okay-bg);
-  color: var(--nl-okay-text);
-}
-
-.nl-animal .nl-pill--poor {
-  background: var(--nl-poor-bg);
-  color: var(--nl-poor-text);
-}
-
-/* Admins pick any color, so the text only leans towards it. */
-.nl-animal .nl-pill--tag {
-  border-color: var(--tag);
-  color: var(--nl-heading);
-  color: color-mix(in srgb, var(--tag) 35%, var(--nl-heading));
-}
-
 /* --- Bite quarantine --- */
 
 .nl-animal .nl-quarantine {
@@ -305,29 +274,10 @@
   gap: 6px;
 }
 
-.nl-animal .nl-filter-chip {
-  min-height: 44px;
-  padding: 0 12px;
-  background: none;
-  border: 1px solid var(--nl-control-border);
-  border-radius: 999px;
-  color: var(--nl-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.nl-animal .nl-filter-chip[aria-pressed='true'] {
-  background: var(--nl-heading);
-  border-color: var(--nl-heading);
-  color: var(--nl-page);
-}
-
 .nl-animal .nl-animal__sort {
   margin-left: auto;
 }
 
-.nl-animal .nl-filter-chip:focus-visible,
 .nl-animal .nl-file:focus-visible,
 .nl-animal summary:focus-visible,
 .nl-animal .nl-another__animal:focus-visible,

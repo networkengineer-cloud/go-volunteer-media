@@ -5,17 +5,15 @@ import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { formatDateLabel } from '../../../pages/group/scheduleGrid';
 import { blockTime, toBlocks } from '../../../pages/group/shiftBlocks';
 import { formatDisplayName } from '../../../utils/formatName';
-import { groupViewPath } from '../../../utils/groupView';
-import BottomSheet from '../BottomSheet';
+import { announcementPath, groupViewPath } from '../../../utils/groupView';
 import { dayWritten } from '../noteTime';
-import ConfirmFooter from '../ConfirmFooter';
 
 const useByline = (item: ActivityItem) => {
   const timeZone = useShelterTimeZone();
   return `${item.user ? formatDisplayName(item.user) : 'Unknown'} · ${dayWritten(item.created_at, timeZone)}`;
 };
 
-export const AnnouncementCard: React.FC<{ item: ActivityItem; onRead: () => void }> = ({ item, onRead }) => {
+export const AnnouncementCard: React.FC<{ item: ActivityItem; groupId: number }> = ({ item, groupId }) => {
   const byline = useByline(item);
   return (
     <article className="nl-card">
@@ -25,57 +23,11 @@ export const AnnouncementCard: React.FC<{ item: ActivityItem; onRead: () => void
       {item.image_url && <img className="nl-news__image" src={item.image_url} alt="" loading="lazy" />}
       <div className="nl-news__footer">
         <span className="nl-card__meta">Announcement</span>
-        <button type="button" className="nl-text-button" aria-label={`Read ${item.title || 'announcement'}`} onClick={onRead}>
+        <Link to={announcementPath(groupId, item.id)} className="nl-text-button" aria-label={`Read ${item.title || 'announcement'}`}>
           Read
-        </button>
+        </Link>
       </div>
     </article>
-  );
-};
-
-interface AnnouncementSheetProps {
-  item: ActivityItem;
-  // Only for those who may.
-  onDelete?: () => Promise<void>;
-  onClose: () => void;
-}
-
-export const AnnouncementSheet: React.FC<AnnouncementSheetProps> = ({ item, onDelete, onClose }) => {
-  const byline = useByline(item);
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  return (
-    <BottomSheet
-      isOpen
-      onClose={onClose}
-      title={item.title || 'Announcement'}
-      footer={
-        onDelete &&
-        (asking ? (
-          <ConfirmFooter
-            question="Delete this announcement for everyone?"
-            cancelLabel="Keep it"
-            confirmLabel="Delete"
-            busy={busy}
-            onCancel={() => setAsking(false)}
-            onConfirm={async () => {
-              setBusy(true);
-              await onDelete();
-              setBusy(false);
-            }}
-          />
-        ) : (
-          <button type="button" className="nl-text-button nl-text-button--danger" onClick={() => setAsking(true)}>
-            Delete announcement
-          </button>
-        ))
-      }
-    >
-      <span className="nl-card__meta">{byline}</span>
-      <p className="nl-sheet-text">{item.content}</p>
-      {item.image_url && <img className="nl-news__image" src={item.image_url} alt="" />}
-    </BottomSheet>
   );
 };
 

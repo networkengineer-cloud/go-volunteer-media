@@ -7,7 +7,7 @@ import { ForwardIcon } from '../icons';
 import { dayLabel, hoursLong, myShifts, shiftNote } from './shifts';
 import type { PersonShift } from './shifts';
 import { useIsOver } from './useIsOver';
-import { useLoad } from './useLoad';
+import { useLoad } from '../useLoad';
 
 const MIN_WEEKS = 4;
 const MAX_WEEKS = 53; // the API's

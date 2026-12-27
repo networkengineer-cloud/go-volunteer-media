@@ -1,21 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { animalsApi, updatesApi } from '../../../api/client';
+import { animalsApi } from '../../../api/client';
 import type { ActivityItem, Animal, AnimalComment, Group } from '../../../api/client';
 import { useAuth } from '../../../hooks/useAuth';
 import type { FormMode } from '../../../hooks/useSessionForm';
 import { useToast } from '../../../hooks/useToast';
 import { countFeedFilters, feedCount, feedFilterParams, NO_FILTERS, parseFeedFilters } from '../../../utils/feedFilters';
 import type { FeedFilters } from '../../../utils/feedFilters';
-import AnnouncementForm from '../../AnnouncementForm';
+import { announcementPath } from '../../../utils/groupView';
 import GroupSearch from '../../GroupSearch';
-import Modal from '../../Modal';
 import SkeletonLoader from '../../SkeletonLoader';
 import HeaderAction from '../HeaderAction';
 import { AnnouncementIcon, FilterIcon, PlusIcon, SearchIcon } from '../icons';
 import NoteCard from '../NoteCard';
-import { AnnouncementCard, AnnouncementSheet, CoverRequestCard } from './FeedCards';
+import { AnnouncementCard, CoverRequestCard } from './FeedCards';
 import FilterSheet from './FilterSheet';
 import NoteSheet from '../notes/NoteSheet';
 import type { NoteTask } from '../notes/NoteSheet';
@@ -49,8 +48,6 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
 
   const [filtering, setFiltering] = useState(false);
   const [noteTask, setNoteTask] = useState<NoteTask | null>(null);
-  const [reading, setReading] = useState<ActivityItem | null>(null);
-  const [announcing, setAnnouncing] = useState(false);
   const [searching, setSearching] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
 
@@ -116,23 +113,10 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
     toast.showSuccess('Note deleted');
   };
 
-  const deleteAnnouncement = async (item: ActivityItem) => {
-    try {
-      await updatesApi.delete(groupId, item.id);
-      remove(item);
-      refreshToday();
-      setReading(null);
-      toast.showSuccess('Announcement deleted');
-    } catch (err) {
-      console.error('Failed to delete the announcement:', err);
-      toast.showError("Couldn't delete the announcement. Please try again.");
-    }
-  };
-
   const card = (item: ActivityItem) => {
     switch (item.type) {
       case 'announcement':
-        return <AnnouncementCard item={item} onRead={() => setReading(item)} />;
+        return <AnnouncementCard item={item} groupId={groupId} />;
       case 'coverage_request':
         return <CoverRequestCard item={item} groupId={groupId} />;
       default:
@@ -166,7 +150,6 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
             refreshToday();
             if (includesCoverRequests) reload();
           }}
-          onReadNews={setReading}
         />
         {viewingAs}
       </aside>
@@ -174,7 +157,7 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
       <div className="nl-home__main">
         <HeaderAction phoneOnly label="Search" icon={<SearchIcon />} onClick={toggleSearch} />
         <div ref={searchRef} className={`nl-home__search ${searching ? 'nl-home__search--open' : ''}`}>
-          <GroupSearch groupId={groupId} placeholder="Search notes and animals" />
+          <GroupSearch groupId={groupId} placeholder="Search notes and animals" updateHref={(id) => announcementPath(groupId, id)} />
         </div>
 
         <div className="nl-home__actions">
@@ -186,7 +169,7 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
             Quick note
           </button>
           {canManage && (
-            <HeaderAction label="Announcement" icon={<AnnouncementIcon />} onClick={() => setAnnouncing(true)} />
+            <HeaderAction label="Announcement" icon={<AnnouncementIcon />} to={announcementPath(groupId, 'new')} />
           )}
         </div>
 
@@ -252,24 +235,6 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
           onClose={() => setNoteTask(null)}
         />
       )}
-      {reading && (
-        <AnnouncementSheet
-          item={reading}
-          onDelete={canManage ? () => deleteAnnouncement(reading) : undefined}
-          onClose={() => setReading(null)}
-        />
-      )}
-      <Modal isOpen={announcing} onClose={() => setAnnouncing(false)} title="Post Announcement">
-        <AnnouncementForm
-          groupId={groupId}
-          onSuccess={() => {
-            setAnnouncing(false);
-            refreshToday();
-            showFromTop();
-          }}
-          onCancel={() => setAnnouncing(false)}
-        />
-      </Modal>
     </div>
   );
 };

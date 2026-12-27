@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import {
-  animalCommentsApi, animalsApi, commentTagsApi, groupsApi, scheduleApi, updatesApi,
+  animalCommentsApi, animalsApi, commentTagsApi, groupsApi, scheduleApi,
 } from '../../../api/client';
 import type { ActivityItem, Animal, CoverageRequestListItem, Group } from '../../../api/client';
 import { ToastProvider } from '../../../contexts/ToastContext';
@@ -27,7 +27,6 @@ vi.mock('../../../api/client', async (importOriginal) => {
     animalsApi: { ...actual.animalsApi, getAll: vi.fn() },
     animalCommentsApi: { ...actual.animalCommentsApi, create: vi.fn(), update: vi.fn() },
     commentTagsApi: { ...actual.commentTagsApi, getAll: vi.fn() },
-    updatesApi: { ...actual.updatesApi, delete: vi.fn() },
   };
 });
 
@@ -326,7 +325,7 @@ describe('HomePage: today', () => {
     vi.mocked(scheduleApi.getOverview).mockImplementation(() => Promise.reject(new Error('offline')));
     await act(async () => fireEvent(document, new Event('visibilitychange')));
     expect(screen.queryByText('1 – 2 PM')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New muzzles' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New muzzles' })).toBeInTheDocument();
 
     vi.mocked(scheduleApi.getOverview).mockImplementation(online);
     fireEvent(document, new Event('visibilitychange'));
@@ -357,7 +356,7 @@ describe('HomePage: today', () => {
     ['they are not a member', { isMember: false }],
   ])('asks for no schedule when %s', async (_, props) => {
     renderHome(props);
-    expect(await screen.findByRole('button', { name: 'New muzzles' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'New muzzles' })).toBeInTheDocument();
     expect(scheduleApi.getOverview).not.toHaveBeenCalled();
     expect(scheduleApi.listCoverageRequests).not.toHaveBeenCalled();
   });
@@ -476,23 +475,14 @@ describe('HomePage: writing', () => {
     expect(vi.mocked(animalCommentsApi.update).mock.calls[0].slice(0, 4)).toEqual([7, 5, 2, 'Mine, better']);
   });
 
-  it('has announcements posted and deleted by admins only', async () => {
+  it('leads to announcements, and lets only admins write one', async () => {
     items = [news];
-    vi.mocked(updatesApi.delete).mockImplementation(() => answer({}));
     const { unmount } = renderHome();
-    await userEvent.click(await screen.findByRole('button', { name: 'Read New muzzles' }));
-    expect(screen.getByRole('dialog', { name: 'New muzzles' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete announcement' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Announcement' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Read New muzzles' })).toHaveAttribute('href', '/groups/7/announcements/50');
+    expect(screen.queryByRole('link', { name: 'Announcement' })).not.toBeInTheDocument();
     unmount();
 
     renderHome({ canManage: true });
-    await userEvent.click(await screen.findByRole('button', { name: 'Read New muzzles' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete announcement' }));
-    expect(updatesApi.delete).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(updatesApi.delete).toHaveBeenCalledWith(7, 50);
-    expect(await screen.findByText('Announcement deleted')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Read New muzzles' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Announcement' })).toHaveAttribute('href', '/groups/7/announcements/new');
   });
 });

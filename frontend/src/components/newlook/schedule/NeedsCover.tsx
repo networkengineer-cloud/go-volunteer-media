@@ -34,6 +34,13 @@ const NeedsCover: React.FC<NeedsCoverProps> = ({ groupId, userId, canManage, tod
   useEffect(() => {
     if (saved) messageRef.current?.focus();
   }, [saved]);
+  // Also when the button that had the focus went with its hours, as someone else took them.
+  const focused = useRef<Element | null>(null);
+  useEffect(() => {
+    const isLost = focused.current?.isConnected === false && document.activeElement === document.body;
+    if (isLost) messageRef.current?.focus({ preventScroll: true });
+    focused.current = document.activeElement;
+  });
   // Someone else can take these while the message is there.
   const left = saved?.left.filter(({ requestId }) => blocks?.flat().some((hour) => hour.requestId === requestId)) ?? [];
   const close = () => setSheet(null);

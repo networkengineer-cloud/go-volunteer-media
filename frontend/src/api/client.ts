@@ -303,6 +303,7 @@ export interface Update {
   title: string;
   content: string;
   image_url: string;
+  send_email: boolean;
   send_groupme: boolean;
   created_at: string;
   user?: Author;
@@ -1139,6 +1140,8 @@ export const scriptsApi = {
 // Updates API
 export const updatesApi = {
   getAll: (groupId: number) => api.get<Update[]>('/groups/' + groupId + '/updates'),
+  getById: (groupId: number, updateId: number, options?: { signal?: AbortSignal }) =>
+    api.get<Update>('/groups/' + groupId + '/updates/' + updateId, options),
   create: (groupId: number, title: string, content: string, send_email: boolean, send_groupme: boolean, image_url?: string) =>
     api.post<Update>('/groups/' + groupId + '/updates', { title, content, image_url, send_email, send_groupme }),
   delete: (groupId: number, updateId: number) => api.delete('/groups/' + groupId + '/updates/' + updateId),

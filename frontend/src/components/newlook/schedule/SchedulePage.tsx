@@ -12,7 +12,7 @@ import NeedsCover from './NeedsCover';
 import WhosOn from './WhosOn';
 import { isIsoDate, requestedShifts, shiftBlocks, weekRange } from './shifts';
 import { useIsOver } from './useIsOver';
-import { useLoad } from './useLoad';
+import { useLoad } from '../useLoad';
 import '../controls.css';
 import './Schedule.css';
 

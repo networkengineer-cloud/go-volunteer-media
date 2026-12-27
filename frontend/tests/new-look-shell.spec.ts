@@ -110,7 +110,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 // Each tab, by what is on the page once it is open.
 const PANELS = {
   activity: '.nl-home',
-  animals: '#animals-panel',
+  animals: '.nl-animals',
   schedule: '.nl-schedule',
   protocols: '#protocols-panel',
   members: '#members-panel',
@@ -186,9 +186,9 @@ test.describe('new look on a phone', () => {
   test('shows the name of the dog, and Back goes to where you were', async ({ page }) => {
     await page.goto(`/groups/${await busiestGroup(page)}`);
     await nav(page).getByRole('link', { name: 'Animals' }).click();
-    const card = page.locator('#animals-panel .animal-card').first();
-    const name = (await card.getByRole('heading').first().innerText()).trim();
-    await card.getByRole('heading').first().click();
+    const row = page.locator('.nl-animals__row').first();
+    const name = (await row.locator('strong').innerText()).trim();
+    await row.click();
     await expect(page).toHaveURL(/\/animals\/\d+\/view/);
     await expect(page.locator('.nl-bar__title')).toHaveText(name);
     await expect(nav(page).getByRole('link', { name: 'Animals' })).toHaveAttribute('aria-current', 'page');
@@ -266,7 +266,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
     test.use({ viewport });
 
     // Only the one for this device is visible: in the header, or on the page.
-    const announcement = (page: Page) => page.getByRole('button', { name: 'Announcement', exact: true });
+    const announcement = (page: Page) => page.getByRole('link', { name: 'Announcement', exact: true });
     const addAnimal = (page: Page) => page.getByRole('link', { name: 'Add animal', exact: true });
     const uploadScript = (page: Page) => page.getByRole('button', { name: /^Upload (new|first) script$/i });
 
@@ -281,10 +281,8 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       const group = await openGroup(page);
 
       await announcement(page).click();
-      await expect(page.getByRole('dialog', { name: 'Post Announcement' })).toBeVisible();
+      await expect(page).toHaveURL(`/groups/${group}/announcements/new`);
       await expect(page.getByText('Quick Actions')).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(announcement(page)).toBeFocused();
 
       await page.goto(`/groups/${group}?view=protocols`);
       await uploadScript(page).click();
@@ -330,7 +328,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       await expect(page.locator(PANELS.activity)).toBeVisible();
       await expect(announcement(page)).toHaveCount(0);
       await page.goto(`/groups/${group}?view=animals`);
-      await expect(page.locator('#animals-panel')).toBeVisible();
+      await expect(page.locator(PANELS.animals)).toBeVisible();
       await expect(addAnimal(page)).toHaveCount(0);
     });
   });
@@ -347,7 +345,8 @@ test('new look: no page is wider than a phone', async ({ page }) => {
 
   const pages: [string, Locator][] = [
     [`/groups/${group}`, page.getByRole('combobox', { name: 'Viewing as' })],
-    [`/groups/${group}?view=animals`, page.locator('.filter-group').first()],
+    [`/groups/${group}?view=animals`, page.locator('.nl-animals__row').first()],
+    [`/groups/${group}/announcements/new`, page.getByRole('switch', { name: /Email/ })],
     ['/admin/groups', page.locator('.groups-table')],
     ['/admin/animals', page.getByRole('button', { name: 'Export Animals' })],
   ];

@@ -142,8 +142,7 @@
   -webkit-line-clamp: 4;
 }
 
-.nl-home .nl-news__image,
-.nl-sheet .nl-news__image {
+.nl-home .nl-news__image {
   align-self: flex-start;
   max-width: 100%;
   max-height: 360px;
@@ -272,15 +271,11 @@
 }
 
 .nl-home .nl-today__news {
-  padding: 0;
-  background: none;
-  border: none;
   color: var(--nl-heading);
-  font: inherit;
   font-size: 15px;
   font-weight: 700;
-  text-align: left;
   overflow-wrap: anywhere;
+  text-decoration: none;
 }
 
 .nl-home .nl-today__news:hover {
