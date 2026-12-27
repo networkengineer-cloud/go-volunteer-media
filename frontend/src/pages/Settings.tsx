@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../api/client';
+import SettingsPage from '../components/newlook/settings/SettingsPage';
 import { useAuth } from '../hooks/useAuth';
+import { useNewLook } from '../hooks/useNewLook';
 import { useToast } from '../hooks/useToast';
 import { useSiteSettings } from '../hooks/useSiteSettings';
 import { useTheme } from '../hooks/useTheme';
@@ -24,7 +26,7 @@ const EyeOffIcon = () => (
   </svg>
 );
 
-const Settings: React.FC = () => {
+const TodaysSettings: React.FC = () => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -713,6 +715,12 @@ const Settings: React.FC = () => {
       </div>
     </div>
   );
+};
+
+const Settings: React.FC = () => {
+  const newLook = useNewLook();
+  const [startedWith] = useState(newLook);
+  return newLook ? <SettingsPage justSwitched={!startedWith} /> : <TodaysSettings />;
 };
 
 export default Settings;

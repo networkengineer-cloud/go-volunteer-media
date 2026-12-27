@@ -6,6 +6,8 @@ import { animalsApi } from '../../../api/client';
 import type { Animal } from '../../../api/client';
 import AnimalsPage from './AnimalsPage';
 
+const me = vi.hoisted(() => ({ show_length_of_stay: false }));
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: me }) }));
 vi.mock('../../../hooks/useShelterTimeZone', () => ({ useShelterTimeZone: () => 'America/Chicago' }));
 vi.mock('../../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/client')>();
@@ -55,6 +57,16 @@ beforeEach(() => {
 });
 
 describe('AnimalsPage', () => {
+  it.each([true, false])('shows the days at the shelter as chosen in My settings: %s', async (chosen) => {
+    me.show_length_of_stay = chosen;
+    getAll.mockImplementation(() => answer([animal(1, 'Rex', 'available', { breed: 'Shepherd mix', arrival_date: '2026-01-02T00:00:00Z' })]));
+    renderPage();
+    await shows('Rex');
+    const row = screen.getByRole('listitem');
+    expect(row).toHaveTextContent('Shepherd mix');
+    expect(/\d+ days/.test(row.textContent!)).toBe(chosen);
+  });
+
   it('lists the active animals by name, with what to know about each', async () => {
     renderPage();
     await shows('Bella', 'Milo', 'Rex', 'rex');

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { animalsApi } from '../../../api/client';
 import type { Animal } from '../../../api/client';
+import { useAuth } from '../../../hooks/useAuth';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import {
   animalFilterParams, CURRENT_STATUSES, hasStatus, matchesFilters, needsArchived, parseAnimalFilters,
@@ -31,6 +32,7 @@ interface AnimalsPageProps {
 const AnimalsPage: React.FC<AnimalsPageProps> = ({ groupId, canManage, viewingAs }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const today = todayInZone(useShelterTimeZone());
+  const showDays = useAuth().user?.show_length_of_stay ?? false;
   const address = parseAnimalFilters(searchParams);
   const [filtering, setFiltering] = useState(false);
 
@@ -126,7 +128,14 @@ const AnimalsPage: React.FC<AnimalsPageProps> = ({ groupId, canManage, viewingAs
       ) : shown.length > 0 ? (
         <ul className="nl-animals__list">
           {shown.map((animal) => (
-            <AnimalRow key={animal.id} groupId={groupId} animal={animal} namesake={namesake(animal)} today={today} />
+            <AnimalRow
+              key={animal.id}
+              groupId={groupId}
+              animal={animal}
+              namesake={namesake(animal)}
+              today={today}
+              showDays={showDays}
+            />
           ))}
         </ul>
       ) : (

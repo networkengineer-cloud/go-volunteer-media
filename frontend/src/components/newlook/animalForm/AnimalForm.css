@@ -72,18 +72,11 @@
   background: var(--nl-page);
 }
 
-:is(.nl-animal-form, .nl-sheet) .nl-animal-form__labels {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .nl-animal-form .nl-field {
   gap: 6px;
 }
 
-.nl-animal-form .nl-animal-form__labels .nl-text-button {
+.nl-animal-form .nl-field__labels .nl-text-button {
   /* Tall enough to tap, without the room that would take. */
   margin: -8px 0;
 }
@@ -99,22 +92,6 @@
 
 .nl-choose-scripts__script .nl-field__hint {
   display: block;
-}
-
-.nl-animal-form__quiet {
-  color: var(--nl-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-:is(.nl-animal-form, .nl-sheet) .nl-animal-form__problem {
-  color: var(--nl-danger-text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-:is(.nl-animal-form, .nl-sheet) .nl-field__input[aria-invalid] {
-  border-color: var(--nl-danger-border);
 }
 
 .nl-animal-form textarea.nl-field__input {
@@ -198,56 +175,6 @@ input:focus-visible + .nl-tick-box {
 
 .nl-animal-form .nl-animal-form__tick .nl-field__hint {
   display: block;
-}
-
-/* --- Notices --- */
-
-.nl-animal-form__notice {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.nl-animal-form__notice > svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
-}
-
-.nl-animal-form__notice > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.nl-animal-form__notice--info {
-  background: var(--nl-info-bg);
-  color: var(--nl-info-text);
-}
-
-.nl-animal-form__notice--okay {
-  background: var(--nl-okay-bg);
-  color: var(--nl-okay-text);
-}
-
-.nl-animal-form__notice--danger {
-  background: var(--nl-danger-bg);
-  border-color: var(--nl-danger-border);
-  color: var(--nl-danger-text);
-}
-
-.nl-animal-form .nl-animal-form__notice .nl-button {
-  align-self: flex-start;
-  margin-top: 4px;
-  border-color: currentColor;
-  color: inherit;
 }
 
 .nl-animal-form__failed {

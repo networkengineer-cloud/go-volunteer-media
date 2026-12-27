@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { loginAsGroupAdmin, loginAsVolunteer } from './helpers/auth';
 import { busiestGroup } from './helpers/groups';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * The new look's Home: the feed with its filter, today's shifts, and writing a
@@ -27,10 +28,7 @@ async function useNewLook(page: Page, more: object = {}) {
 }
 
 async function openHome(page: Page) {
-  await page.goto('/settings');
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked();
+  await turnOnNewLook(page);
   const group = await busiestGroup(page);
   await page.goto(`/groups/${group}`);
   await expect(notes(page).first()).toBeVisible();

@@ -335,8 +335,9 @@ describe('Settings', () => {
         },
       } as AxiosResponse);
 
-    const findSwitch = () => screen.findByRole('checkbox', { name: /try the new look/i });
-    const querySwitch = () => screen.queryByRole('checkbox', { name: /try the new look/i });
+    // A checkbox on today's page and a switch on the new look's.
+    const findSwitch = () => screen.findByLabelText(/try the new look/i);
+    const querySwitch = () => screen.queryByLabelText(/try the new look/i);
     const settingsLoaded = () => screen.findByRole('button', { name: /save profile/i });
 
     afterEach(() => {

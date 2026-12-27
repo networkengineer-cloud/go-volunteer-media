@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckIcon } from '../icons';
 import { withAge, withBirthDate } from './draft';
-import Field from './Field';
+import Field from '../Field';
 import SameName from './SameName';
 import Section from './Section';
 import { fieldId } from './sectionProps';
@@ -17,7 +17,7 @@ const digits = (text: string) => text.replace(/\D/g, '').slice(0, 2);
 const BasicsSection: React.FC<BasicsSectionProps> = ({ groupId, animalId, draft, saved, problems, today, change }) => {
   const [byBirthDate, setByBirthDate] = useState(false);
   const { name, species, breed, years, months, birthDate, arrival, returned } = draft;
-  const ageError = problems.age && <span id="animal-age-problem" className="nl-animal-form__problem" role="alert">{problems.age}</span>;
+  const ageError = problems.age && <span id="animal-age-problem" className="nl-field__problem" role="alert">{problems.age}</span>;
   const ageProps = problems.age ? { 'aria-invalid': true, 'aria-describedby': 'animal-age-problem' } : {};
 
   return (
@@ -36,7 +36,7 @@ const BasicsSection: React.FC<BasicsSectionProps> = ({ groupId, animalId, draft,
       </div>
 
       <div className="nl-field" role="group" aria-labelledby="animal-age-label">
-        <div className="nl-animal-form__labels">
+        <div className="nl-field__labels">
           <span id="animal-age-label" className="nl-field__label">Age</span>
           <button type="button" className="nl-text-button" onClick={() => setByBirthDate(!byBirthDate)}>
             {byBirthDate ? 'Use years and months instead' : 'Use a birth date instead'}

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login, testUsers } from './helpers/auth';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * Two tabs on a shared device. They share one login, so a tab left open by one
@@ -22,10 +23,7 @@ for (const newLook of [false, true]) {
 
     async function loginAsAnn(page: Page) {
       await login(page, testUsers.volunteer);
-      if (!newLook) return;
-      await page.goto('/settings');
-      await page.locator('label.toggle', { has: page.getByRole('checkbox', { name: 'Try the new look' }) }).click();
-      await expect(page.locator('.nl-bar')).toBeVisible();
+      if (newLook) await turnOnNewLook(page);
     }
 
     async function logOut(page: Page) {
@@ -147,10 +145,11 @@ for (const newLook of [false, true]) {
       await otherTab.goto('/settings');
       await otherTab.locator('#email').fill('half-typed');
 
+      if (newLook) await page.getByRole('button', { name: 'Change password' }).click();
       await page.locator('#current-password').fill('not-my-password');
       await page.locator('#new-password').fill('newpassword456');
       await page.locator('#confirm-password').fill('newpassword456');
-      await page.getByRole('button', { name: /^change password$/i }).click();
+      await page.getByRole('button', { name: newLook ? 'Save password' : /^change password$/i }).click();
 
       await expect(page.getByText('Current password is incorrect')).toBeVisible();
       await expect(page).toHaveURL(/\/settings/);

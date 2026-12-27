@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { loginAsAdmin, loginAsGroupAdmin, loginAsVolunteer } from './helpers/auth';
 import { busiestGroup } from './helpers/groups';
+import { turnOnNewLook } from './helpers/new-look';
 
 /**
  * The new look's shell: the header, bottom nav, More page and desktop bar that
@@ -34,14 +35,6 @@ async function giveGroupsEveryTab(page: Page) {
   });
 }
 
-// Turns the switch on the way people do.
-async function turnOn(page: Page) {
-  await page.goto('/settings');
-  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
-  await page.locator('label.toggle', { has: toggle }).click();
-  await expect(toggle).toBeChecked();
-}
-
 // Opens the default group and returns its id.
 async function openGroup(page: Page) {
   await page.goto('/dashboard');
@@ -69,7 +62,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
     test('nothing changes when the flag is off, even with the switch on', async ({ page }) => {
       await offerNewLook(page, true);
       await loginAsVolunteer(page);
-      await turnOn(page);
+      await turnOnNewLook(page);
       await offerNewLook(page, false);
       const group = await openGroup(page);
       await expectOldLook(page);
@@ -125,7 +118,7 @@ test.describe('new look on a phone', () => {
     await offerNewLook(page, true);
     await giveGroupsEveryTab(page);
     await loginAsVolunteer(page);
-    await turnOn(page);
+    await turnOnNewLook(page);
   });
 
   test('replaces the navigation bar at once, without a reload', async ({ page }) => {
@@ -284,7 +277,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 
     test('a group admin finds each action on its own page', async ({ page }) => {
       await loginAsGroupAdmin(page);
-      await turnOn(page);
+      await turnOnNewLook(page);
       const group = await openGroup(page);
 
       await announcement(page).click();
@@ -303,7 +296,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 
     test('they follow Viewing as', async ({ page }) => {
       await loginAsAdmin(page);
-      await turnOn(page);
+      await turnOnNewLook(page);
       const group = await openGroup(page);
       const manageTags = page.getByRole('link', { name: 'Manage tags' });
 
@@ -330,7 +323,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 
     test('volunteers have none of them', async ({ page }) => {
       await loginAsVolunteer(page);
-      await turnOn(page);
+      await turnOnNewLook(page);
       const group = await openGroup(page);
       await expect(page.locator(PANELS.activity)).toBeVisible();
       await expect(announcement(page)).toHaveCount(0);
@@ -347,7 +340,7 @@ test('new look: no page is wider than a phone', async ({ page }) => {
   await offerNewLook(page, true);
   await giveGroupsEveryTab(page);
   await loginAsAdmin(page);
-  await turnOn(page);
+  await turnOnNewLook(page);
   const group = await openGroup(page);
 
   const pages: [string, Locator][] = [
@@ -374,7 +367,7 @@ test.describe('new look on desktop', () => {
 
   test('each tab keeps its address after reload and Back', async ({ page }) => {
     await loginAsVolunteer(page);
-    await turnOn(page);
+    await turnOnNewLook(page);
     const group = await openGroup(page);
     await expect(page.locator('.nl-bottom')).toBeHidden();
     await expect(nav(page).getByRole('link')).toHaveText(['Home', 'Animals', 'Schedule', 'Scripts', 'Docs']);
@@ -396,7 +389,7 @@ test.describe('new look on desktop', () => {
 
   test('the My settings menu holds Members, Switch group, Theme and Log out', async ({ page }) => {
     await loginAsVolunteer(page);
-    await turnOn(page);
+    await turnOnNewLook(page);
     const group = await openGroup(page);
     const button = header(page).getByRole('button', { name: 'My settings' });
     const members = header(page).getByRole('link', { name: 'Members' });
@@ -426,7 +419,7 @@ test.describe('new look on desktop', () => {
 
   test('site admins get Admin, and keep Viewing as on the group page', async ({ page }) => {
     await loginAsAdmin(page);
-    await turnOn(page);
+    await turnOnNewLook(page);
     await openGroup(page);
     await expect(page.getByRole('combobox', { name: 'Viewing as' })).toBeVisible();
     await header(page).getByRole('link', { name: 'Admin' }).click();
@@ -436,7 +429,7 @@ test.describe('new look on desktop', () => {
 
   test('group admins keep the three admin pages they may open', async ({ page }) => {
     await loginAsGroupAdmin(page);
-    await turnOn(page);
+    await turnOnNewLook(page);
     for (const [link, path] of [['Edit animals', '/admin/animals'], ['Manage tags', '/admin/animal-tags'], ['Users', '/users']]) {
       await header(page).getByRole('button', { name: 'My settings' }).click();
       await header(page).getByRole('link', { name: link }).click();
