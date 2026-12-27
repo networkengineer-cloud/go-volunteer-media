@@ -40,9 +40,11 @@
   font-size: 12px;
   font-weight: 700;
   line-height: 1.4;
+  white-space: nowrap;
 }
 
 .nl-members__tag {
+  overflow-wrap: anywhere;
   display: inline-flex;
   gap: 6px;
   align-items: center;
@@ -104,7 +106,13 @@
   padding-left: 16px;
 }
 
+/* Rather than cutting off the buttons. */
+.nl-members .nl-members__scroller {
+  overflow-x: auto;
+}
+
 .nl-members__person {
+  min-width: 160px;
   display: flex;
   gap: 12px;
   align-items: center;
@@ -117,7 +125,7 @@
 
 .nl-members__contact {
   display: block;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .nl-members__actions {

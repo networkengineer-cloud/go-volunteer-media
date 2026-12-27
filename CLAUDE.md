@@ -151,7 +151,8 @@ before touching authorization.
   shows: read them with `noteImages`.
   `files/FilesPage` is its scripts and its documents there, told apart by `fileLists.ts`.
   One that is open has its own address (`groupFilePath`) and shows its first page; the rest
-  is in `FullScreenFile`. What reads PDF and Word files is imported when one is opened.
+  is in `FullScreenFile`. Both looks' viewers read files somebody else made: a Word file
+  goes through DOMPurify (`word.ts`).
   `members/MembersPage` is its members there. Member tags are made and deleted on the Tags
   page (`memberTagsPath`), not there.
   `settings/SettingsPage` is My settings there; `pages/Settings` picks between the two

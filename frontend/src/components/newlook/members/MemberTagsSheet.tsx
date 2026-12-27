@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
+import axios from 'axios';
 import { Link } from 'react-router-dom';
 import { groupsApi } from '../../../api/client';
 import type { GroupMember, UserSkillTag } from '../../../api/client';
 import { useToast } from '../../../hooks/useToast';
-import { formatDisplayName } from '../../../utils/formatName';
 import { memberTagsPath } from '../../../utils/groupView';
 import BottomSheet from '../BottomSheet';
+import ConfirmFooter from '../ConfirmFooter';
 import { CheckIcon } from '../icons';
 import Notice from '../Notice';
 import { whyNot } from '../photos/uploads';
@@ -14,20 +15,28 @@ import { useIsOpen } from '../useIsOpen';
 interface MemberTagsSheetProps {
   groupId: number;
   member: GroupMember;
+  name: string;
   // The group's.
   tags: UserSkillTag[];
   onSaved: () => void;
   onClose: () => void;
 }
 
-const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, tags, onSaved, onClose }) => {
+const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, name, tags, onSaved, onClose }) => {
   const toast = useToast();
   const isOpen = useIsOpen();
   const [before] = useState(() => member.skill_tags.map(({ id }) => id));
   const [ticked, setTicked] = useState(before);
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const name = formatDisplayName(member);
+  const [leaving, setLeaving] = useState(false);
+  const [failure, setFailure] = useState<{ title: string; reason: string } | null>(null);
+  const isChanged = ticked.length !== before.length || ticked.some((id) => !before.includes(id));
+
+  const close = () => {
+    if (saving) return;
+    if (isChanged) setLeaving(true);
+    else onClose();
+  };
 
   const save = async () => {
     if (saving) return;
@@ -35,36 +44,51 @@ const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, tags
     setFailure(null);
     try {
       // The server replaces them all, so what was ticked here goes on top of
-      // the tags someone else may have given since the list was loaded.
-      const { data: members } = await groupsApi.getMembers(groupId);
+      // what someone else may have changed since the list was loaded.
+      const [{ data: members }, { data: tagsNow }] = await Promise.all([
+        groupsApi.getMembers(groupId),
+        groupsApi.getUserSkillTags(groupId),
+      ]);
       const now = members.find(({ user_id }) => user_id === member.user_id)?.skill_tags.map(({ id }) => id) ?? before;
       const kept = now.filter((id) => ticked.includes(id) || !before.includes(id));
       const added = ticked.filter((id) => !before.includes(id) && !now.includes(id));
-      await groupsApi.assignUserSkillTags(groupId, member.user_id, [...kept, ...added]);
+      const exists = (id: number) => (tagsNow ?? []).some((tag) => tag.id === id);
+      await groupsApi.assignUserSkillTags(groupId, member.user_id, [...kept, ...added].filter(exists));
       toast.showSuccess(`${name}'s tags are saved`);
-      if (!isOpen.current) return;
       onSaved();
-      onClose();
+      if (isOpen.current) onClose();
     } catch (error) {
       console.error('Failed to save the tags:', error);
+      const isUnknown = axios.isAxiosError(error) && !error.response;
+      const title = isUnknown ? 'The tags may not be saved.' : "The tags weren't saved.";
+      const reason = `${whyNot(error)} Please try again.`;
+      if (isUnknown) onSaved();
       if (!isOpen.current) {
-        toast.showError(`${name}'s tags weren't saved. ${whyNot(error)}`);
+        toast.showError(`${name}: ${title} ${reason}`);
         return;
       }
       setSaving(false);
-      setFailure(whyNot(error));
+      setFailure({ title, reason });
     }
   };
 
   return (
     <BottomSheet
       isOpen
-      onClose={() => !saving && onClose()}
+      onClose={close}
       title={`Tags for ${name}`}
-      action={<button type="button" className="nl-text-button" disabled={saving} onClick={onClose}>Cancel</button>}
-      footer={tags.length > 0 && (
+      action={<button type="button" className="nl-text-button" disabled={saving} onClick={close}>Cancel</button>}
+      footer={leaving ? (
+        <ConfirmFooter
+          question="Close without saving the tags?"
+          confirmLabel="Close"
+          cancelLabel="Keep editing"
+          onConfirm={onClose}
+          onCancel={() => setLeaving(false)}
+        />
+      ) : tags.length > 0 && (
         <>
-          {failure && <Notice tone="danger" title="The tags weren't saved." role="alert"><p>{failure} Please try again.</p></Notice>}
+          {failure && <Notice tone="danger" title={failure.title} role="alert"><p>{failure.reason}</p></Notice>}
           <button type="button" className="nl-button nl-button--main nl-members__save" aria-disabled={saving || undefined} onClick={save}>
             {saving ? 'Saving…' : 'Save tags'}
           </button>
@@ -87,7 +111,17 @@ const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, tags
         ))}
       </div>
       {tags.length > 0 && <p className="nl-field__hint">Tags help admins plan shifts. Everyone in the group can see them.</p>}
-      <Link to={memberTagsPath(groupId)} className="nl-text-button">Manage member tags</Link>
+      <Link
+        to={memberTagsPath(groupId)}
+        className="nl-text-button"
+        onClick={(e) => {
+          if (!isChanged && !saving) return;
+          e.preventDefault();
+          close();
+        }}
+      >
+        Manage member tags
+      </Link>
     </BottomSheet>
   );
 };

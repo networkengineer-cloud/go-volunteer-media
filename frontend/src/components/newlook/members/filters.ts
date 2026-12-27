@@ -15,10 +15,17 @@ export const rolesOf = (member: GroupMember) => [
   ...(member.is_group_admin ? ['Group admin'] : []),
 ];
 
-// Finds people by whatever the list shows of them.
+// "Alex R.", or "Alex R. (@alexr2)" when the group has another.
+export const nameAmong = (member: GroupMember, members: GroupMember[]) => {
+  const name = formatDisplayName(member);
+  const isShared = members.some((other) => other.user_id !== member.user_id && formatDisplayName(other) === name);
+  return isShared ? `${name} (@${member.username})` : name;
+};
+
+// Finds people by whatever the list shows of them, and their whole name.
 export function matchesMember(member: GroupMember, { search, admins, tags }: MemberFilters): boolean {
   const text = [
-    formatDisplayName(member), member.username, member.email, member.phone_number, ...rolesOf(member),
+    formatDisplayName(member), `${member.first_name ?? ''} ${member.last_name ?? ''}`, member.username, member.email, member.phone_number, ...rolesOf(member),
     ...member.skill_tags.map(({ name }) => name),
   ].join('\n').toLowerCase();
   return (

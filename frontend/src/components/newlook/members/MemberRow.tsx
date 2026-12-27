@@ -7,6 +7,8 @@ import { rolesOf } from './filters';
 
 interface MemberRowProps {
   member: GroupMember;
+  // Tells them apart from others with the same short name.
+  name: string;
   isMe: boolean;
   isDesktop: boolean;
   // Undefined for who may not change tags.
@@ -14,11 +16,11 @@ interface MemberRowProps {
 }
 
 // A row on phones; on desktop its parts are columns.
-const MemberRow: React.FC<MemberRowProps> = ({ member, isMe, isDesktop, onTags }) => {
-  const name = formatDisplayName(member);
+const MemberRow: React.FC<MemberRowProps> = ({ member, name, isMe, isDesktop, onTags }) => {
   const profile = `/users/${member.user_id}/profile`;
   const contact = [member.email, member.phone_number].filter(Boolean);
-  const shownName = `${name}${isMe ? ' (you)' : ''}`;
+  // The table has the username anyway.
+  const shownName = `${isDesktop ? formatDisplayName(member) : name}${isMe ? ' (you)' : ''}`;
 
   const badges = rolesOf(member).map((role) => <span key={role} className="nl-members__role">{role}</span>);
   const tags = member.skill_tags.length > 0 && (

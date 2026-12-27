@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import axios from 'axios';
 import { useToast } from '../../../hooks/useToast';
 import BottomSheet from '../BottomSheet';
 import { problemOf } from '../problemOf';
@@ -10,9 +11,11 @@ interface DeleteFileProps {
   groupId: number;
   file: GroupFile;
   onDeleted: () => void;
+  // The answer got lost, so it may be deleted.
+  onUnknown: () => void;
 }
 
-const DeleteFile: React.FC<DeleteFileProps> = ({ kind, groupId, file, onDeleted }) => {
+const DeleteFile: React.FC<DeleteFileProps> = ({ kind, groupId, file, onDeleted, onUnknown }) => {
   const toast = useToast();
   const isOpen = useIsOpen();
   const [asking, setAsking] = useState(false);
@@ -21,13 +24,21 @@ const DeleteFile: React.FC<DeleteFileProps> = ({ kind, groupId, file, onDeleted 
   const remove = async () => {
     setDeleting(true);
     try {
-      await kind.remove(groupId, file.id);
+      await kind.remove(groupId, file.id).catch((error) => {
+        // Someone else did, or it was us and the answer got lost.
+        if (!axios.isAxiosError(error) || error.response?.status !== 404) throw error;
+      });
       toast.showSuccess(`${file.title} is deleted`);
       if (isOpen.current) onDeleted();
     } catch (error) {
       console.error(`Failed to delete the ${kind.one}:`, error);
-      toast.showError(problemOf(error, `Couldn't delete ${file.title}. Please try again.`));
       setDeleting(false);
+      if (axios.isAxiosError(error) && !error.response) {
+        toast.showError(`The connection dropped, so ${file.title} may be deleted or not.`);
+        onUnknown();
+      } else {
+        toast.showError(problemOf(error, `Couldn't delete ${file.title}. Please try again.`));
+      }
     }
   };
 

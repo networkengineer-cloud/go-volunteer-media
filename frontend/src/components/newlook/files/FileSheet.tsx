@@ -74,7 +74,8 @@ const FileSheet: React.FC<FileSheetProps> = ({ kind, groupId, file, files, onSav
   };
 
   const save = async () => {
-    if (saving) return;
+    // Enter in a field would get here behind the question.
+    if (saving || leaving) return;
     setFailure(null);
     const title = draft.title.trim();
     if (title.length < 2) return showProblem('title', 'Give it a title of at least 2 characters.');
@@ -92,9 +93,8 @@ const FileSheet: React.FC<FileSheetProps> = ({ kind, groupId, file, files, onSav
       if (file && kind.update) await kind.update(groupId, file.id, form);
       else await kind.create(groupId, form);
       toast.showSuccess(file ? 'Your changes are saved' : `${title} is added`);
-      if (!isOpen.current) return;
       onSaved();
-      onClose();
+      if (isOpen.current) onClose();
     } catch (error) {
       console.error(`Failed to save the ${kind.one}:`, error);
       const isUnknown = axios.isAxiosError(error) && !error.response;
@@ -105,11 +105,11 @@ const FileSheet: React.FC<FileSheetProps> = ({ kind, groupId, file, files, onSav
         : `The connection dropped before we heard back. ${
             file ? 'You can save again.' : `Look in the list before you try again, or the ${kind.one} can be there twice.`
           }`;
+      if (isUnknown) onSaved();
       if (!isOpen.current) {
         toast.showError(`${title} ${reason}`);
         return;
       }
-      if (isUnknown) onSaved();
       setSaving(false);
       setFailure({ title, reason });
     }

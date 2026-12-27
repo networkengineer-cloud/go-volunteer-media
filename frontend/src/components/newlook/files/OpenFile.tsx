@@ -24,7 +24,7 @@ interface OpenFileProps {
   onDeleted: (id: number) => void;
 }
 
-const Reader: React.FC<{ file: GroupFile }> = ({ file }) => {
+const Reader: React.FC<{ file: GroupFile; onRetry: () => void }> = ({ file, onRetry }) => {
   const isDesktop = useIsDesktop();
   const [attempt, setAttempt] = useState(0);
   const [fullScreen, setFullScreen] = useState(false);
@@ -40,8 +40,17 @@ const Reader: React.FC<{ file: GroupFile }> = ({ file }) => {
   if (failed) {
     return (
       <div className="nl-card nl-list__message" role="alert">
-        <p>Couldn't load the file. Check your connection.</p>
-        <button type="button" className="nl-button" onClick={() => setAttempt(attempt + 1)}>Try again</button>
+        <p>Couldn't load the file. Check your connection. It may also have been changed or deleted.</p>
+        <button
+          type="button"
+          className="nl-button"
+          onClick={() => {
+            setAttempt(attempt + 1);
+            onRetry(); // the list knows whether it still exists
+          }}
+        >
+          Try again
+        </button>
       </div>
     );
   }
@@ -97,7 +106,7 @@ const OpenFile: React.FC<OpenFileProps> = ({ kind, groupId, file, canManage, onC
     <>
       <h1 className="nl-list__title nl-open-file__title">{file.title}</h1>
       {file.description && <p className="nl-open-file__about">{file.description}</p>}
-      <Reader file={file} />
+      <Reader file={file} onRetry={onChanged} />
       {canManage && (
         <>
           <div className="nl-open-file__buttons nl-open-file__buttons--manage">
@@ -106,6 +115,7 @@ const OpenFile: React.FC<OpenFileProps> = ({ kind, groupId, file, canManage, onC
               kind={kind}
               groupId={groupId}
               file={file}
+              onUnknown={onChanged}
               onDeleted={() => {
                 onDeleted(file.id);
                 goBack(list);

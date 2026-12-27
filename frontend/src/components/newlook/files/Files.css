@@ -126,10 +126,43 @@
   background: var(--nl-paper);
 }
 
-.nl-pdf-page__canvas canvas {
+.nl-pdf-page__holder canvas {
   display: block;
   width: 100%;
   height: auto;
+}
+
+/* What pdf.js expects of the text on top of the picture. */
+.nl-pdf-page__text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+.nl-pdf-page__text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  cursor: text;
+  transform-origin: 0% 0%;
+  white-space: pre;
+}
+
+.nl-pdf-page__text ::selection {
+  background: rgba(0, 100, 220, 0.3);
+}
+
+.nl-page .nl-pdf-page__link {
+  position: absolute;
+  min-width: 0;
+  min-height: 0;
+}
+
+.nl-page .nl-pdf-page__link:focus-visible {
+  outline: 2px solid var(--nl-paper-link);
 }
 
 .nl-pdf-page__failed {
@@ -319,10 +352,6 @@
   .nl-open-file__buttons .nl-button {
     flex: none;
     min-width: 160px;
-  }
-
-  .nl-reader__scroller {
-    padding: 0 16px;
   }
 
   .nl-reader__text {

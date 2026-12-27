@@ -14,15 +14,24 @@ const FilePreview: React.FC<FilePreviewProps> = ({ content, onOpen }) => {
   const { ref, element, width } = useWidth();
   const [isCut, setIsCut] = useState(false);
   useLayoutEffect(() => {
-    if (content.kind === 'word' && element) setIsCut(element.scrollHeight > element.clientHeight);
-  }, [content, element, width]);
+    if (content.kind !== 'word' || !element) return;
+    const measure = () => setIsCut(element.scrollHeight > element.clientHeight);
+    measure();
+    // Its pictures load later.
+    const observer = new ResizeObserver(measure);
+    observer.observe(element.firstElementChild!);
+    return () => observer.disconnect();
+  }, [content, element]);
 
   return (
     // A shortcut for the button below, which keyboards and screen readers use.
     <div
       className="nl-file-preview"
       role="presentation"
-      onClick={(e) => !(e.target as Element).closest('a') && onOpen()}
+      onClick={(e) => {
+        const isSelecting = window.getSelection()?.isCollapsed === false;
+        if (!isSelecting && !(e.target as Element).closest('a')) onOpen();
+      }}
     >
       {content.kind === 'pdf' ? (
         <>

@@ -94,6 +94,8 @@ for (const [device, viewport] of Object.entries(SIZES)) {
         await page.getByRole('button', { name: 'Open full screen' }).click();
         const reader = page.getByRole('dialog', { name: title });
         await expect(reader.locator('canvas').first()).toBeVisible();
+        // On top of the picture, to select and for screen readers.
+        await expect(reader.getByText('Animal Protocol Test')).toBeAttached();
         const width = async () => (await reader.locator('.nl-pdf-page').first().boundingBox())!.width;
         const before = await width();
         await reader.getByRole('button', { name: 'Zoom in' }).click();
@@ -121,12 +123,14 @@ for (const [device, viewport] of Object.entries(SIZES)) {
         });
         expect(response.ok()).toBe(true);
       }
+      // Ten don't fill every screen, and there may be no others.
+      await page.setViewportSize({ width: viewport.width, height: 500 });
       await openNewLook(page, loginAsVolunteer);
       await page.goto(`/groups/${group}?view=protocols`);
       await expect(page.getByText(/^\d+ scripts$/)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add a script' })).toHaveCount(0);
       const last = page.getByRole('link', { name: `Zz ten ${device} ${RUN}` });
-      await last.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       const place = await page.evaluate(() => window.scrollY);
       expect(place).toBeGreaterThan(0);
       await last.click();

@@ -85,6 +85,18 @@ describe('MembersPage', () => {
     expect(address()).toBe('?view=members');
   });
 
+  it('finds people by their last name, and tells two with the same short name apart', async () => {
+    getMembers.mockImplementation(() => answer([
+      member(1, 'Sam', { last_name: 'Kowalski' }), member(2, 'Sam', { last_name: 'King' }), member(3, 'Lee'),
+    ]));
+    const user = userEvent.setup();
+    renderPage();
+    await shows('Lee W.', 'Sam K. (@user1) (you)', 'Sam K. (@user2)');
+    await user.type(screen.getByRole('searchbox'), 'sam kowal');
+    await shows('Sam K. (@user1) (you)');
+    expect(screen.getByRole('button', { name: 'Tags for Sam K. (@user1)' })).toBeInTheDocument();
+  });
+
   it('is a table with a filter on desktop', async () => {
     desktop.is = true;
     const user = userEvent.setup();
@@ -149,6 +161,25 @@ describe('the tags of a member', () => {
     await user.click(screen.getByRole('button', { name: 'Save tags' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("The tags weren't saved.");
     expect(screen.getByRole('checkbox', { name: 'Rides' })).toBeChecked();
+  });
+
+  it('leaves out a tag that was deleted meanwhile', async () => {
+    const user = await openSheet();
+    getTags.mockImplementation(() => answer([beginner, walker]));
+    await user.click(screen.getByRole('checkbox', { name: 'Rides' }));
+    await user.click(screen.getByRole('button', { name: 'Save tags' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(7, 4, [beginner.id, walker.id]));
+  });
+
+  it('asks before it drops a change', async () => {
+    const user = await openSheet();
+    await user.click(screen.getByRole('checkbox', { name: 'Rides' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('Close without saving the tags?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Rides' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('leads to the Tags page', async () => {

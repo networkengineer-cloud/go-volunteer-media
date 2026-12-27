@@ -10,7 +10,7 @@ import ListTop from '../ListTop';
 import Notice from '../Notice';
 import { useIsDesktop } from '../useIsDesktop';
 import { usePagedList } from '../usePagedList';
-import { isAdminHere, matchesMember, memberFilterParams, parseMemberFilters } from './filters';
+import { isAdminHere, matchesMember, nameAmong, memberFilterParams, parseMemberFilters } from './filters';
 import type { MemberFilters } from './filters';
 import MemberFilterSheet from './MemberFilterSheet';
 import MemberRow from './MemberRow';
@@ -60,7 +60,8 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
       const items = [...(members ?? [])].sort(
         (a, b) =>
           Number(isAdminHere(b)) - Number(isAdminHere(a)) ||
-          formatDisplayName(a).localeCompare(formatDisplayName(b), undefined, { sensitivity: 'base' }),
+          formatDisplayName(a).localeCompare(formatDisplayName(b), undefined, { sensitivity: 'base' }) ||
+          a.username.localeCompare(b.username),
       );
       return { items, total: items.length, hasMore: false, tags };
     },
@@ -78,6 +79,7 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
     <MemberRow
       key={member.user_id}
       member={member}
+      name={nameAmong(member, members ?? [])}
       isMe={member.user_id === userId}
       isDesktop={isDesktop}
       onTags={canManage ? () => setTagging(member) : undefined}
@@ -134,7 +136,7 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
           )}
         </div>
       ) : isDesktop ? (
-        <div className="nl-list__rows">
+        <div className="nl-list__rows nl-members__scroller">
           <table className="nl-members__table">
             <thead>
               <tr>
@@ -165,7 +167,7 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
         />
       )}
       {tagging && page && (
-        <MemberTagsSheet groupId={group.id} member={tagging} tags={page.tags} onSaved={reload} onClose={() => setTagging(null)} />
+        <MemberTagsSheet groupId={group.id} member={tagging} name={nameAmong(tagging, page.items)} tags={page.tags} onSaved={reload} onClose={() => setTagging(null)} />
       )}
     </div>
   );

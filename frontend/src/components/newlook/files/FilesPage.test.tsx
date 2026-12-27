@@ -150,6 +150,46 @@ describe('an open one', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
   });
 
+  it('follows a link in the text to the same copy of it', async () => {
+    const user = userEvent.setup();
+    const text = document.createDocumentFragment();
+    const chapter = document.createElement('h2');
+    chapter.id = 'word-one';
+    chapter.textContent = 'Chapter one';
+    const link = document.createElement('a');
+    link.href = '#word-one';
+    link.textContent = 'Go';
+    text.append(link, chapter);
+    vi.mocked(opening.openFile).mockResolvedValue({ blob: new Blob(), content: { kind: 'word', text } });
+    const scrolled = vi.fn(function (this: Element) { return this; });
+    Element.prototype.scrollIntoView = scrolled;
+    renderPage({ search: '&file=1' });
+    await user.click(await screen.findByRole('button', { name: 'Open full screen' }));
+    const reader = within(screen.getByRole('dialog'));
+    await user.click(reader.getByRole('link', { name: 'Go' }));
+    expect(scrolled.mock.results.map(({ value }) => value)).toEqual([reader.getByText('Chapter one')]);
+  });
+
+  it('is gone too when someone else deleted it', async () => {
+    const user = userEvent.setup();
+    remove.mockRejectedValue(Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data: { error: 'Script not found' } } }));
+    renderPage({ search: '&file=1' });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(address()).toBe('?view=protocols'));
+  });
+
+  it('looks again whether it is there when the answer to Delete got lost', async () => {
+    const user = userEvent.setup();
+    remove.mockRejectedValue(lostAnswer);
+    load.mockResolvedValueOnce({ data: files }).mockResolvedValue({ data: [files[1]] });
+    renderPage({ search: '&file=1' });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/This script isn't here/)).toBeInTheDocument();
+    expect(screen.getByText(/may be deleted or not/)).toBeInTheDocument();
+  });
+
   it('is deleted after a question, and gone from the list at once', async () => {
     const user = userEvent.setup();
     load.mockResolvedValueOnce({ data: files }).mockReturnValue(new Promise(() => {}));
@@ -234,6 +274,18 @@ describe('the sheet', () => {
     await user.click(button('Cancel'));
     await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('sends nothing while it asks whether to close', async () => {
+    const user = await openSheet();
+    await user.type(screen.getByRole('textbox', { name: /^Title/ }), 'Intros');
+    pick(new File(['x'], 'intros.pdf'));
+    await user.click(button('Cancel'));
+    fireEvent.submit(document.querySelector('form')!);
+    expect(create).not.toHaveBeenCalled();
+    await user.click(button('Keep editing'));
+    fireEvent.submit(document.querySelector('form')!);
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   });
 
   it('changes one, and sends a file only when there is another', async () => {

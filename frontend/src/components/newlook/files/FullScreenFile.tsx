@@ -80,7 +80,7 @@ const FullScreenFile: React.FC<FullScreenFileProps> = ({ title, content, onClose
         {content.kind === 'pdf' ? (
           <div className="nl-reader__pages" style={{ width: pageWidth }}>
             {Array.from({ length: pages }, (_, i) => (
-              <PdfPage key={i} pdf={content.pdf} number={i + 1} width={pageWidth} scroller={scroller} />
+              <PdfPage key={i} pdf={content.pdf} number={i + 1} width={pageWidth} reader={scroller} />
             ))}
           </div>
         ) : (
