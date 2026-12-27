@@ -8,6 +8,7 @@ import { groupViewPath, resolveGroupView } from '../../utils/groupView';
 import type { GroupView } from '../../utils/groupView';
 import AccountMenu from './AccountMenu';
 import { AnimalsIcon, BackIcon, HomeIcon, MoreIcon, ScheduleIcon } from './icons';
+import UploadNotices from './photos/UploadNotices';
 import { useGoBack } from './useGoBack';
 import './NewLookShell.css';
 
@@ -126,6 +127,7 @@ const NewLookShell: React.FC = () => {
       <a href="#main-content" className="nl-skip-link">
         Skip to main content
       </a>
+      <UploadNotices publicId={user.public_id} />
 
       <header className={`nl-bar ${view === 'activity' || view === 'more' ? 'nl-bar--tall' : ''}`}>
         {hasBack && (

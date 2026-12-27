@@ -11,9 +11,11 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -148,4 +150,112 @@ func TestProcessImage_TransparentEdgesStayLight(t *testing.T) {
 		}
 	}
 	assert.Zero(t, dark)
+}
+
+// An app that didn't get the answer sends the same upload again.
+func TestUploadAgainWithTheSameKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := SetupTestDB(t)
+	user := CreateTestUser(t, db, "uploader", "uploader@example.com", "password123", false)
+	other := CreateTestUser(t, db, "other", "other@example.com", "password123", false)
+	group := CreateTestGroup(t, db, "Dogs", "")
+	AddUserToGroupWithAdmin(t, db, user.ID, group.ID, false)
+	AddUserToGroupWithAdmin(t, db, other.ID, group.ID, false)
+	animal := CreateTestAnimal(t, db, group.ID, "Rex", "Dog")
+	provider := &mockStorageProvider{ProviderName: "postgres"}
+	picture := testPNG(t)
+
+	send := func(handler gin.HandlerFunc, userID uint, key string) (int, string) {
+		t.Helper()
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		part, err := form.CreateFormFile("image", "photo.png")
+		require.NoError(t, err)
+		_, err = part.Write(picture)
+		require.NoError(t, err)
+		if key != "" {
+			require.NoError(t, form.WriteField("upload_key", key))
+		}
+		require.NoError(t, form.Close())
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", &body)
+		c.Request.Header.Set("Content-Type", form.FormDataContentType())
+		c.Set("user_id", userID)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(group.ID)}, {Key: "animalId", Value: fmt.Sprint(animal.ID)}}
+		handler(c)
+		var answer struct {
+			ImageURL string `json:"image_url"`
+			URL      string `json:"url"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
+		return w.Code, answer.ImageURL + answer.URL
+	}
+
+	for name, handler := range map[string]gin.HandlerFunc{
+		"animal": UploadAnimalImageToGallery(db, provider), "none": UploadAnimalImageSimple(db, provider),
+	} {
+		t.Run(name, func(t *testing.T) {
+			key := "photo-" + name
+			code, first := send(handler, user.ID, key)
+			require.Equal(t, http.StatusOK, code)
+			code, again := send(handler, user.ID, key)
+			require.Equal(t, http.StatusOK, code)
+			assert.Equal(t, first, again)
+
+			_, otherKey := send(handler, user.ID, key+"2")
+			assert.NotEqual(t, first, otherKey)
+			_, otherPerson := send(handler, other.ID, key)
+			assert.NotEqual(t, first, otherPerson, "a key only finds one's own images")
+			_, a := send(handler, user.ID, "")
+			_, b := send(handler, user.ID, "")
+			assert.NotEqual(t, a, b, "older clients send no key")
+
+			require.NoError(t, db.Where("image_url = ?", first).Delete(&models.AnimalImage{}).Error)
+			code, afterDeletion := send(handler, user.ID, key)
+			require.Equal(t, http.StatusOK, code)
+			assert.NotEqual(t, first, afterDeletion)
+
+			for _, bad := range []string{strings.Repeat("x", maxUploadKey+1), "a\x00b", "a b"} {
+				code, _ = send(handler, user.ID, bad)
+				assert.Equal(t, http.StatusBadRequest, code)
+			}
+		})
+	}
+	code, _ := send(UploadAnimalImageSimple(db, provider), user.ID, "photo-animal")
+	assert.Equal(t, http.StatusConflict, code, "it was used for an animal")
+}
+
+// blobStorage counts what is left of what was stored.
+type blobStorage struct {
+	mockStorageProvider
+	deleted []string
+}
+
+func (b *blobStorage) DeleteImage(_ context.Context, identifier string) error {
+	b.deleted = append(b.deleted, identifier)
+	return nil
+}
+
+func TestDiscardStoredImage(t *testing.T) {
+	db := SetupTestDB(t)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	image := func(name string) models.AnimalImage {
+		return models.AnimalImage{ImageURL: "/api/images/" + name, StorageProvider: storage.ProviderAzure, BlobIdentifier: name}
+	}
+	blobs := &blobStorage{}
+
+	discardStoredImage(c, db, blobs, image("refused"))
+	assert.Equal(t, []string{"refused"}, blobs.deleted)
+
+	// The database saved it, and only its answer got lost.
+	saved := image("saved")
+	require.NoError(t, db.Create(&saved).Error)
+	discardStoredImage(c, db, blobs, image("saved"))
+
+	unreachable, cancel := context.WithCancel(context.Background())
+	cancel()
+	discardStoredImage(c, db.WithContext(unreachable), blobs, image("unknown"))
+	assert.Equal(t, []string{"refused"}, blobs.deleted)
 }

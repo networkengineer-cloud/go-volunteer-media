@@ -10,9 +10,11 @@ import { useShellTitle } from '../hooks/useShellTitle';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import ImageEditor from '../components/ImageEditor';
+import AnimalPage from '../components/newlook/animal/AnimalPage';
+import { useNewLook } from '../hooks/useNewLook';
 import './PhotoGallery.css';
 
-const PhotoGallery: React.FC = () => {
+const TodaysPhotoGallery: React.FC = () => {
   const { groupId, id } = useParams<{ groupId: string; id: string }>();
   const { isAdmin, user } = useAuth();
   const { showToast } = useToast();
@@ -652,6 +654,14 @@ const PhotoGallery: React.FC = () => {
       />
     </div>
   );
+};
+
+const PhotoGallery: React.FC = () => {
+  const { groupId, id } = useParams();
+  const { user } = useAuth();
+  if (!useNewLook()) return <TodaysPhotoGallery />;
+  // Starts over for another animal or account, as the animal's page does.
+  return <AnimalPage key={`${user?.public_id} ${groupId} ${id}`} groupId={Number(groupId)} animalId={Number(id)} photos />;
 };
 
 export default PhotoGallery;

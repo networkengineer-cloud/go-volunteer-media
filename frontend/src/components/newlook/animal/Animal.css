@@ -61,6 +61,27 @@
   color: var(--nl-text-secondary);
   font-size: 28px;
   font-weight: 700;
+}
+
+.nl-animal button.nl-animal__photo {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+}
+
+.nl-animal button.nl-animal__photo:disabled {
+  cursor: default;
+}
+
+.nl-animal button.nl-animal__photo:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-animal .nl-animal__photo img {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
 
@@ -423,6 +444,15 @@
     height: 225px;
     border-radius: 12px;
     font-size: 64px;
+  }
+
+  /* Large enough to show it whole, with bars beside it. */
+  .nl-animal button.nl-animal__photo {
+    background: var(--nl-photo-backdrop);
+  }
+
+  .nl-animal .nl-animal__photo img {
+    object-fit: contain;
   }
 
   .nl-animal .nl-animal__name {

@@ -89,6 +89,28 @@
   font-size: 13px;
 }
 
+/* The title in the middle, whatever is beside it. */
+.nl-scrim .nl-sheet__header--centered {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  gap: 8px;
+}
+
+.nl-scrim .nl-sheet__header--centered .nl-sheet__title {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.nl-scrim .nl-sheet__header--centered > :first-child {
+  justify-self: start;
+}
+
+.nl-scrim .nl-sheet__header--centered > :nth-child(3) {
+  justify-self: end;
+  justify-content: flex-end;
+}
+
 .nl-scrim .nl-sheet__content {
   flex: 1;
   min-height: 0;

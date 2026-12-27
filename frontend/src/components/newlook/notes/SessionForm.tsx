@@ -27,6 +27,11 @@ interface SessionFormProps extends Omit<SessionFormOptions, 'keepUnsent'> {
   quarantined?: { name: string; since: string };
   // Under the start time, while that is the one it opened with.
   startHint?: string;
+  photoField?: React.ReactNode;
+  // Runs before the note is sent. What is typed still counts as unsent then.
+  beforeSubmit?: () => Promise<void>;
+  // When it couldn't be sent. `keepText` keeps a quick note on this device.
+  onFailed?: (keepText: (animalName: string, told: boolean) => void) => void;
   // Tells the sheet what to put in its heading.
   onShown: (mode: FormMode, date: string) => void;
   ref: React.Ref<SessionFormHandle>;
@@ -76,7 +81,7 @@ const TextField: React.FC<TextFieldProps> = ({ label, value, onChange, limit, ro
 // The new look's form for a session or a quick note. Today's SessionReportForm
 // shares its logic, in useSessionForm.
 const SessionForm: React.FC<SessionFormProps> = ({
-  id, submitting, animalField, animalError, quarantined, startHint, onShown, ref, ...options
+  id, submitting, animalField, animalError, quarantined, startHint, photoField, beforeSubmit, onFailed, onShown, ref, ...options
 }) => {
   const form = useSessionForm({ ...options, keepUnsent: true });
   const { mode, sessionDate, sessionStartTime: start, sessionEndTime: end, isEditMode } = form;
@@ -102,7 +107,8 @@ const SessionForm: React.FC<SessionFormProps> = ({
   const hasText = mode === 'quick'
     ? form.commentText.trim() !== ''
     : [form.sessionGoal, form.sessionOutcome, form.otherNotes, form.behaviorNotes, form.medicalNotes].some((t) => t.trim());
-  const canSend = hasText || form.commentImage !== '';
+  // Photos alone are a quick note: nobody could tell what the session was.
+  const canSend = hasText || (mode === 'quick' && options.hasPhotos);
 
   // Save is always in view, but the message may not be.
   useEffect(() => {
@@ -123,13 +129,14 @@ const SessionForm: React.FC<SessionFormProps> = ({
     }
     setProblem({});
     // The sheet has told what went wrong; the form keeps what was typed.
-    form.handleSubmit(e).catch(() => {});
+    (beforeSubmit ? beforeSubmit().then(() => form.handleSubmit(e)) : form.handleSubmit(e)).catch(() => onFailed?.(form.keepQuickNote));
   };
 
   let problem: string | undefined;
   if (error === 'animal') problem = animalError;
   else if (error === 'empty' && !canSend) {
     problem = mode === 'quick' ? 'Write a note first.' : 'Write a goal, how it went or a note first.';
+    if (mode !== 'quick' && options.hasPhotos) problem += ' For just photos, send a quick note instead.';
   }
 
   const setLength = (minutes: number) => {
@@ -339,15 +346,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
           </div>
         </fieldset>
       )}
-      {form.commentImage && (
-        <div className="nl-field">
-          <span className="nl-field__label">Photo</span>
-          <img className="nl-note-form__image" src={form.commentImage} alt="" />
-          <button type="button" className="nl-text-button" disabled={submitting} onClick={() => form.setCommentImage('')}>
-            Remove photo
-          </button>
-        </div>
-      )}
+      {photoField}
     </>
   );
 

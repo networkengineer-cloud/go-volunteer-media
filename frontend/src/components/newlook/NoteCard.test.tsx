@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
@@ -145,5 +145,27 @@ describe('NoteCard', () => {
     });
     expect(container.querySelector('img')).toHaveAttribute('src', '/api/images/abc');
     expect(screen.getByRole('list', { name: 'Tags' })).toHaveTextContent(/^behavior$/);
+  });
+
+  const several = { ...note, image_url: '/api/images/a', image_urls: ['/api/images/a', '/api/images/b'] };
+
+  it('shows one photo, or each of several', () => {
+    const { unmount } = renderCard({ note: { ...note, image_url: '/api/images/a' } });
+    expect(screen.getByRole('img', { name: 'Photo of this note' })).toHaveAttribute('src', '/api/images/a');
+    unmount();
+
+    renderCard({ note: several });
+    expect(screen.getByRole('img', { name: 'Photo 1 of this note' })).toHaveAttribute('src', '/api/images/a');
+    expect(screen.getByRole('img', { name: 'Photo 2 of this note' })).toHaveAttribute('src', '/api/images/b');
+  });
+
+  it('opens a photo in full on a click', async () => {
+    renderCard({ note: several });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Photo 2 of this note' }));
+    const viewer = within(screen.getByRole('dialog'));
+    expect(viewer.getByRole('img', { name: 'Photo 2 of this note' })).toHaveAttribute('src', '/api/images/b');
+    await userEvent.click(viewer.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

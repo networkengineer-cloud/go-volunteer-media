@@ -359,7 +359,8 @@ export interface AnimalComment {
   animal_id: number;
   user_id: number;
   content: string;
-  image_url: string;
+  image_url: string; // The first one
+  image_urls?: string[]; // All of them, when there are several
   is_edited: boolean;
   created_at: string;
   updated_at: string;
@@ -387,6 +388,7 @@ export interface CommentHistory {
   comment_id: number;
   content: string;
   image_url: string;
+  image_urls?: string[];
   metadata?: SessionMetadata;
   edited_by: number;
   user?: Author;
@@ -451,6 +453,7 @@ export interface ActivityItem {
   content: string;
   title?: string;
   image_url?: string;
+  image_urls?: string[]; // As on AnimalComment
   animal_id?: number;
   animal?: Animal;
   tags?: CommentTag[];
@@ -938,19 +941,31 @@ export const animalsApi = {
     api.put<Animal>('/groups/' + groupId + '/animals/' + id, data),
   delete: (groupId: number, id: number) =>
     api.delete('/groups/' + groupId + '/animals/' + id),
-  uploadImage: (file: File) => {
+  // An upload that is tried again with the same uploadKey isn't added twice.
+  uploadImage: (file: File, options?: { timeout?: number; uploadKey?: string }) => {
     const formData = new FormData();
     formData.append('image', file);
-    return api.post<{ url: string }>('/animals/upload-image', formData);
+    if (options?.uploadKey) formData.append('upload_key', options.uploadKey);
+    return api.post<{ url: string }>('/animals/upload-image', formData, { timeout: options?.timeout });
   },
   // Image gallery API
   getImages: (groupId: number, animalId: number) =>
     api.get<AnimalImage[]>('/groups/' + groupId + '/animals/' + animalId + '/images'),
-  uploadImageToGallery: (groupId: number, animalId: number, file: File, caption?: string) => {
+  uploadImageToGallery: (
+    groupId: number,
+    animalId: number,
+    file: File,
+    caption?: string,
+    options?: { timeout?: number; uploadKey?: string; onProgress?: (fraction: number) => void },
+  ) => {
     const formData = new FormData();
     formData.append('image', file);
+    if (options?.uploadKey) formData.append('upload_key', options.uploadKey);
     if (caption) formData.append('caption', caption);
-    return api.post<AnimalImage>('/groups/' + groupId + '/animals/' + animalId + '/images', formData);
+    return api.post<AnimalImage>('/groups/' + groupId + '/animals/' + animalId + '/images', formData, {
+      timeout: options?.timeout,
+      onUploadProgress: options?.onProgress && (({ loaded, total }) => total && options.onProgress!(loaded / total)),
+    });
   },
   deleteImage: (groupId: number, animalId: number, imageId: number) =>
     api.delete('/groups/' + groupId + '/animals/' + animalId + '/images/' + imageId),
@@ -1053,17 +1068,19 @@ export const animalCommentsApi = {
     if (options?.order) params.order = options.order;
     return api.get<PaginatedCommentsResponse>('/groups/' + groupId + '/animals/' + animalId + '/comments', { params, signal: options?.signal });
   },
-  create: (groupId: number, animalId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata) =>
+  create: (groupId: number, animalId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata, image_urls?: string[]) =>
     api.post<AnimalComment>('/groups/' + groupId + '/animals/' + animalId + '/comments', {
       content,
       image_url,
+      image_urls, // all of them, for a note with more than one
       tag_ids,
       metadata,
     }),
-  update: (groupId: number, animalId: number, commentId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata) =>
+  update: (groupId: number, animalId: number, commentId: number, content: string, image_url?: string, tag_ids?: number[], metadata?: SessionMetadata, image_urls?: string[]) =>
     api.put<AnimalComment>('/groups/' + groupId + '/animals/' + animalId + '/comments/' + commentId, {
       content,
       image_url,
+      image_urls,
       tag_ids,
       metadata,
     }),

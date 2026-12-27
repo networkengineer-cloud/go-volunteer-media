@@ -18,11 +18,13 @@ import { forgetDeleted, sessionsSavedToday, wasJustSaved } from '../notes/justSa
 import { lastSessionDay } from '../notes/lastSessionDay';
 import NoteSheet from '../notes/NoteSheet';
 import type { NoteTask } from '../notes/NoteSheet';
+import PhotoViewer from '../photos/PhotoViewer';
 import { usePagedList } from '../usePagedList';
 import AboutAnimal from './AboutAnimal';
 import AnimalFiles from './AnimalFiles';
+import AnimalTabs from './AnimalTabs';
 import { StatusPill, TagPill } from '../Pills';
-import { animalFacts } from './facts';
+import { animalFacts, hasFiles } from './facts';
 import LogAnother from './LogAnother';
 import QuarantineCard from './QuarantineCard';
 
@@ -60,16 +62,16 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   const [tags, setTags] = useState<CommentTag[]>([]);
   const [deletedNotes, setDeletedNotes] = useState<AnimalComment[]>([]);
   const [noteTask, setNoteTask] = useState<NoteTask | null>(null);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [history, setHistory] = useState<CommentHistory[] | null>(null);
 
   const canManage = isAdmin || Boolean(membership?.is_group_admin);
-  const hasFiles = Boolean(group?.has_protocols || animal.protocol_document_url || animal.scripts?.length);
-  const fileCount = (animal.scripts?.length ?? 0) + (animal.protocol_document_url ? 1 : 0);
+  const showFiles = hasFiles(animal, group);
   const inQuarantine = lastSessionDay(animal) !== undefined;
 
   // The tabs are for phones. On desktop everything is there at once.
   const wantedTab = searchParams.get('tab');
-  const tab = wantedTab === 'about' || (wantedTab === 'scripts' && hasFiles) ? wantedTab : 'notes';
+  const tab = wantedTab === 'about' || (wantedTab === 'scripts' && showFiles) ? wantedTab : 'notes';
   const tagFilter = searchParams.get('tags') ?? '';
   const chosenTags = tagFilter ? tagFilter.split(',') : [];
   const order = searchParams.get('sort') === 'oldest' ? 'asc' : 'desc';
@@ -83,12 +85,6 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
       else next.delete(name);
     }
     setSearchParams(next, { replace: true, state });
-  };
-  const addressOf = (target: string) => {
-    const params = new URLSearchParams(searchParams);
-    if (target === 'notes') params.delete('tab');
-    else params.set('tab', target);
-    return { pathname, search: params.toString() };
   };
 
   const { page, start, error, loadingMore, loadMore, reload, replace, remove } = usePagedList({
@@ -148,6 +144,12 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   const noteSaved = (note: AnimalComment, mode: FormMode) => {
     const isEdit = noteTask?.kind === 'edit';
     setNoteTask(null);
+    if (note.image_url && note.animal_id === animal.id) {
+      // Its photos may count with the animal's now.
+      animalsApi.getById(groupId, animal.id)
+        .then(({ data }) => onAnimalChanged(data))
+        .catch((error) => console.error('Failed to load the animal again:', error));
+    }
     if (isEdit) {
       replace(note);
       toast.showSuccess('Changes saved');
@@ -231,25 +233,17 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   const pictureCount = (animal.image_count ?? 0) + (animal.video_count ?? 0);
   const taskAnimal = noteTask && noteTask.kind !== 'edit' ? noteTask.animal : undefined;
 
-  const tabLink = (target: string, label: string, count?: number) => (
-    <Link
-      to={addressOf(target)}
-      replace
-      state={state}
-      className="nl-tabs__tab"
-      aria-current={tab === target ? 'page' : undefined}
-    >
-      {label}{count ? ` ${count}` : ''}
-    </Link>
-  );
-
   return (
     <div className="nl-page nl-animal">
       <div className={`nl-animal__columns nl-animal__columns--${tab}`}>
         <section className="nl-animal__profile" aria-label="Profile">
           <div className="nl-animal__who">
             {animal.image_url
-              ? <img className="nl-animal__photo" src={animal.image_url} alt={animal.name} />
+              ? (
+                <button type="button" className="nl-animal__photo" aria-label={`See ${animal.name}'s photo`} onClick={() => setPhotoOpen(true)}>
+                  <img src={animal.image_url} alt={animal.name} />
+                </button>
+              )
               : <span className="nl-animal__photo" aria-hidden="true">{animal.name.charAt(0)}</span>}
             <h1 className="nl-animal__name">{animal.name}</h1>
             <span className="nl-animal__facts">
@@ -264,15 +258,10 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
           {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}
         </section>
 
-        <nav className="nl-tabs nl-animal__tabs" aria-label={animal.name}>
-          {tabLink('notes', 'Notes', page?.total)}
-          {tabLink('about', 'About')}
-          {hasFiles && tabLink('scripts', 'Scripts', fileCount)}
-          <Link to={photosAddress} className="nl-tabs__tab">Photos{pictureCount ? ` ${pictureCount}` : ''}</Link>
-        </nav>
+        <AnimalTabs groupId={groupId} animal={animal} group={group} tab={tab} noteCount={page?.total} />
 
         <div className="nl-animal__details">
-          {hasFiles && (
+          {showFiles && (
             <section className="nl-animal__scripts" aria-labelledby="nl-scripts-title">
               <h2 id="nl-scripts-title" className="nl-card__label">Protocol and scripts</h2>
               <AnimalFiles groupId={groupId} animal={animal} canManage={canManage && Boolean(group?.has_protocols)} onChanged={onAnimalChanged} />
@@ -422,6 +411,15 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
           onSaved={noteSaved}
           onDeleted={noteDeleted}
           onClose={() => setNoteTask(null)}
+        />
+      )}
+      {photoOpen && animal.image_url && (
+        <PhotoViewer
+          items={[{ key: 'main', url: animal.image_url, alt: animal.name }]}
+          current="main"
+          onShow={() => {}}
+          onClose={() => setPhotoOpen(false)}
+          actions={<Link to={photosAddress} className="nl-button">All photos</Link>}
         />
       )}
       {history && <CommentHistoryModal history={history} onClose={() => setHistory(null)} />}

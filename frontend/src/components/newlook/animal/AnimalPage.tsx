@@ -5,6 +5,7 @@ import type { Animal, Group, GroupMembership } from '../../../api/client';
 import { useShellTitle } from '../../../hooks/useShellTitle';
 import SkeletonLoader from '../../SkeletonLoader';
 import { orNull } from '../orNull';
+import PhotosView from '../photos/PhotosView';
 import AnimalView from './AnimalView';
 import '../controls.css';
 import './Animal.css';
@@ -12,6 +13,8 @@ import './Animal.css';
 interface AnimalPageProps {
   groupId: number;
   animalId: number;
+  // Its photos, instead of its notes and the rest.
+  photos?: boolean;
 }
 
 interface Loaded {
@@ -22,7 +25,7 @@ interface Loaded {
 }
 
 // An animal's page in the new look. It needs a key by animal and by person.
-const AnimalPage: React.FC<AnimalPageProps> = ({ groupId, animalId }) => {
+const AnimalPage: React.FC<AnimalPageProps> = ({ groupId, animalId, photos = false }) => {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -74,7 +77,8 @@ const AnimalPage: React.FC<AnimalPageProps> = ({ groupId, animalId }) => {
       </div>
     );
   }
-  return <AnimalView {...loaded} groupId={groupId} onAnimalChanged={setAnimal} />;
+  const View = photos ? PhotosView : AnimalView;
+  return <View {...loaded} groupId={groupId} onAnimalChanged={setAnimal} />;
 };
 
 export default AnimalPage;

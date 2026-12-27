@@ -1,0 +1,134 @@
+/* The photo editor, in the sheet for a new photo. */
+.nl-sheet .nl-crop {
+  position: relative;
+  flex: 1;
+  min-height: 200px;
+  background: var(--nl-photo-backdrop);
+  color: var(--nl-on-photo-text);
+}
+
+.nl-sheet .nl-crop__loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+
+/* Leaves room for the corners to pull at. */
+.nl-sheet .nl-crop .nl-crop__area {
+  inset: 20px;
+}
+
+.nl-sheet .nl-crop .nl-crop__frame {
+  border: 2px solid var(--nl-on-photo-text);
+  /* The library draws the shadow around the frame in this color. */
+  color: var(--nl-scrim);
+}
+
+.nl-sheet .nl-crop .nl-crop__frame:focus-visible {
+  outline: 3px solid var(--nl-link);
+}
+
+/* Over the frame, which is always in the middle. */
+.nl-sheet .nl-crop__box {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.nl-sheet .nl-crop .nl-crop__handle {
+  position: absolute;
+  width: 44px;
+  min-width: 0;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.nl-sheet .nl-crop .nl-crop__handle::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  background: var(--nl-on-photo-text);
+  border-radius: 50%;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.nl-sheet .nl-crop .nl-crop__handle:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -8px;
+}
+
+.nl-sheet .nl-crop .nl-crop__handle--top {
+  top: -22px;
+}
+
+.nl-sheet .nl-crop .nl-crop__handle--bottom {
+  bottom: -22px;
+}
+
+.nl-sheet .nl-crop .nl-crop__handle--left {
+  left: -22px;
+}
+
+.nl-sheet .nl-crop .nl-crop__handle--right {
+  right: -22px;
+}
+
+.nl-sheet .nl-crop :is(.nl-crop__handle--top.nl-crop__handle--left, .nl-crop__handle--bottom.nl-crop__handle--right) {
+  cursor: nwse-resize;
+}
+
+.nl-sheet .nl-crop :is(.nl-crop__handle--top.nl-crop__handle--right, .nl-crop__handle--bottom.nl-crop__handle--left) {
+  cursor: nesw-resize;
+}
+
+.nl-sheet .nl-edit-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nl-sheet .nl-edit-tools__shapes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.nl-sheet .nl-edit-tools__shapes .nl-chip {
+  justify-content: center;
+  padding: 0 4px;
+}
+
+.nl-sheet .nl-edit-tools__turns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.nl-sheet .nl-edit-tools .nl-button {
+  min-height: 48px;
+}
+
+.nl-sheet .nl-edit-tools .nl-button svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+@media (min-width: 900px) {
+  .nl-sheet .nl-edit-tools .nl-button {
+    min-height: 44px;
+  }
+}

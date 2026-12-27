@@ -17,7 +17,7 @@ export interface SessionDraft {
 
 export const sessionDraftPrefix = (publicId: string, animalId: number) => `sessionDraft:${publicId}:${animalId}:`;
 
-const storedKeys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
+export const storedKeys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
 
 // A key that no other form uses, also not one in another tab.
 export function newSessionDraftKey(prefix: string): string {

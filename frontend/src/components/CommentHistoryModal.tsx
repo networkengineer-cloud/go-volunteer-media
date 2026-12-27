@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { CommentHistory, SessionMetadata } from '../api/client';
+import { noteImages } from '../utils/noteImages';
 import './CommentHistoryModal.css';
 
 interface CommentHistoryModalProps {
@@ -94,11 +95,11 @@ const CommentHistoryModal: React.FC<CommentHistoryModalProps> = ({ history, onCl
                         <p>{entry.content}</p>
                       </div>
                     )}
-                    {entry.image_url && (
-                      <div className="history-image">
-                        <img src={entry.image_url} alt="Comment" />
+                    {noteImages(entry).map((url) => (
+                      <div key={url} className="history-image">
+                        <img src={url} alt="Comment" />
                       </div>
-                    )}
+                    ))}
                   </div>
                 </div>
               ))}

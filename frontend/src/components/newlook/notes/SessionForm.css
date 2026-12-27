@@ -131,10 +131,3 @@
 .nl-sheet .nl-note-form__draft-saved:empty {
   display: none;
 }
-
-.nl-sheet .nl-note-form__image {
-  align-self: flex-start;
-  max-width: 100%;
-  max-height: 240px;
-  border-radius: 10px;
-}

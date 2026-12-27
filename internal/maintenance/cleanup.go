@@ -25,7 +25,13 @@ var validTables = map[string]bool{
 
 // orphanedImages picks the images uploaded before a date that belong to no animal,
 // apart from those of an announcement, a note, a group or a protocol, and the site's hero image
-const orphanedImages = `
+func orphanedImages(db *gorm.DB) string {
+	// A note's later images are in a JSON list, which the databases read differently.
+	listed := "SELECT jsonb_array_elements_text(image_urls) FROM animal_comments"
+	if db.Name() == "sqlite" {
+		listed = "SELECT json_each.value FROM animal_comments, json_each(animal_comments.image_urls)"
+	}
+	return `
 		WHERE animal_id IS NULL
 		  AND created_at < ?
 		  AND NOT EXISTS (
@@ -48,7 +54,9 @@ const orphanedImages = `
 		    SELECT 1 FROM site_settings
 		    WHERE site_settings.key = 'hero_image_url' AND site_settings.value = animal_images.image_url
 		  )
+		  AND image_url NOT IN (` + listed + ` WHERE image_urls IS NOT NULL AND animal_comments.deleted_at IS NULL)
 	`
+}
 
 // CleanupOrphanedImages deletes orphaned animal images that are older than the specified number of days
 // Orphaned images are those with animal_id IS NULL (uploaded but never linked to an animal),
@@ -68,7 +76,7 @@ func CleanupOrphanedImages(db *gorm.DB, olderThanDays int) (int64, error) {
 	// First, count how many images will be deleted for logging
 	var count int64
 	countResult := db.Raw(`
-		SELECT COUNT(*) FROM animal_images `+orphanedImages, cutoffDate).Scan(&count)
+		SELECT COUNT(*) FROM animal_images `+orphanedImages(db), cutoffDate).Scan(&count)
 
 	if countResult.Error != nil {
 		logging.WithField("error", countResult.Error.Error()).Warn("Failed to count orphaned images")
@@ -85,7 +93,7 @@ func CleanupOrphanedImages(db *gorm.DB, olderThanDays int) (int64, error) {
 	// Delete orphaned images older than the cutoff date
 	// Note: This performs a soft delete (sets deleted_at) due to GORM's default behavior
 	result := db.Exec(`
-		DELETE FROM animal_images `+orphanedImages, cutoffDate)
+		DELETE FROM animal_images `+orphanedImages(db), cutoffDate)
 
 	if result.Error != nil {
 		logging.WithField("error", result.Error.Error()).Warn("Failed to delete orphaned images")

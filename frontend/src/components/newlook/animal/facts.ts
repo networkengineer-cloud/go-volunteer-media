@@ -1,4 +1,4 @@
-import type { Animal } from '../../../api/client';
+import type { Animal, Group } from '../../../api/client';
 import { calculateAge, calculateQuarantineEndDateISO, formatAge } from '../../../utils/dateUtils';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,3 +44,7 @@ export const weekdayDate = (date: string) =>
   new Date(`${date.slice(0, 10)}T00:00:00`)
     .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
     .replace(',', '');
+
+// Whether there is a Scripts tab.
+export const hasFiles = (animal: Animal, group: Group | null) =>
+  Boolean(group?.has_protocols || animal.protocol_document_url || animal.scripts?.length);

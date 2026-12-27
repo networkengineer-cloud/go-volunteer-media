@@ -125,13 +125,38 @@
   -webkit-line-clamp: 4;
 }
 
+.nl-note .nl-note__images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nl-note .nl-note__open-image {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 10px;
+}
+
+.nl-note .nl-note__open-image:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
 /* Whole, never cropped. */
 .nl-note .nl-note__image {
-  align-self: flex-start;
+  display: block;
   max-width: 100%;
   max-height: 360px;
   border-radius: 10px;
   object-fit: contain;
+}
+
+.nl-note .nl-note__images--several .nl-note__image {
+  max-height: 160px;
 }
 
 .nl-note .nl-note__tags {

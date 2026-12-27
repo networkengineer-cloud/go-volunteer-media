@@ -1,0 +1,142 @@
+/*
+ * The .nl-viewer ancestor outranks index.css's button rules. The root has
+ * data-theme="dark", so every token here is the dark one in both themes.
+ */
+.nl-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal-backdrop);
+  display: flex;
+  flex-direction: column;
+  background: var(--nl-photo-backdrop);
+  color: var(--nl-text);
+  /* The browser's video controls, which no token reaches. */
+  color-scheme: dark;
+}
+
+.nl-viewer:focus {
+  outline: none;
+}
+
+.nl-viewer .nl-viewer__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+}
+
+.nl-viewer .nl-viewer__count {
+  margin-left: auto;
+  padding-right: 8px;
+  color: var(--nl-heading);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nl-viewer .nl-viewer__close,
+.nl-viewer .nl-viewer__step {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  color: var(--nl-heading);
+}
+
+.nl-viewer .nl-viewer__close {
+  background: none;
+}
+
+/* Over the photo, so they carry their own shade. */
+.nl-viewer .nl-viewer__step {
+  position: absolute;
+  top: calc(50% - 22px);
+  z-index: 1;
+  background: var(--nl-scrim);
+}
+
+.nl-viewer .nl-viewer__step--previous {
+  left: 8px;
+}
+
+.nl-viewer .nl-viewer__step--next {
+  right: 8px;
+}
+
+.nl-viewer .nl-viewer__close:focus-visible,
+.nl-viewer .nl-viewer__step:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-viewer .nl-viewer__stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+/* Absolute, so a tall picture can't stretch the space it has to fit in. */
+.nl-viewer .nl-viewer__media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.nl-viewer .nl-viewer__media:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -2px;
+}
+
+.nl-viewer .nl-viewer__failed {
+  margin: 0;
+  padding: 0 60px;
+  color: var(--nl-text-secondary);
+  text-align: center;
+}
+
+.nl-viewer .nl-viewer__info {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+.nl-viewer .nl-viewer__caption {
+  max-height: 25dvh;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--nl-heading);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-viewer .nl-viewer__meta {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-viewer .nl-viewer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 4px;
+}

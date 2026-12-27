@@ -596,3 +596,23 @@ describe('AnimalPage: logging sessions', () => {
     expect(sheet.getByLabelText('Goal')).toHaveValue('Lobby walk');
   });
 });
+
+describe('AnimalPage: photos', () => {
+  it("opens the animal's photo in full, with the way to all of them", async () => {
+    animals[1] = animal(5, 'Juniper', { image_url: '/api/images/main' });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: "See Juniper's photo" }));
+    const viewer = within(screen.getByRole('dialog'));
+    expect(viewer.getByRole('img', { name: 'Juniper' })).toHaveAttribute('src', '/api/images/main');
+    expect(viewer.getByRole('link', { name: 'All photos' })).toHaveAttribute('href', '/groups/7/animals/5/photos');
+    await userEvent.click(viewer.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('counts photos and videos on the Photos tab', async () => {
+    animals[1] = animal(5, 'Juniper', { image_count: 3, video_count: 2 });
+    renderPage();
+    const tabs = within(await screen.findByRole('navigation', { name: 'Juniper' }));
+    expect(tabs.getByRole('link', { name: 'Photos 5' })).toBeInTheDocument();
+  });
+});

@@ -267,6 +267,15 @@ func UploadAnimalImageSimple(db *gorm.DB, storageProvider storage.Provider) gin.
 func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Provider, userID uint) {
 	logger := middleware.GetLogger(c)
 
+	uploadKey, ok := uploadKeyOf(c)
+	if !ok {
+		return
+	}
+	answer := func(image models.AnimalImage) { c.JSON(http.StatusOK, gin.H{"url": image.ImageURL}) }
+	if answerRepeatedUpload(c, db, userID, nil, uploadKey, answer) {
+		return
+	}
+
 	file, err := c.FormFile("image")
 	if err != nil {
 		logger.Error("Failed to get form file", err)
@@ -297,7 +306,12 @@ func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Pr
 
 	record := storeImage(c, storageProvider, processed, "")
 	record.UserID = userID
+	record.UploadKey = uploadKey
 	if err := db.Create(&record).Error; err != nil {
+		discardStoredImage(c, db, storageProvider, record)
+		if answerRepeatedUpload(c, db, userID, nil, uploadKey, answer) {
+			return
+		}
 		logger.Error("Failed to save image to database", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save image"})
 		return
@@ -311,6 +325,60 @@ func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Pr
 	}).Info("Image uploaded and stored (unlinked)")
 
 	c.JSON(http.StatusOK, gin.H{"url": record.ImageURL})
+}
+
+// maxUploadKey is how long the app's own name for an upload can be.
+const maxUploadKey = 100
+
+// uploadKeyOf reads the optional upload_key of a request. It answers the request
+// and returns false if that isn't a usable one.
+func uploadKeyOf(c *gin.Context) (*string, bool) {
+	key := c.PostForm("upload_key")
+	if key == "" {
+		return nil, true
+	}
+	notPrintable := func(r rune) bool { return r <= ' ' || r > '~' }
+	if len(key) > maxUploadKey || strings.ContainsFunc(key, notPrintable) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("upload_key can have at most %d letters, digits and signs", maxUploadKey)})
+		return nil, false
+	}
+	return &key, true
+}
+
+// answerRepeatedUpload answers the request, and returns true, if userID has
+// uploaded an image with this key before: an app whose connection dropped before
+// it got the answer sends an image again. animalID is nil for one of no animal.
+func answerRepeatedUpload(c *gin.Context, db *gorm.DB, userID uint, animalID *uint, key *string, answer func(models.AnimalImage)) bool {
+	if key == nil {
+		return false
+	}
+	var images []models.AnimalImage
+	if err := AnimalImagesQuery(db).Where("user_id = ? AND upload_key = ?", userID, *key).Limit(1).Find(&images).Error; err != nil || len(images) == 0 {
+		return false // then it is a new one, or saving it fails too
+	}
+	earlier := images[0]
+	if (animalID == nil) != (earlier.AnimalID == nil) || (animalID != nil && *animalID != *earlier.AnimalID) {
+		c.JSON(http.StatusConflict, gin.H{"error": "This upload_key was used for another upload"})
+		return true
+	}
+	answer(earlier)
+	return true
+}
+
+// discardStoredImage removes what storeImage stored for a record that couldn't be
+// saved. Not if it is there after all, because only the database's answer got
+// lost, or if that can't be told.
+func discardStoredImage(c *gin.Context, db *gorm.DB, storageProvider storage.Provider, record models.AnimalImage) {
+	if record.StorageProvider != storage.ProviderAzure || record.BlobIdentifier == "" {
+		return
+	}
+	var saved int64
+	if err := db.Unscoped().Model(&models.AnimalImage{}).Where("image_url = ?", record.ImageURL).Count(&saved).Error; err != nil || saved > 0 {
+		return
+	}
+	if err := storageProvider.DeleteImage(c.Request.Context(), record.BlobIdentifier); err != nil {
+		middleware.GetLogger(c).WithFields(map[string]interface{}{"error": err.Error()}).Warn("Failed to delete an image that wasn't saved from storage")
+	}
 }
 
 // storeImage gives an image to the storage provider and returns the record that
