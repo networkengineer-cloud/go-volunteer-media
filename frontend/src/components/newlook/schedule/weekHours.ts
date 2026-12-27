@@ -111,11 +111,14 @@ export const clearDay = (saved: DayHours, { repeats }: DayChange) => settled(sav
 export function chooseRepeats(saved: DayHours, change: DayChange, way: ScheduleCadence): DayChange {
   const all = applyChange(saved, change).hours.size > 0;
   // Hours that were added after an earlier choice have its way.
-  const on = all && change.repeats ? new Map([...change.on.keys()].map((hour) => [hour, way])) : change.on;
+  const on: DayChange['on'] =
+    all && change.repeats
+      ? new Map([...change.on].map(([hour, repeats]) => [hour, repeats === 'as the day' ? repeats : way]))
+      : change.on;
   const chosen = { ...change, on, repeats: { way, all } };
   // Back to how the hours repeat without a choice.
   const without = { ...change, on, repeats: undefined };
-  const isBack = all && isSameDay(applyChange(saved, chosen), applyChange(saved, without));
+  const isBack = all && way === usualWay(saved) && isSameDay(applyChange(saved, chosen), applyChange(saved, without));
   return settled(saved, isBack ? without : chosen);
 }
 

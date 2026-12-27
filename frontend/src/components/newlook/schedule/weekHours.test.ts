@@ -135,6 +135,12 @@ describe('a change on top of other hours', () => {
     }
   });
 
+  it('keeps the last way that was chosen for the whole day', () => {
+    const planned = day(...slots(1, 'weekly', 9));
+    const change = steps(empty, add(8), way('biweekly_a'), way('biweekly_b'));
+    expect(list(applyChange(planned, change))).toEqual(['8 Week B', '9 Week B']);
+  });
+
   it('has nothing left of a day that was cleared and filled in again', () => {
     const saved = day(...slots(1, 'weekly', 10, 11));
     expect(steps(saved, clearDay, add(10, 11))).toEqual(NO_CHANGE);
