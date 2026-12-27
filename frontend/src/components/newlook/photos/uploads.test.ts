@@ -125,6 +125,15 @@ describe('uploading', () => {
     expect(list.current[0]).toMatchObject({ mainFailed: false, image: { id: 11, is_profile_picture: true } });
   });
 
+  it('does not make it the main photo once someone else is signed in', async () => {
+    const list = mine();
+    await add(photo('one', true));
+    localStorage.setItem('token', token(2));
+    await act(async () => sent[0].succeed(11));
+    await waitFor(() => expect(list.current[0]).toMatchObject({ status: 'done', mainFailed: true }));
+    expect(api.setProfilePicture).not.toHaveBeenCalled();
+  });
+
   it('does not upload twice when only making it the main photo failed', async () => {
     api.setProfilePicture.mockRejectedValue(new Error('offline'));
     const list = mine();

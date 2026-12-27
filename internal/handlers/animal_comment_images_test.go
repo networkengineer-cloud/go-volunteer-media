@@ -211,7 +211,6 @@ func TestGetGroupActivityFeed_NoteImages(t *testing.T) {
 func TestDeleteAnimalImage_TakesItOutOfNotes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupAnimalCommentTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.AnimalImage{}))
 	animalID := uint(1)
 	image := models.AnimalImage{AnimalID: &animalID, UserID: 1, ImageURL: noteImage(1)}
 	require.NoError(t, db.Create(&image).Error)
@@ -227,6 +226,10 @@ func TestDeleteAnimalImage_TakesItOutOfNotes(t *testing.T) {
 	withText := add("A walk", noteImage(1))
 	only := add("", noteImage(1))
 	other := add("", noteImage(2))
+	rated := models.AnimalComment{AnimalID: animalID, UserID: 1, ImageURL: noteImage(1), Metadata: &models.SessionMetadata{SessionRating: 4}}
+	require.NoError(t, db.Create(&rated).Error)
+	elsewhere := models.AnimalComment{AnimalID: 2, UserID: 1, ImageURL: noteImage(1)}
+	require.NoError(t, db.Create(&elsewhere).Error)
 	var before models.AnimalComment
 	require.NoError(t, db.First(&before, withText).Error)
 
@@ -242,10 +245,41 @@ func TestDeleteAnimalImage_TakesItOutOfNotes(t *testing.T) {
 	assertStoredImages(t, db, later, noteImage(2))
 	assertStoredImages(t, db, withText)
 	assertStoredImages(t, db, other, noteImage(2))
+	assertStoredImages(t, db, rated.ID)
+	assertStoredImages(t, db, elsewhere.ID, noteImage(1)) // another animal's note
 	assert.ErrorIs(t, db.First(&models.AnimalComment{}, only).Error, gorm.ErrRecordNotFound, "nothing is left of a note with only that image")
 
 	var after models.AnimalComment
 	require.NoError(t, db.First(&after, withText).Error)
 	assert.False(t, after.IsEdited)
 	assert.Equal(t, before.UpdatedAt, after.UpdatedAt)
+}
+
+// A form that was open while an image was deleted still sends it.
+func TestAnimalComment_DeletedImageDoesNotComeBack(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupAnimalCommentTestDB(t)
+	animalID := uint(1)
+	image := models.AnimalImage{AnimalID: &animalID, UserID: 1, ImageURL: noteImage(1)}
+	require.NoError(t, db.Create(&image).Error)
+	require.NoError(t, db.Delete(&image).Error)
+	update := UpdateAnimalComment(db, &embedding.StubEmbedder{})
+
+	for name, body := range map[string]map[string]any{
+		"list":         {"content": "n", "image_urls": []string{noteImage(1), noteImage(2)}},
+		"older client": {"content": "n", "image_url": noteImage(1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			note := models.AnimalComment{AnimalID: animalID, UserID: 1, Content: "n", ImageURL: noteImage(2)}
+			require.NoError(t, db.Create(&note).Error)
+			code, _, message := sendNote(t, update, note.ID, body)
+			require.Equal(t, http.StatusOK, code, message)
+			assertStoredImages(t, db, note.ID, noteImage(2))
+		})
+	}
+
+	code, note, message := sendNote(t, CreateAnimalComment(db, &embedding.StubEmbedder{}), 0,
+		map[string]any{"content": "new", "image_urls": []string{noteImage(1), noteImage(3)}})
+	require.Equal(t, http.StatusCreated, code, message)
+	assertStoredImages(t, db, note.ID, noteImage(3))
 }

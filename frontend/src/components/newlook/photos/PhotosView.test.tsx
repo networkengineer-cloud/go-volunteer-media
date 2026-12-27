@@ -46,6 +46,7 @@ const Address = () => {
     <>
       <output data-testid="address">{pathname + search}</output>
       <button onClick={() => navigate(-1)}>Browser back</button>
+      <button onClick={() => navigate('?photo=1')}>Another photo</button>
       <button onClick={() => navigate('?here')}>Elsewhere on the page</button>
     </>
   );
@@ -221,6 +222,16 @@ describe('PhotosView: what there is', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('keeps new photos and their captions when one is opened by its address', async () => {
+    renderView();
+    await screen.findByRole('button', { name: /Photo 1/ });
+    await userEvent.upload(screen.getByLabelText('Photos to add'), file());
+    await userEvent.type(await screen.findByRole('textbox', { name: /caption/i }), 'On the beach');
+    fireEvent.click(screen.getByText('Another photo'));
+    expect(screen.getByRole('textbox', { name: /caption/i })).toHaveValue('On the beach');
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
   it('says when the one in the address is not there', async () => {
     renderView('?photo=99');
     expect(await screen.findByText("That one couldn't be found. It may have been deleted.")).toBeInTheDocument();
@@ -326,6 +337,17 @@ describe('PhotosView: changing', () => {
     await waitFor(() => expect(tileNames()).toEqual(['Zoomies', 'Photo 1']));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByText(/couldn't be found/)).not.toBeInTheDocument();
+  });
+
+  it('stays on another one that they went to while it was deleted', async () => {
+    let deleted = () => {};
+    vi.mocked(animalsApi.deleteImage).mockImplementation(() => new Promise((resolve) => { deleted = () => resolve({} as never); }));
+    const viewer = await openPhoto(/Photo 2/);
+    await userEvent.click(viewer.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(viewer.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByText('Another photo'));
+    await act(async () => deleted());
+    expect(address()).toBe('/groups/7/animals/5/photos?photo=1');
   });
 
   it('does not let them delete what others added', async () => {

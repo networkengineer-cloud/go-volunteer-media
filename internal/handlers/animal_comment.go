@@ -17,6 +17,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/telemetry"
 	"go.opentelemetry.io/otel/metric"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // sessionTimePattern matches HH:MM in 24-hour format (00:00–23:59).
@@ -96,6 +97,34 @@ func setNoteImages(note *models.AnimalComment, req AnimalCommentRequest) string 
 	return ""
 }
 
+// dropDeletedImages leaves out images that were deleted while the form was open,
+// so that they don't come back into the note as broken ones.
+func dropDeletedImages(db *gorm.DB, note models.AnimalComment, req *AnimalCommentRequest) error {
+	sent := []string{req.ImageURL}
+	if req.ImageURLs != nil {
+		sent = *req.ImageURLs
+	}
+	if len(sent) == 0 || (len(sent) == 1 && sent[0] == "") {
+		return nil
+	}
+	var deleted []string
+	if err := db.Unscoped().Model(&models.AnimalImage{}).
+		Where("image_url IN ? AND deleted_at IS NOT NULL", sent[:min(len(sent), maxNoteImages+1)]).
+		Pluck("image_url", &deleted).Error; err != nil {
+		return err
+	}
+	if len(deleted) == 0 {
+		return nil
+	}
+	if req.ImageURLs == nil {
+		req.ImageURL = note.ImageURL // the one it showed is gone, so nothing changes
+		return nil
+	}
+	left := slices.DeleteFunc(slices.Clone(sent), func(url string) bool { return slices.Contains(deleted, url) })
+	req.ImageURLs = &left
+	return nil
+}
+
 func storeNoteImages(note *models.AnimalComment, images []string) {
 	note.ImageURL, note.ImageURLs = "", nil
 	if len(images) > 0 {
@@ -110,14 +139,14 @@ func storeNoteImages(note *models.AnimalComment, images []string) {
 // would show a broken one. A note that had nothing else is deleted with it.
 func removeImageFromNotes(db *gorm.DB, animalID uint, url string) error {
 	var notes []models.AnimalComment
-	if err := db.Where("animal_id = ?", animalID).
+	if err := db.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("animal_id = ?", animalID).
 		Where("image_url = ? OR CAST(image_urls AS TEXT) LIKE ?", url, `%"`+url+`"%`).
 		Find(&notes).Error; err != nil {
 		return err
 	}
 	for _, note := range notes {
 		images := slices.DeleteFunc(slices.Clone(noteImages(note)), func(u string) bool { return u == url })
-		if len(images) == 0 && embedding.IsBlank(note.Content) {
+		if len(images) == 0 && embedding.IsBlank(note.Content) && note.Metadata == nil {
 			if err := db.Delete(&note).Error; err != nil {
 				return err
 			}
@@ -459,6 +488,10 @@ func CreateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 			Content:  req.Content,
 			Metadata: req.Metadata,
 		}
+		if err := dropDeletedImages(db, comment, &req); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create comment"})
+			return
+		}
 		if problem := setNoteImages(&comment, req); problem != "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": problem})
 			return
@@ -556,6 +589,10 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		// never via dangerouslySetInnerHTML, so the frontend handles XSS prevention.
 		sanitizeSessionMetadata(req.Metadata)
 
+		if err := dropDeletedImages(db, comment, &req); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update comment"})
+			return
+		}
 		// Changes a copy, so that the history below still gets the old images.
 		updated := comment
 		if problem := setNoteImages(&updated, req); problem != "" {

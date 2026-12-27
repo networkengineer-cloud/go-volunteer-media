@@ -413,11 +413,11 @@ const PhotosView: React.FC<PhotosViewProps> = ({ groupId, animal, group, onAnima
         </details>
       )}
 
-      {openTile && openTile.kind !== 'upload' && (
+      {/* One dialog at a time: a form with something in it stays, whatever the address says. */}
+      {openTile && openTile.kind !== 'upload' && !picked && !video && (
         <PhotoViewer items={viewerItems} current={openTile.key} onShow={showAnother} onClose={close} actions={actionsFor(openTile)} />
       )}
-      {/* Not before the other one is gone, which gives the focus back to the page. */}
-      {picked && !openTile && (
+      {picked && (
         <NewPhotoSheet animalName={animal.name} {...picked} onUpload={upload} onClose={() => setPicked(null)} />
       )}
       {video && (

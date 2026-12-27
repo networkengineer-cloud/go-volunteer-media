@@ -371,6 +371,17 @@ func checkTruncation(t *testing.T, f *toolFixture) {
 	if first, second := shifts.Shifts[0].Group, shifts.Shifts[8].Group; first == second {
 		t.Error("cutting off must drop the latest dates, not a whole group")
 	}
+
+	pip := handlers.CreateTestAnimal(t, f.db, f.dogs.ID, "Pip", "Dog")
+	images := models.ImageList{"/api/images/a", "/api/images/b", "/api/images/c"}
+	must(t, f.db.Create(&models.AnimalComment{AnimalID: pip.ID, UserID: f.colleague.ID, ImageURL: images[0], ImageURLs: images,
+		CreatedAt: time.Date(2026, 7, 2, 17, 0, 0, 0, time.UTC)}).Error)
+	animal, err = c.getAnimal(getAnimalInput{AnimalID: pip.ID})
+	must(t, err)
+	photos := append([]string{animal.Animal.Notes[0].Photo}, animal.Animal.Notes[0].More...)
+	if want := []string{c.link(images[0]), c.link(images[1]), c.link(images[2])}; !slices.Equal(photos, want) {
+		t.Errorf("a note's photos: got %v, want %v", photos, want)
+	}
 }
 
 func checkGroups(t *testing.T, f *toolFixture) {

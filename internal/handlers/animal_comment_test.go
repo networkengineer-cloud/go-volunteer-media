@@ -48,6 +48,7 @@ func setupAnimalCommentTestDB(t *testing.T) *gorm.DB {
 		&models.Group{},
 		&models.UserGroup{},
 		&models.Animal{},
+		&models.AnimalImage{},
 		&models.AnimalComment{},
 		&models.CommentTag{},
 	)
