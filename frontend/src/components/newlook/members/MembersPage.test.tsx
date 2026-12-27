@@ -149,6 +149,9 @@ describe('the tags of a member', () => {
     // Someone gave Lee Rides, and took Walker away.
     getMembers.mockImplementation(() => answer([member(4, 'Lee', { skill_tags: [beginner, rides] })]));
     await user.click(screen.getByRole('checkbox', { name: 'Beginner' }));
+    // Ticked by mistake, and back.
+    await user.click(screen.getByRole('checkbox', { name: 'Rides' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Rides' }));
     await user.click(screen.getByRole('button', { name: 'Save tags' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(assign).toHaveBeenCalledWith(7, 4, [rides.id]);

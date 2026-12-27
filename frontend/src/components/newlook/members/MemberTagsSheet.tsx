@@ -59,8 +59,10 @@ const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, name
         groupsApi.getUserSkillTags(groupId),
       ]);
       const now = members.find(({ user_id }) => user_id === member.user_id)?.skill_tags.map(({ id }) => id) ?? before;
-      const kept = now.filter((id) => !touched.includes(id));
-      const chosen = ticked.filter((id) => touched.includes(id));
+      // One that is back as it was is no change, unless a lost answer made it one.
+      const mine = touched.filter((id) => mayBeSaved || ticked.includes(id) !== before.includes(id));
+      const kept = now.filter((id) => !mine.includes(id));
+      const chosen = ticked.filter((id) => mine.includes(id));
       const exists = (id: number) => (tagsNow ?? []).some((tag) => tag.id === id);
       await groupsApi.assignUserSkillTags(groupId, member.user_id, [...kept, ...chosen].filter(exists));
       toast.showSuccess(`${name}'s tags are saved`);
