@@ -196,6 +196,25 @@ describe('SessionForm: a quick note that was not sent', () => {
     expect(screen.getByLabelText('Note')).toHaveValue('Ate very well');
   });
 
+  it('is not mixed up when its text was typed anew', async () => {
+    const other = (animalId: number, text: string) =>
+      storeUnsentNote(unsentNoteKey('me', animalId), { text, animalName: 'Rex', told: true, keptAt: Date.now() });
+    keep('Ate well');
+    other(6, 'Slept');
+    other(7, 'Barked');
+    onSubmit.mockRejectedValueOnce(new Error('offline'));
+    const { rerender } = render(form({ initialMode: 'quick', onFailed }));
+    type('Note', '');
+    type('Note', 'Ate well');
+    rerender(form({ initialMode: 'quick', onFailed, animalId: 6 }));
+    await submit();
+    rerender(form({ initialMode: 'quick', onFailed, animalId: 7 }));
+    expect(screen.getByLabelText('Note')).toHaveValue('Ate well');
+    await submit();
+    expect(readUnsentNote(unsentNoteKey('me', 6))?.text).toBe('Slept');
+    expect(readUnsentNote(unsentNoteKey('me', 7))?.text).toBe('Barked');
+  });
+
   it('leaves an earlier one that was not in the form', async () => {
     onSubmit.mockRejectedValueOnce(new Error('offline'));
     const { rerender } = render(form({ initialMode: 'quick', onFailed, animalId: 6 }));

@@ -129,7 +129,7 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		animalImage.UploadKey = uploadKey
 
 		if err := db.Create(&animalImage).Error; err != nil {
-			discardStoredImage(c, storageProvider, animalImage)
+			discardStoredImage(c, db, storageProvider, animalImage)
 			if answerRepeatedUpload(c, db, userIDUint, &animal.ID, uploadKey, answer) {
 				return
 			}

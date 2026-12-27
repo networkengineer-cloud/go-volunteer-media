@@ -308,7 +308,7 @@ func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Pr
 	record.UserID = userID
 	record.UploadKey = uploadKey
 	if err := db.Create(&record).Error; err != nil {
-		discardStoredImage(c, storageProvider, record)
+		discardStoredImage(c, db, storageProvider, record)
 		if answerRepeatedUpload(c, db, userID, nil, uploadKey, answer) {
 			return
 		}
@@ -365,9 +365,15 @@ func answerRepeatedUpload(c *gin.Context, db *gorm.DB, userID uint, animalID *ui
 	return true
 }
 
-// discardStoredImage removes what storeImage stored for a record that isn't kept.
-func discardStoredImage(c *gin.Context, storageProvider storage.Provider, record models.AnimalImage) {
+// discardStoredImage removes what storeImage stored for a record that couldn't be
+// saved. Not if it is there after all, because only the database's answer got
+// lost, or if that can't be told.
+func discardStoredImage(c *gin.Context, db *gorm.DB, storageProvider storage.Provider, record models.AnimalImage) {
 	if record.StorageProvider != storage.ProviderAzure || record.BlobIdentifier == "" {
+		return
+	}
+	var saved int64
+	if err := db.Unscoped().Model(&models.AnimalImage{}).Where("image_url = ?", record.ImageURL).Count(&saved).Error; err != nil || saved > 0 {
 		return
 	}
 	if err := storageProvider.DeleteImage(c.Request.Context(), record.BlobIdentifier); err != nil {

@@ -371,6 +371,7 @@ export function useSessionForm({
     }
     ownQuickNote.current = null;
     otherQuickNote.current = null;
+    broughtBack.current = null;
   };
   // Before it is painted, so that the field isn't empty at first.
   useLayoutEffect(() => {
@@ -381,6 +382,7 @@ export function useSessionForm({
     const kept = mode === 'quick' ? readUnsentNote(quickNoteKey) : null;
     if (!kept && !isOthers) return;
     ownQuickNote.current = kept && quickNoteKey;
+    otherQuickNote.current = null;
     broughtBack.current = kept && kept.text;
     setCommentText(kept?.text ?? '');
     // Not again when they erase it.

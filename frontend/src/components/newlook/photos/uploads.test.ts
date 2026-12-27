@@ -211,6 +211,55 @@ describe('keeping on the device', () => {
   });
 });
 
+describe('the photos of a note being sent', () => {
+  const photo = (id: string) => ({ id, picture: { blob: new Blob(['x']), width: 4, height: 3 }, caption: '', asMain: false });
+
+  it('are kept and held until they are sent', async () => {
+    const release = vi.fn();
+    kept.holdPhoto.mockResolvedValue(release);
+    await uploads.keepWhileSending(target, [photo('a'), photo('b')]);
+    expect(kept.keepPhoto.mock.calls.map(([{ id }]) => id)).toEqual(['a', 'b']);
+    await uploads.forgetSent(['a']);
+    expect(kept.forgetPhoto.mock.calls).toEqual([['a']]);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('stay held when they are listed as failed, and are not listed while being sent', async () => {
+    const release = vi.fn();
+    kept.holdPhoto.mockResolvedValue(release);
+    await uploads.keepWhileSending(target, [photo('a')]);
+    const list = mine();
+    kept.keptPhotos.mockResolvedValue([{ ...target, ...photo('a'), width: 4, height: 3, addedAt: 1, data: new ArrayBuffer(1) }]);
+    await act(() => uploads.restoreUploads('me'));
+    expect(list.current).toEqual([]);
+
+    await act(() => uploads.addFailedUploads(target, [photo('a')], 'The connection dropped.'));
+    expect(statuses(list)).toHaveLength(1);
+    expect(kept.holdPhoto).toHaveBeenCalledOnce();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('do not hold up the note when the storage does not answer, and leave no copy later', async () => {
+    let answer = () => {};
+    kept.keepPhoto.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(true); }));
+    vi.useFakeTimers();
+    try {
+      let goesOn = false;
+      uploads.keepWhileSending(target, [photo('a')]).then(() => { goesOn = true; });
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(goesOn).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(goesOn).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    await uploads.forgetSent(['a']);
+    kept.forgetPhoto.mockClear();
+    answer();
+    await waitFor(() => expect(kept.forgetPhoto).toHaveBeenCalledWith('a'));
+  });
+});
+
 describe('restoreUploads', () => {
   const stored = (id: string, addedAt: number): KeptPhoto => ({
     ...target, id, addedAt, caption: id, asMain: false, width: 30, height: 40, data: new ArrayBuffer(1),

@@ -225,3 +225,37 @@ func TestUploadAgainWithTheSameKey(t *testing.T) {
 	code, _ := send(UploadAnimalImageSimple(db, provider), user.ID, "photo-animal")
 	assert.Equal(t, http.StatusConflict, code, "it was used for an animal")
 }
+
+// blobStorage counts what is left of what was stored.
+type blobStorage struct {
+	mockStorageProvider
+	deleted []string
+}
+
+func (b *blobStorage) DeleteImage(_ context.Context, identifier string) error {
+	b.deleted = append(b.deleted, identifier)
+	return nil
+}
+
+func TestDiscardStoredImage(t *testing.T) {
+	db := SetupTestDB(t)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	image := func(name string) models.AnimalImage {
+		return models.AnimalImage{ImageURL: "/api/images/" + name, StorageProvider: storage.ProviderAzure, BlobIdentifier: name}
+	}
+	blobs := &blobStorage{}
+
+	discardStoredImage(c, db, blobs, image("refused"))
+	assert.Equal(t, []string{"refused"}, blobs.deleted)
+
+	// The database saved it, and only its answer got lost.
+	saved := image("saved")
+	require.NoError(t, db.Create(&saved).Error)
+	discardStoredImage(c, db, blobs, image("saved"))
+
+	unreachable, cancel := context.WithCancel(context.Background())
+	cancel()
+	discardStoredImage(c, db.WithContext(unreachable), blobs, image("unknown"))
+	assert.Equal(t, []string{"refused"}, blobs.deleted)
+}

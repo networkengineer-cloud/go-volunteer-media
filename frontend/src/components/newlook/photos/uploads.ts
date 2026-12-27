@@ -150,6 +150,7 @@ async function sendAll() {
 async function add(target: PhotoTarget, photos: NewPhoto[], changes: Partial<Upload>) {
   const added = photos.filter(({ id }) => !id || !find(id)).map(({ id = newUploadId(), picture, caption, asMain }): Upload => {
     files.set(id, picture.blob);
+    ofNotes.delete(id);
     tokens.set(id, localStorage.getItem('token'));
     return {
       ...target, id, caption, asMain, width: picture.width, height: picture.height, addedAt: Date.now(),
@@ -178,23 +179,38 @@ export const addUploads = (target: PhotoTarget, photos: NewPhoto[]) => add(targe
 export const addFailedUploads = (target: PhotoTarget, photos: NewPhoto[], problem: string, told = true) =>
   add(target, photos, { status: 'failed', problem, told });
 
+// Those of notes that are being sent.
+const ofNotes = new Set<string>();
+// Some browsers' storage doesn't answer at times. The note is sent all the same.
+const KEEPING_MS = 2000;
+
 // Keeps the photos that go with a note while it is being sent: the app may be
 // closed meanwhile, or their login end, which leaves no time to keep them then.
 // They are found again as uploads that failed. Until then this tab holds them, for
 // addFailedUploads to take over or forgetSent to end.
 export async function keepWhileSending(target: PhotoTarget, photos: (NewPhoto & { id: string })[]) {
-  for (const { id, picture, caption, asMain } of photos) {
-    try {
-      await hold(id);
-      const { blob, width, height } = picture;
-      await keepPhoto({ ...target, id, caption, asMain, width, height, addedAt: Date.now(), data: await blob.arrayBuffer() });
-    } catch (error) {
-      console.error("Couldn't keep the photo on this device:", error); // the note is sent all the same
+  photos.forEach(({ id }) => ofNotes.add(id));
+  const keepAll = async () => {
+    for (const { id, picture, caption, asMain } of photos) {
+      const isNeeded = () => ofNotes.has(id) || files.has(id);
+      try {
+        if (!isNeeded()) continue; // sent before its turn came
+        await hold(id);
+        const { blob, width, height } = picture;
+        await keepPhoto({ ...target, id, caption, asMain, width, height, addedAt: Date.now(), data: await blob.arrayBuffer() });
+      } catch (error) {
+        console.error("Couldn't keep the photo on this device:", error);
+      }
+      if (!isNeeded()) await forgetSent([id]);
     }
-  }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([keepAll(), new Promise((resolve) => { timer = setTimeout(resolve, KEEPING_MS); })]);
+  clearTimeout(timer);
 }
 
 export async function forgetSent(ids: string[]) {
+  ids.forEach((id) => ofNotes.delete(id));
   for (const id of ids) {
     await forgetPhoto(id);
     letGo(id);

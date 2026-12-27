@@ -232,6 +232,8 @@ describe('NoteSheet: photos of a new note', () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect(shown()).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Save note' })).toBeEnabled();
+    // It is in the form, so not also on the photos page after a reload.
+    expect(forgetPhoto).toHaveBeenCalledWith(vi.mocked(animalsApi.uploadImageToGallery).mock.calls[0][4]?.uploadKey);
 
     await save();
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
