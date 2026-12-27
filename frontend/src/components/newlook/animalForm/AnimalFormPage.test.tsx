@@ -8,8 +8,10 @@ import { ToastProvider } from '../../../contexts/ToastContext';
 import UnsavedScripts from '../animal/UnsavedScripts';
 import { makePicture } from '../photos/picture';
 import AnimalFormPage from './AnimalFormPage';
+import DeleteAnimal from './DeleteAnimal';
 
 vi.mock('../../../hooks/useShelterTimeZone', () => ({ useShelterTimeZone: () => 'America/Chicago' }));
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 1, public_id: 'me' } }) }));
 vi.mock('../photos/picture', async (importOriginal) => ({ ...(await importOriginal<typeof import('../photos/picture')>()), makePicture: vi.fn() }));
 vi.mock('../../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/client')>();
@@ -31,7 +33,8 @@ vi.mock('../../../api/client', async (importOriginal) => {
 const TODAY = '2026-12-16';
 
 const answer = <T,>(data: T) => Promise.resolve({ data }) as never;
-const refuse = () => Promise.reject({ isAxiosError: true }) as never;
+const refuse = () => Promise.reject({ isAxiosError: true, response: { status: 400, data: {} } }) as never;
+const dropConnection = () => Promise.reject({ isAxiosError: true }) as never;
 const animal = (more: Partial<Animal> = {}) =>
   ({
     id: 5, group_id: 7, name: 'Juniper', species: 'Dog', breed: 'Shepherd mix', age: 3, estimated_birth_date: '2023-06-10T00:00:00Z',
@@ -235,7 +238,7 @@ describe('AnimalFormPage: adding', () => {
     await click('Use 2 scripts');
     await click('Add animal');
     await waitFor(() => expect(address()).toBe('/groups/7/animals/31/view'));
-    expect(JSON.parse(screen.getByTestId('state').textContent!)).toEqual({ unsavedScripts: [1, 2] });
+    expect(JSON.parse(screen.getByTestId('state').textContent!)).toEqual({ unsavedScripts: { by: 'me', ids: [1, 2] } });
     expect(screen.queryByText(/wasn't added|weren't saved/)).not.toBeInTheDocument();
     expect(animalsApi.delete).not.toHaveBeenCalled();
   });
@@ -255,6 +258,50 @@ describe('AnimalFormPage: adding', () => {
     await click('Try again');
     await waitFor(() => expect(address()).toBe('/groups/7?view=animals'));
     expect(animalsApi.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not add the animal again when only the answer was lost', async () => {
+    vi.mocked(animalsApi.create).mockImplementation(() => {
+      stored = inQuarantine(TODAY, '2026-12-28', { id: 31, arrival_date: TODAY });
+      vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8 }), stored] }));
+      return dropConnection();
+    });
+    vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8 })] }));
+    await renderForm();
+    await type(/^Name/, 'Juniper');
+    await pickStatus('bite_quarantine');
+    await type(/^What happened/, 'Nipped.');
+    await click('Choose scripts');
+    await userEvent.click(dialog(/Choose scripts/).getByRole('checkbox', { name: /Leash walking/ }));
+    await click('Use 1 script');
+    await click('Add animal');
+    expect(await screen.findByText("It isn't clear whether Juniper was added.")).toBeInTheDocument();
+    await click('Try again');
+    await waitFor(() => expect(address()).toBe('/groups/7?view=animals'));
+    expect(animalsApi.create).toHaveBeenCalledTimes(1);
+    expect(animalCommentsApi.create).toHaveBeenCalledTimes(1);
+    expect(scriptsApi.setAnimalScripts).toHaveBeenCalledWith(7, 31, [1]);
+  });
+
+  it('adds the animal on another try when it never arrived', async () => {
+    vi.mocked(animalsApi.create).mockImplementationOnce(dropConnection);
+    await renderForm();
+    await type(/^Name/, 'Juniper');
+    await click('Add animal');
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(address()).toBe('/groups/7?view=animals'));
+    expect(animalsApi.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a bite date after today', async () => {
+    await renderForm();
+    await type(/^Name/, 'Juniper');
+    await pickStatus('bite_quarantine');
+    await type(/^What happened/, 'Nipped.');
+    setDate(/^Bite date/, '2027-03-01');
+    await click('Add animal');
+    expect(screen.getByRole('alert')).toHaveTextContent("This date can't be later than today.");
+    expect(animalsApi.create).not.toHaveBeenCalled();
   });
 
   it('adds once for a double click', async () => {
@@ -395,6 +442,43 @@ describe('AnimalFormPage: editing', () => {
     expect(vi.mocked(animalCommentsApi.create).mock.calls[1]).toEqual(vi.mocked(animalCommentsApi.create).mock.calls[0]);
   });
 
+  it('writes a late note as the form has it by then, and never twice', async () => {
+    vi.mocked(animalCommentsApi.create).mockImplementationOnce(refuse).mockImplementationOnce(refuse);
+    await edit();
+    await pickStatus('bite_quarantine');
+    await type(/^What happened/, 'Nipped a hand.');
+    await save();
+    await screen.findByRole('alert');
+    await type(/^What happened/, ' No blood.');
+    await click('Try again');
+    await waitFor(() => expect(animalCommentsApi.create).toHaveBeenCalledTimes(2));
+    const content = vi.mocked(animalCommentsApi.create).mock.calls[1][2];
+    expect(content).toContain('Nipped a hand. No blood.');
+    // It did arrive that time.
+    vi.mocked(animalCommentsApi.getAll).mockImplementation(() => answer({ comments: [{ content }], total: 1 }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await saved();
+    expect(animalCommentsApi.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks what the server has after a lost answer, before leaving a change out', async () => {
+    vi.mocked(animalsApi.update).mockImplementationOnce(() => {
+      stored = inQuarantine(TODAY, '2026-12-28');
+      return dropConnection();
+    });
+    await edit();
+    await pickStatus('bite_quarantine');
+    await type(/^What happened/, 'Nipped.');
+    await save();
+    expect(await screen.findByText("It isn't clear whether Juniper was saved.")).toBeInTheDocument();
+    await pickStatus('available');
+    await save();
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'End bite quarantine?' })).getByRole('button', { name: 'End quarantine' }));
+    await saved();
+    expect(vi.mocked(animalsApi.update).mock.calls[1][2]).toMatchObject({ status: 'available', quarantine_end_date: TODAY });
+    expect(vi.mocked(animalCommentsApi.create).mock.calls[0][2]).toContain('Nipped.');
+  });
+
   it('asks before taking an animal out of Archived', async () => {
     stored = animal({ status: 'archived' });
     await edit();
@@ -437,6 +521,25 @@ describe('AnimalFormPage: editing', () => {
   });
 });
 
+describe('AnimalFormPage: leaving while something is sent', () => {
+  it('does not go to the animals once a delete is done', async () => {
+    const onDeleted = vi.fn();
+    let finish = () => {};
+    vi.mocked(animalsApi.delete).mockImplementation(() => new Promise((resolve) => { finish = () => resolve({} as never); }) as never);
+    const { unmount } = render(
+      <MemoryRouter>
+        <ToastProvider><DeleteAnimal groupId={7} animal={animal()} onDeleted={onDeleted} /></ToastProvider>
+      </MemoryRouter>,
+    );
+    await click('Delete Juniper');
+    await userEvent.click(dialog('Delete Juniper?').getByRole('button', { name: 'Delete Juniper' }));
+    unmount();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+});
+
 describe('AnimalFormPage: ending a quarantine', () => {
   const sheet = () => dialog('End bite quarantine?');
   const leave = async (start = '2026-12-01', end = '2026-12-11') => {
@@ -470,6 +573,14 @@ describe('AnimalFormPage: ending a quarantine', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     await saved();
     expect(vi.mocked(animalsApi.update).mock.calls[1][2]).toMatchObject({ quarantine_end_date: '2026-12-09' });
+  });
+
+  it('refuses an end after today', async () => {
+    await leave();
+    fireEvent.change(sheet().getByLabelText('Quarantine ended'), { target: { value: '2027-01-04' } });
+    await userEvent.click(sheet().getByRole('button', { name: 'End quarantine' }));
+    expect(sheet().getByRole('alert')).toHaveTextContent("This date can't be later than today.");
+    expect(animalsApi.update).not.toHaveBeenCalled();
   });
 
   it('refuses an end before the bite date', async () => {

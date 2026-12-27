@@ -129,6 +129,7 @@ export function problemsOf(draft: AnimalDraft, saved: AnimalDraft, today: string
   if (draft.arrival > today && draft.arrival !== saved.arrival) problems.arrival = "This date can't be later than today.";
   if (inQuarantine(draft)) {
     if (!draft.biteDate) problems.biteDate = 'Enter the date of the bite.';
+    else if (draft.biteDate > today && draft.biteDate !== saved.biteDate) problems.biteDate = "This date can't be later than today.";
     else if (draft.quarantineEnd && draft.quarantineEnd < draft.biteDate) problems.quarantineEnd = "It can't end before the bite date.";
     if (entersQuarantine(draft, saved) && !draft.whatHappened.trim()) problems.whatHappened = 'Write what happened.';
   }

@@ -5,6 +5,7 @@ import { useToast } from '../../../hooks/useToast';
 import BottomSheet from '../BottomSheet';
 import { problemOf } from '../problemOf';
 import { useIsDesktop } from '../useIsDesktop';
+import { useIsOpen } from '../useIsOpen';
 import { useLoad } from '../useLoad';
 
 interface DeleteAnimalProps {
@@ -16,6 +17,7 @@ interface DeleteAnimalProps {
 const DeleteAnimal: React.FC<DeleteAnimalProps> = ({ groupId, animal, onDeleted }) => {
   const toast = useToast();
   const isDesktop = useIsDesktop();
+  const isOpen = useIsOpen();
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { id, name, image_count: photos = 0, video_count: videos = 0 } = animal;
@@ -36,7 +38,7 @@ const DeleteAnimal: React.FC<DeleteAnimalProps> = ({ groupId, animal, onDeleted 
     try {
       await animalsApi.delete(groupId, id);
       toast.showSuccess(`${name} is deleted`);
-      onDeleted();
+      if (isOpen.current) onDeleted();
     } catch (error) {
       console.error('Failed to delete the animal:', error);
       toast.showError(problemOf(error, `Couldn't delete ${name}. Please try again.`));

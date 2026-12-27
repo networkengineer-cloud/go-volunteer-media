@@ -251,6 +251,13 @@ describe('AnimalPage: past quarantines', () => {
     expect(line).toHaveFocus();
   });
 
+  it('counts one that was still going on at arrival with this stay', async () => {
+    withPast(incident(1, '2026-10-20', '2026-10-30'));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /past quarantine/ }));
+    expect(within(screen.getByRole('dialog')).getByRole('listitem')).toHaveTextContent(/10 days$/);
+  });
+
   it('says when the end is not known, and when it was an earlier stay', async () => {
     withPast(incident(1, '2026-11-03', null), incident(2, '2025-05-06', null), incident(3, '2026-11-01', '2026-11-01'), incident(4, '2026-10-30', '2026-10-31'));
     renderPage();
@@ -520,6 +527,24 @@ describe('AnimalPage: logging sessions', () => {
     expect(await screen.findByText('Lobby walk')).toBeInTheDocument();
     expect(screen.queryByText(/saved for Juniper/)).not.toBeInTheDocument();
     expect(screen.queryByText(/just now/)).not.toBeInTheDocument();
+  });
+
+  it('offers scripts that were not saved only to who picked them', async () => {
+    const open = () => render(
+      <MemoryRouter initialEntries={[{ pathname: '/groups/7/animals/5/view', state: { unsavedScripts: { by: 'someone-else', ids: [1] } } }]}>
+        <ToastProvider>
+          <Routes><Route path="/groups/7/animals/:id/view" element={<Page />} /></Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    account.isAdmin = true;
+    const { unmount } = open();
+    await screen.findByText('Note 1');
+    expect(screen.queryByText(/scripts you chose weren't saved/)).not.toBeInTheDocument();
+    unmount();
+    account.user = { id: 3, public_id: 'someone-else', username: 'other' };
+    open();
+    expect(await screen.findByText(/scripts you chose weren't saved/)).toBeInTheDocument();
   });
 
   it('brings a new note to the top from a filtered page, and closes the message', async () => {

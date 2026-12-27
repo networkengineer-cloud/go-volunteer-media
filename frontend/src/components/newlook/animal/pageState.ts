@@ -4,6 +4,6 @@ import type { FormMode } from '../../../hooks/useSessionForm';
 export interface AnimalPageState {
   // The note that was just saved.
   saved?: { noteId: number; mode: FormMode };
-  // Picked for a new animal, which was saved without them.
-  unsavedScripts?: number[];
+  // Picked for a new animal, which was saved without them, and by whom.
+  unsavedScripts?: { by?: string; ids: number[] };
 }

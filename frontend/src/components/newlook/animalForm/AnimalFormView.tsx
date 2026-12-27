@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { animalTagsApi, scriptsApi } from '../../../api/client';
 import type { Animal, Group } from '../../../api/client';
+import { useAuth } from '../../../hooks/useAuth';
 import { useShellTitle } from '../../../hooks/useShellTitle';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { useToast } from '../../../hooks/useToast';
@@ -11,17 +12,18 @@ import type { AnimalPageState } from '../animal/pageState';
 import { whyNot } from '../photos/uploads';
 import { useGoBack } from '../useGoBack';
 import { useIsDesktop } from '../useIsDesktop';
+import { useIsOpen } from '../useIsOpen';
 import { useLoad } from '../useLoad';
 import AboutSection from './AboutSection';
 import BasicsSection from './BasicsSection';
 import DeleteAnimal from './DeleteAnimal';
-import { CHECKED_FIELDS, draftOf, EMPTY_DRAFT, leavesQuarantine, problemsOf, withStatus } from './draft';
+import { CHECKED_FIELDS, draftOf, EMPTY_DRAFT, entersQuarantine, leavesQuarantine, problemsOf, withStatus } from './draft';
 import type { AnimalDraft } from './draft';
 import EndQuarantineSheet from './EndQuarantineSheet';
 import Notice from './Notice';
 import PhotoSection from './PhotoSection';
 import ProtocolSection from './ProtocolSection';
-import { saveAnimal, whatFailed } from './saveAnimal';
+import { findOut, saveAnimal, Unanswered, whatFailed } from './saveAnimal';
 import type { SaveResult } from './saveAnimal';
 import ScriptsSection from './ScriptsSection';
 import { fieldId } from './sectionProps';
@@ -36,6 +38,7 @@ interface AnimalFormViewProps {
 }
 
 const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal }) => {
+  const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const goBack = useGoBack();
@@ -45,7 +48,7 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
   // What the server has, to compare with.
   const [saved, setSaved] = useState(() => (animal ? draftOf(animal) : EMPTY_DRAFT));
   const [draft, setDraft] = useState(saved);
-  const [noteDue, setNoteDue] = useState<string>();
+  const [noteDue, setNoteDue] = useState(false);
   const [showProblems, setShowProblems] = useState(false);
   const [ending, setEnding] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -53,13 +56,10 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
   const [failure, setFailure] = useState<{ title: string; text: string; endedOn?: string } | null>(null);
   const isSaving = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const isOpen = useRef(true);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
+  const isOpen = useIsOpen();
+  // Of a new animal that turned out to be added, though the answer was lost.
+  const addedId = useRef<number>(undefined);
+  const unanswered = useRef<Unanswered>(null);
 
   // Tags and scripts can be added in another tab meanwhile.
   const [listsVersion, setListsVersion] = useState(0);
@@ -84,6 +84,12 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
   const problems = showProblems ? problemsOf(draft, saved, today) : {};
   const sectionProps = { draft, saved, problems, today, change };
 
+  // Only when staying on the page, or a double click could save again on the way out.
+  const letGo = () => {
+    isSaving.current = false;
+    setSaving(false);
+  };
+
   const added = ({ animalId, failed }: SaveResult) => {
     const name = draft.name.trim();
     if (failed.length === 0) {
@@ -97,7 +103,7 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
     if (!isOpen.current) return;
     navigate(`/groups/${groupId}/animals/${animalId}/view`, {
       replace: true,
-      state: (others.length < failed.length ? { unsavedScripts: draft.scriptIds } : {}) satisfies AnimalPageState,
+      state: (others.length < failed.length ? { unsavedScripts: { by: user?.public_id, ids: draft.scriptIds } } : {}) satisfies AnimalPageState,
     });
   };
 
@@ -119,8 +125,10 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
     const protocolFailed = failed.some(({ part }) => part === 'protocol document');
     setDraft({ ...now, tagIds, scriptIds, protocol: protocolFailed ? protocol : now.protocol });
     setFailure({ title: text, text: 'Your other changes are saved.' });
+    letGo();
   };
 
+  // `endedOn` is the day the quarantine ended, once that was asked.
   const save = async (endedOn?: string) => {
     if (isSaving.current || uploading) return;
     const found = problemsOf(draft, saved, today);
@@ -128,28 +136,49 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
     setShowProblems(true);
     setFailure(null);
     if (first) {
+      setEnding(false);
       formRef.current?.querySelector<HTMLElement>(`#${fieldId(first)}`)?.focus();
       return;
     }
-    if (leavesQuarantine(draft, saved) && !endedOn) {
-      setEnding(true);
-      return;
-    }
-    setEnding(false);
     isSaving.current = true;
     setSaving(true);
+    const name = draft.name.trim();
     try {
-      const result = await saveAnimal(draft, saved, { groupId, animalId: animal?.id, today, endedOn, noteDue });
+      let from = saved;
+      let due = noteDue;
+      if (unanswered.current) {
+        const now = await findOut(unanswered.current, saved, groupId, animal?.id ?? addedId.current);
+        unanswered.current = null;
+        addedId.current = now.animalId;
+        from = now.saved;
+        due = due || entersQuarantine(from, saved);
+        setSaved(from);
+        setNoteDue(due);
+      }
+      if (leavesQuarantine(draft, from) && !endedOn) {
+        if (isOpen.current) setEnding(true);
+        letGo();
+        return;
+      }
+      setEnding(false);
+      const result = await saveAnimal(draft, from, { groupId, animalId: animal?.id ?? addedId.current, today, endedOn, noteDue: due });
       if (isNew) added(result);
       else changed(result);
     } catch (error) {
       console.error('Failed to save the animal:', error);
-      const text = `${draft.name.trim()} wasn't ${isNew ? 'added' : 'saved'}.`;
-      if (isOpen.current) setFailure({ title: text, text: whyNot(error), endedOn });
-      else toast.showError(`${text} ${whyNot(error)}`);
+      setEnding(false);
+      const verb = isNew ? 'added' : 'saved';
+      let title = `${name} wasn't ${verb}.`;
+      let text = whyNot(error);
+      if (error instanceof Unanswered) {
+        unanswered.current = error;
+        title = `It isn't clear whether ${name} was ${verb}.`;
+        text = `${error.why} Try again to make sure.${isNew ? " It won't be added twice." : ''}`;
+      }
+      if (isOpen.current) setFailure({ title, text, endedOn });
+      else toast.showError(`${title} ${error instanceof Unanswered ? error.why : text}`);
+      letGo();
     }
-    isSaving.current = false;
-    setSaving(false);
   };
 
   const cancel = () => goBack(animal ? `/groups/${groupId}/animals/${animal.id}/view` : groupViewPath(groupId, 'animals'));

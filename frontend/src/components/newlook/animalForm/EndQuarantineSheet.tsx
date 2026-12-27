@@ -20,7 +20,10 @@ const EndQuarantineSheet: React.FC<EndQuarantineSheetProps> = ({ draft, saved, t
   const [endedOn, setEndedOn] = useState(planned && planned <= today ? planned : today);
   const [showProblem, setShowProblem] = useState(false);
   const name = draft.name.trim();
-  const problem = !endedOn ? 'Enter the day it ended.' : endedOn < saved.biteDate ? "It can't end before the bite date." : undefined;
+  const problem = !endedOn ? 'Enter the day it ended.'
+    : endedOn < saved.biteDate ? "It can't end before the bite date."
+    : endedOn > today ? "This date can't be later than today."
+    : undefined;
 
   return (
     <BottomSheet

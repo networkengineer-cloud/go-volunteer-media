@@ -5,6 +5,7 @@ import { useToast } from '../../../hooks/useToast';
 import { changeScripts } from '../animalForm/saveAnimal';
 import { CloseIcon, WarningIcon } from '../icons';
 import { whyNot } from '../photos/uploads';
+import { useIsOpen } from '../useIsOpen';
 
 interface UnsavedScriptsProps {
   groupId: number;
@@ -17,6 +18,7 @@ interface UnsavedScriptsProps {
 // After adding an animal whose scripts didn't go through. The animal is fine.
 const UnsavedScripts: React.FC<UnsavedScriptsProps> = ({ groupId, animal, scriptIds, onChanged, onClose }) => {
   const toast = useToast();
+  const isOpen = useIsOpen();
   const [saving, setSaving] = useState(false);
 
   // Someone may have chosen them here meanwhile.
@@ -27,8 +29,10 @@ const UnsavedScripts: React.FC<UnsavedScriptsProps> = ({ groupId, animal, script
     setSaving(true);
     try {
       await changeScripts(groupId, animal.id, missing, []);
-      onChanged((await animalsApi.getById(groupId, animal.id)).data);
+      const { data } = await animalsApi.getById(groupId, animal.id);
       toast.showSuccess('Scripts saved');
+      if (!isOpen.current) return;
+      onChanged(data);
       onClose();
     } catch (error) {
       console.error('Failed to save the scripts:', error);

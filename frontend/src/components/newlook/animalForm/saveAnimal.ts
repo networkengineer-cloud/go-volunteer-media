@@ -1,7 +1,8 @@
+import axios from 'axios';
 import { animalCommentsApi, animalsApi, animalTagsApi, commentTagsApi, scriptsApi } from '../../../api/client';
-import { formatCalendarDate } from '../../../utils/dateUtils';
+import { calculateQuarantineEndDateISO, formatCalendarDate } from '../../../utils/dateUtils';
 import { whyNot } from '../photos/uploads';
-import { entersQuarantine, inQuarantine, requestOf, withoutQuarantine } from './draft';
+import { draftOf, entersQuarantine, inQuarantine, requestOf, withoutQuarantine } from './draft';
 import type { AnimalDraft } from './draft';
 
 export type Part = 'tags' | 'protocol document' | 'note about the bite' | 'scripts';
@@ -11,8 +12,45 @@ export interface SaveResult {
   // What is on the server now.
   saved: AnimalDraft;
   failed: { part: Part; why: string }[];
-  // The note that still has to be written.
-  noteDue?: string;
+  // The note about the bite still has to be written.
+  noteDue: boolean;
+}
+
+// The animal was sent, but nobody knows whether it arrived: the connection dropped
+// before the answer. Look with findOut before sending it again, as adding it twice
+// would also email the group about a quarantine twice.
+export class Unanswered extends Error {
+  readonly why: string;
+  // For a new one, the name and the animals that had it before.
+  readonly added?: { name: string; before: number[] };
+
+  constructor(error: unknown, added?: Unanswered['added']) {
+    super('The animal may have been saved', { cause: error });
+    this.why = whyNot(error);
+    this.added = added;
+  }
+}
+
+async function send<T>(request: () => Promise<T>, added?: Unanswered['added']): Promise<T> {
+  try {
+    return await request();
+  } catch (error) {
+    const isUnanswered = axios.isAxiosError(error) && (!error.response || error.response.status >= 500);
+    throw isUnanswered ? new Unanswered(error, added) : error;
+  }
+}
+
+const sameName = async (groupId: number, name: string) => (await animalsApi.checkDuplicates(groupId, name)).data.animals.map(({ id }) => id);
+
+// What became of an animal that was sent without an answer. Its id is undefined
+// when it wasn't added. The parts with requests of their own weren't sent yet.
+export async function findOut({ added }: Unanswered, saved: AnimalDraft, groupId: number, animalId?: number) {
+  const id = added ? (await sameName(groupId, added.name)).find((other) => !added.before.includes(other)) : animalId;
+  if (id === undefined) return { animalId: id, saved };
+  const now = draftOf((await animalsApi.getById(groupId, id)).data);
+  if (now.imageUrl && now.imageUrl !== saved.imageUrl) await markMainPhoto(groupId, id, now.imageUrl);
+  const { tagIds, scriptIds, protocol } = saved;
+  return { animalId: id, saved: { ...now, tagIds, scriptIds, protocol } };
 }
 
 // Adds and takes away scripts on top of what the animal has now, as someone may
@@ -26,13 +64,18 @@ export async function changeScripts(groupId: number, animalId: number, added: nu
   await scriptsApi.setAnimalScripts(groupId, animalId, ids);
 }
 
-const biteNote = ({ biteDate, whatHappened }: AnimalDraft, end?: string) =>
+const biteNote = ({ biteDate, quarantineEnd, whatHappened }: AnimalDraft) =>
   '🚨 BITE QUARANTINE\n\n' +
   `Quarantine Start: ${formatCalendarDate(biteDate, 'long')}\n` +
-  `Quarantine End: ${formatCalendarDate(end, 'long')}\n\n` +
+  `Quarantine End: ${formatCalendarDate(quarantineEnd || calculateQuarantineEndDateISO(biteDate), 'long')}\n\n` +
   `Incident Details:\n${whatHappened}`;
 
-async function writeNote(groupId: number, animalId: number, content: string) {
+async function writeNote(groupId: number, animalId: number, content: string, isRetry: boolean) {
+  if (isRetry) {
+    // Only the answer may have been lost.
+    const { data: { comments } } = await animalCommentsApi.getAll(groupId, animalId, { limit: 20, order: 'desc' });
+    if (comments.some((comment) => comment.content === content)) return;
+  }
   const { data: tags } = await commentTagsApi.getAll(groupId);
   const behavior = tags.find(({ name }) => name.toLowerCase() === 'behavior');
   await animalCommentsApi.create(groupId, animalId, content, undefined, behavior ? [behavior.id] : []);
@@ -59,23 +102,28 @@ interface Options {
   today: string;
   // When the quarantine ended, if this save ends it.
   endedOn?: string;
-  noteDue?: string;
+  // From an earlier try.
+  noteDue?: boolean;
 }
 
 // Saves what is different from `saved`. It throws when the animal itself can't be
-// saved. After that, one part that fails doesn't stop the others.
-export async function saveAnimal(draft: AnimalDraft, saved: AnimalDraft, { groupId, animalId, today, endedOn, noteDue }: Options): Promise<SaveResult> {
+// saved, or an Unanswered when that isn't known. After that, one part that fails doesn't stop the others.
+export async function saveAnimal(draft: AnimalDraft, saved: AnimalDraft, { groupId, animalId, today, endedOn, noteDue = false }: Options): Promise<SaveResult> {
   const isNew = animalId === undefined;
   const request = requestOf(draft, saved, today, isNew, endedOn);
   const isChanged = JSON.stringify(request) !== JSON.stringify(requestOf(saved, saved, today, isNew));
-  let id = animalId;
-  if (id === undefined) id = (await animalsApi.create(groupId, request)).data.id;
-  else if (isChanged) await animalsApi.update(groupId, id, request);
-  const savedId = id;
+  let savedId = animalId ?? 0;
+  if (animalId === undefined) {
+    const name = draft.name.trim();
+    const added = { name, before: await sameName(groupId, name) };
+    savedId = (await send(() => animalsApi.create(groupId, request), added)).data.id;
+  } else if (isChanged) {
+    await send(() => animalsApi.update(groupId, animalId, request));
+  }
 
   const { tagIds, scriptIds, protocol } = saved;
-  let now: AnimalDraft = { ...(inQuarantine(draft) ? draft : withoutQuarantine(draft)), tagIds, scriptIds, protocol };
-  let note = entersQuarantine(draft, saved) ? biteNote(draft, request.quarantine_end_date) : noteDue;
+  let needsNote = noteDue || entersQuarantine(draft, saved);
+  let now: AnimalDraft = { ...(inQuarantine(draft) || needsNote ? draft : withoutQuarantine(draft)), tagIds, scriptIds, protocol };
   const failed: SaveResult['failed'] = [];
   const attempt = async (part: Part, work: () => Promise<void>) => {
     try {
@@ -105,11 +153,10 @@ export async function saveAnimal(draft: AnimalDraft, saved: AnimalDraft, { group
       now = { ...now, protocol: null };
     });
   }
-  if (note) {
-    const content = note;
+  if (needsNote) {
     await attempt('note about the bite', async () => {
-      await writeNote(groupId, savedId, content);
-      note = undefined;
+      await writeNote(groupId, savedId, biteNote(draft), noteDue);
+      needsNote = false;
     });
   }
   const added = without(draft.scriptIds, scriptIds);
@@ -120,7 +167,7 @@ export async function saveAnimal(draft: AnimalDraft, saved: AnimalDraft, { group
       now = { ...now, scriptIds: draft.scriptIds };
     });
   }
-  return { animalId: savedId, saved: now, failed, noteDue: note };
+  return { animalId: savedId, saved: now, failed, noteDue: needsNote };
 }
 
 // "The tags and scripts weren't saved. The connection dropped."

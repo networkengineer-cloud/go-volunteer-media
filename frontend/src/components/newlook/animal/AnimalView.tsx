@@ -259,11 +259,11 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
             <PastQuarantines animal={animal} />
           </div>
           {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}
-          {canManage && unsavedScripts && (
+          {canManage && unsavedScripts && unsavedScripts.by === user?.public_id && (
             <UnsavedScripts
               groupId={groupId}
               animal={animal}
-              scriptIds={unsavedScripts}
+              scriptIds={unsavedScripts.ids}
               onChanged={onAnimalChanged}
               onClose={() => keepState({ saved })}
             />

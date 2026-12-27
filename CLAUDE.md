@@ -135,7 +135,8 @@ before touching authorization.
   `animalForm/AnimalFormPage` adds and edits an animal there; `pages/AnimalForm`
   picks between the two looks. The animal is saved first, then its tags, scripts and
   protocol, each on its own (`saveAnimal.ts`), and what fails can be tried again
-  without the rest. A change of scripts is applied to a fresh copy, because the
+  without the rest. After an answer that got lost, `findOut` looks what the server has
+  before anything is sent again. A change of scripts is applied to a fresh copy, because the
   server replaces the whole set.
   `photos/PhotosView` is that page's Photos tab, at the address of today's
   `PhotoGallery`, which picks between the two looks. Every new photo goes through

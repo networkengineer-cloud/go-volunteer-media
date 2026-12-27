@@ -1,0 +1,31 @@
+import { expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { animalsApi } from '../api/client';
+import { ToastProvider } from '../contexts/ToastContext';
+import ProtocolViewer from './ProtocolViewer';
+
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: {},
+  getDocument: () => ({ promise: Promise.resolve({ numPages: 0, destroy: () => {} }) }),
+}));
+
+it('can be used inside a form without sending it', async () => {
+  // jsdom has no such thing.
+  Blob.prototype.arrayBuffer = () => Promise.resolve(new ArrayBuffer(0));
+  vi.spyOn(animalsApi, 'getProtocolDocument').mockResolvedValue({ data: new Blob(['x'], { type: 'application/pdf' }), headers: {} } as never);
+  const submit = vi.fn((e: React.FormEvent) => e.preventDefault());
+  render(
+    <ToastProvider>
+      <form onSubmit={submit}>
+        <ProtocolViewer documentUrl="/api/documents/1" documentName="care.pdf" onClose={() => {}} />
+      </form>
+    </ToastProvider>,
+  );
+  await screen.findByRole('button', { name: /zoom in/i });
+  const buttons = screen.getAllByRole('button').filter((button) => button.title !== 'Download document');
+  expect(buttons.length).toBeGreaterThanOrEqual(3);
+  for (const button of buttons) await userEvent.click(button);
+  expect(screen.getByRole('button', { name: 'Download protocol document' })).toHaveAttribute('type', 'button');
+  expect(submit).not.toHaveBeenCalled();
+});

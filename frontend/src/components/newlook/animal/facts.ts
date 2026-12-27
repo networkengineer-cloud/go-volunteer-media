@@ -54,11 +54,12 @@ const written = (date: string, options: Intl.DateTimeFormatOptions) =>
 const DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
 const DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...DAY, year: 'numeric' };
 
-// "10 days, during an earlier stay"
+// "10 days, during an earlier stay". One that was still going on when the animal
+// arrived belongs to this stay.
 function quarantineNote(start: string, end: string | null, arrival?: string): string {
   const days = end ? daysBetween(start, end) : -1;
   const length = days < 0 ? '' : days === 0 ? 'Same day' : `${days} ${days === 1 ? 'day' : 'days'}`;
-  if (!arrival || isoDay(start) >= isoDay(arrival)) return length;
+  if (!arrival || isoDay(end ?? start) >= isoDay(arrival)) return length;
   return length ? `${length}, during an earlier stay` : 'During an earlier stay';
 }
 
