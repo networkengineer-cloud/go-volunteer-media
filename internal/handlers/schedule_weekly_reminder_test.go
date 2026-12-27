@@ -181,6 +181,22 @@ func TestSendWeeklyCoverageReminders(t *testing.T) {
 		}
 	})
 
+	t.Run("leaves out the requests of deleted accounts", func(t *testing.T) {
+		t.Setenv("SCHEDULE_EMAIL_NOTIFICATIONS_ENABLED", "true")
+		t.Setenv("WEEKLY_COVERAGE_REMINDER_ENABLED", "true")
+		db, provider, svc, group, requester := setup(t)
+		createWeeklyRequest(t, db, group.ID, requester.ID, day(24), 10, models.CoverageRequestOpen)
+		if err := db.Delete(requester).Error; err != nil {
+			t.Fatalf("delete the requester: %v", err)
+		}
+
+		sendWeeklyCoverageReminders(db, svc, sundayEvening, loc, 17, nil)
+
+		if len(provider.sends) != 0 {
+			t.Fatalf("expected no email, got:\n%s", provider.sends[0].body)
+		}
+	})
+
 	t.Run("leaves requests still waiting for their first announcement to the digest", func(t *testing.T) {
 		t.Setenv("SCHEDULE_EMAIL_NOTIFICATIONS_ENABLED", "true")
 		t.Setenv("WEEKLY_COVERAGE_REMINDER_ENABLED", "true")

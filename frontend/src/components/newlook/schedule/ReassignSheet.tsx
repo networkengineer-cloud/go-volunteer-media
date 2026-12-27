@@ -7,7 +7,7 @@ import { hoursTime } from '../../../pages/group/shiftBlocks';
 import BottomSheet from '../BottomSheet';
 import { dayLabel } from './shifts';
 import type { PersonShift } from './shifts';
-import { useLoad } from './useLoad';
+import { useLoad } from '../useLoad';
 
 interface ReassignSheetProps {
   groupId: number;

@@ -4,12 +4,7 @@ import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { todayInZone } from '../../../utils/shelterTime';
 import { WarningIcon } from '../icons';
 import { dayWritten } from '../noteTime';
-import { quarantineDays } from './facts';
-
-const weekdayDate = (date: string) =>
-  new Date(`${date.slice(0, 10)}T00:00:00`)
-    .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-    .replace(',', '');
+import { quarantineDays, weekdayDate } from './facts';
 
 // What someone has to know before going near an animal in bite quarantine.
 const QuarantineCard: React.FC<{ animal: Animal }> = ({ animal }) => {

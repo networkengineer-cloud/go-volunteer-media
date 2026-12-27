@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { groupsApi } from '../../api/client';
 import type { Group } from '../../api/client';
 import { ShellHeaderContext } from '../../contexts/ShellHeaderContext';
@@ -8,6 +8,7 @@ import { groupViewPath, resolveGroupView } from '../../utils/groupView';
 import type { GroupView } from '../../utils/groupView';
 import AccountMenu from './AccountMenu';
 import { AnimalsIcon, BackIcon, HomeIcon, MoreIcon, ScheduleIcon } from './icons';
+import { useGoBack } from './useGoBack';
 import './NewLookShell.css';
 
 const VIEW_TITLES: Partial<Record<GroupView, string>> = {
@@ -40,7 +41,7 @@ const NewLookShell: React.FC = () => {
   const { title: pageTitle, setActionSlot } = useContext(ShellHeaderContext);
   const { pathname, search, key } = useLocation();
   const navigationType = useNavigationType();
-  const navigate = useNavigate();
+  const goBack = useGoBack();
   const [loadedGroups, setLoadedGroups] = useState<Group[] | null>(null);
 
   // Again on every page, so a new group or a changed setting shows up.
@@ -56,7 +57,8 @@ const NewLookShell: React.FC = () => {
   }, [pathname]);
 
   // The shell sits above the routes, so it can't use their params.
-  const [, addressGroup, animalPage] = pathname.match(/^\/groups\/(\d+)(\/animals\/.+)?/) ?? [];
+  const [, addressGroup, animalPage, announcementPage] =
+    pathname.match(/^\/groups\/(\d+)(?:(\/animals\/.+)|(\/announcements\/.+))?/) ?? [];
   const addressId = addressGroup ? Number(addressGroup) : undefined;
 
   // The person's own groups come with their account. A site admin's list has the rest.
@@ -65,7 +67,7 @@ const NewLookShell: React.FC = () => {
   const group = groups.find((g) => g.id === addressId) ?? (addressId && !loadedGroups ? undefined : fallback);
   const groupId = group?.id ?? addressId ?? user?.default_group_id;
 
-  const onGroupPage = addressId !== undefined && !animalPage;
+  const onGroupPage = addressId !== undefined && !animalPage && !announcementPage;
   const onDashboard = pathname === '/dashboard';
   const view =
     onGroupPage || onDashboard
@@ -88,7 +90,8 @@ const NewLookShell: React.FC = () => {
     if (groupId) return groupViewPath(groupId, target);
     return target === 'more' ? '/dashboard?view=more' : '/dashboard';
   };
-  const activeView = view ?? (animalPage ? 'animals' : undefined);
+  const pageView = animalPage ? 'animals' : announcementPage ? 'activity' : undefined;
+  const activeView = view ?? pageView;
   const inMore = activeView !== undefined && !['activity', 'animals', 'schedule'].includes(activeView);
   const onAdminPage = isAdminPage(pathname);
   const onAccountPage = pathname === '/settings' || pathname.startsWith('/users/');
@@ -96,17 +99,12 @@ const NewLookShell: React.FC = () => {
   let title = pageTitle ?? PAGE_TITLES[pathname] ?? '';
   if (view) title = VIEW_TITLES[view] ?? group?.name ?? '';
   else if (!title && animalPage) title = animalPage.endsWith('/new') ? 'Add animal' : 'Animal';
+  else if (!title && announcementPage) title = announcementPage.endsWith('/new') ? 'New announcement' : 'Announcement';
   else if (!title && onAccountPage) title = 'Profile';
 
   // The pages in the bottom nav have no Back. The others go back to wherever the
   // person came from, or up a level if they opened the page directly.
   const hasBack = !view || ['protocols', 'members', 'documents'].includes(view);
-  const goBack = () => {
-    // The router numbers its entries. A page that replaced its own address is still the first.
-    const openedDirectly = key === 'default' || window.history.state?.idx === 0;
-    if (openedDirectly) navigate(to(animalPage ? 'animals' : 'more'), { replace: true });
-    else navigate(-1);
-  };
 
   const tab = (target: GroupView, active: boolean, className: string, children: React.ReactNode) => (
     // Replacing the address we are already on keeps Back useful.
@@ -131,7 +129,7 @@ const NewLookShell: React.FC = () => {
 
       <header className={`nl-bar ${view === 'activity' || view === 'more' ? 'nl-bar--tall' : ''}`}>
         {hasBack && (
-          <button type="button" className="nl-bar__back" aria-label="Back" onClick={goBack}>
+          <button type="button" className="nl-bar__back" aria-label="Back" onClick={() => goBack(to(pageView ?? 'more'))}>
             <BackIcon />
           </button>
         )}

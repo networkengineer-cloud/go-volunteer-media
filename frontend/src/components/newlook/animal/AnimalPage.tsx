@@ -4,6 +4,7 @@ import { animalsApi, groupsApi } from '../../../api/client';
 import type { Animal, Group, GroupMembership } from '../../../api/client';
 import { useShellTitle } from '../../../hooks/useShellTitle';
 import SkeletonLoader from '../../SkeletonLoader';
+import { orNull } from '../orNull';
 import AnimalView from './AnimalView';
 import '../controls.css';
 import './Animal.css';
@@ -19,12 +20,6 @@ interface Loaded {
   group: Group | null;
   membership: GroupMembership | null;
 }
-
-const orNull = <T,>(request: Promise<{ data: T }>): Promise<T | null> =>
-  request.then(({ data }) => data).catch((error) => {
-    console.error('Failed to load the group:', error);
-    return null;
-  });
 
 // An animal's page in the new look. It needs a key by animal and by person.
 const AnimalPage: React.FC<AnimalPageProps> = ({ groupId, animalId }) => {

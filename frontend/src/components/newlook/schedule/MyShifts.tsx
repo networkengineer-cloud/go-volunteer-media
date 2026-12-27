@@ -13,7 +13,7 @@ import type { HourAction } from './HourSheet';
 import { dayLabel, hoursLong, myShifts, optionalNote, regularHours, shiftBlocks } from './shifts';
 import type { PersonShift } from './shifts';
 import { useIsOver } from './useIsOver';
-import { useLoad } from './useLoad';
+import { useLoad } from '../useLoad';
 
 const WEEKS = 4;
 const MAX_WEEKS = 53; // the API's

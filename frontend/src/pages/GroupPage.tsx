@@ -25,8 +25,7 @@ import { formatDisplayName } from '../utils/formatName';
 import { previewRoleKey } from '../utils/previewRole';
 import { resolveGroupView } from '../utils/groupView';
 import type { GroupView } from '../utils/groupView';
-import HeaderAction from '../components/newlook/HeaderAction';
-import { PlusIcon } from '../components/newlook/icons';
+import AnimalsPage from '../components/newlook/animals/AnimalsPage';
 import HomePage from '../components/newlook/home/HomePage';
 import SchedulePage from '../components/newlook/schedule/SchedulePage';
 import MorePage from '../components/newlook/MorePage';
@@ -334,10 +333,10 @@ const GroupPage: React.FC = () => {
   // The one place that triggers loadAnimals: on mount/group switch, and
   // whenever the status or (debounced) name filter actually changes.
   useEffect(() => {
-    if (id) {
+    if (id && !newLook) {
       loadAnimals(Number(id));
     }
-  }, [id, loadAnimals]);
+  }, [id, newLook, loadAnimals]);
 
   // Clears both animal filters together. Also sets effectiveNameSearch
   // directly (not just nameSearch), bypassing the debounce - otherwise
@@ -708,7 +707,7 @@ const GroupPage: React.FC = () => {
     </div>
   );
 
-  if (newLook && (viewMode === 'activity' || viewMode === 'schedule')) {
+  if (newLook && (viewMode === 'activity' || viewMode === 'animals' || viewMode === 'schedule')) {
     // Until the group after a switch has loaded, `group` is still the last one.
     if (group.id !== Number(id)) return <SkeletonLoader variant="comment" count={5} />;
     const viewingAsControl = viewingAs && <div className="nl-viewing-as">{viewingAs}{viewingAsBanner}</div>;
@@ -722,6 +721,9 @@ const GroupPage: React.FC = () => {
           viewingAs={viewingAsControl}
         />
       );
+    }
+    if (viewMode === 'animals') {
+      return <AnimalsPage key={group.id} groupId={group.id} canManage={canManage} viewingAs={viewingAsControl} />;
     }
     return (
       <HomePage
@@ -776,9 +778,6 @@ const GroupPage: React.FC = () => {
             </div>
           )}
           {viewingAs}
-          {newLook && canManage && viewMode === 'animals' && (
-            <HeaderAction label="Add animal" icon={<PlusIcon />} to={`/groups/${id}/animals/new`} />
-          )}
         </div>
         <p className="group-description">{group.description}</p>
         {viewingAsBanner}
@@ -899,7 +898,7 @@ const GroupPage: React.FC = () => {
       </div>}
 
       {/* Group Admin Quick Links. With the new look each action is on the page it
-          belongs to instead: Announcement on HomePage, HeaderAction above, Upload
+          belongs to instead: Announcement on HomePage, Add animal on AnimalsPage, Upload
           Script in ScriptsList, Manage tags in MorePage. */}
       {!newLook && canManage && (
         <div className="group-admin-links" role="navigation" aria-label="Group administration links">

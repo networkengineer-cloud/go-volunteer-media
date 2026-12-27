@@ -409,6 +409,19 @@ describe('needs cover', () => {
     expect(message).toHaveTextContent(/^You're covering Wed, Dec 30, 4 – 5 PM for Sam R\.$/);
   });
 
+  it('keeps the focus on the page when someone else took all of it', async () => {
+    open = [request(16, WED, 16)];
+    api.claimCoverageRequestsBatch.mockImplementation(() => {
+      open = [];
+      return answer({ claimed: [], skipped: [{ id: 16, reason: 'taken' }] });
+    });
+    renderPage('&tab=cover');
+    await userEvent.click(await screen.findByRole('button', { name: /^Cover: Sam R\./ }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Cover/ }));
+    expect(await screen.findByText('Nothing needs cover now.')).toBeInTheDocument();
+    expect(document.querySelector('.nl-open__saved')).toHaveFocus();
+  });
+
   it('leaves out who has no account any more', async () => {
     open = [request(16, WED, 16, { requested_by_name: '' })];
     renderPage('&tab=cover');

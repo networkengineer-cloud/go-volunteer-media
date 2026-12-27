@@ -47,6 +47,36 @@ func GetUpdates(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// GetUpdate returns one update of a group
+func GetUpdate(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		db := middleware.GetDB(c, db)
+		groupID := c.Param("id")
+
+		if !callerCan(c, db, authz.ViewGroup, groupID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+			return
+		}
+		updateID, err := strconv.ParseUint(c.Param("updateId"), 10, 32)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid update ID"})
+			return
+		}
+
+		var update models.Update
+		if err := db.Preload("User").Where("id = ? AND group_id = ?", uint(updateID), groupID).First(&update).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "Update not found"})
+			} else {
+				respondInternalErrorUnlessCanceled(c, err, "Failed to fetch update")
+			}
+			return
+		}
+
+		c.JSON(http.StatusOK, update)
+	}
+}
+
 // CreateUpdate creates a new update/post in a group
 func CreateUpdate(db *gorm.DB, emailService *email.Service, groupMeService *groupme.Service, embedder embedding.Embedder) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -81,6 +111,11 @@ func CreateUpdate(db *gorm.DB, emailService *email.Service, groupMeService *grou
 		if (req.SendEmail || req.SendGroupMe) && !callerCan(c, db, authz.Announce, groupID) {
 			req.SendEmail = false
 			req.SendGroupMe = false
+		}
+
+		// The same without email: the announcement would say it was sent.
+		if emailService == nil || !emailService.IsConfigured() {
+			req.SendEmail = false
 		}
 
 		// Normalize SendGroupMe: silently disable if the group has no bot ID configured.
@@ -122,7 +157,7 @@ func CreateUpdate(db *gorm.DB, emailService *email.Service, groupMeService *grou
 			return
 		}
 
-		if req.SendEmail && emailService != nil && emailService.IsConfigured() {
+		if req.SendEmail {
 			go func() {
 				bgCtx := context.Background()
 				if err := sendGroupAnnouncementEmails(bgCtx, rawDB, emailService, uint(gid), update.Title, update.Content); err != nil {

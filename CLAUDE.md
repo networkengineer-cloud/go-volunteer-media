@@ -124,6 +124,10 @@ before touching authorization.
   (`scheduleTabPath`). Back-to-back hours are one block (`shiftBlocks`), and every
   change to a shift goes through `HourSheet`. The regular hours are still today's
   component.
+  `animals/AnimalsPage` is its list of animals there, which loads every animal but
+  the archived ones and filters in the browser (`utils/animalFilters.ts`).
+  Announcements are pages there, which today's look doesn't have:
+  `/groups/:groupId/announcements/new` and `/:id`, in `announcements/`.
   `animal/AnimalPage` is an animal's page there; `AnimalDetailPage` picks between
   the two looks. Both looks' forms for a note share `hooks/useSessionForm`
   (fields, drafts, automatic tags): the new one is `notes/SessionForm`, always in
@@ -167,16 +171,17 @@ CI has two workflows:
 
 - `.github/workflows/pr-checks.yml` runs **automatically on every PR**:
   golangci-lint (`.golangci.yml`, new issues only), ESLint on changed files,
-  `tsc -b`, the `cmd/api` route tests, Semgrep
+  `tsc -b`, all Go tests (with Postgres), Vitest, the Playwright specs that
+  aren't in `frontend/tests/known-broken.txt`, Semgrep
   (custom rules in `tools/semgrep/` + registry rulesets, new findings only),
   govulncheck, OSV-Scanner, Trivy (Terraform/Dockerfiles), actionlint and
   zizmor. Security results land in code scanning. When a review comment
   would repeat a convention from this file, add a Semgrep rule (with a test
   in `tools/semgrep/`) instead.
-- `.github/workflows/test.yml` runs the full suite — backend tests (with a
-  pgvector Postgres service, so `_postgres_test.go` tests run) + coverage
-  thresholds, the frontend build, and E2E. It is triggered manually
-  (`workflow_dispatch`), so run the tests above locally before pushing.
+- `.github/workflows/test.yml` is triggered manually (`workflow_dispatch`): Go
+  tests with the race detector and coverage thresholds, the frontend build, and
+  every Playwright spec. The ones in `known-broken.txt` fail on `main`; the list
+  should only get shorter.
 
 ## Test baseline — read before claiming a regression
 
@@ -236,7 +241,8 @@ flag the frontend needs through an API response. The flags:
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
-  group's Home, its schedule and an animal's page; the other pages are today's.
+  group's Home, its schedule, its animals, an animal's page and announcements; the
+  other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -317,6 +318,12 @@ func groupCoverageRuns(requests []models.ShiftCoverageRequest, reopenedIDs map[u
 	return runs
 }
 
+// withoutDeletedRequesters drops the requests of deleted accounts, which stay
+// open although nobody has those shifts any more. RequestedByUser must be preloaded.
+func withoutDeletedRequesters(requests []models.ShiftCoverageRequest) []models.ShiftCoverageRequest {
+	return slices.DeleteFunc(requests, func(r models.ShiftCoverageRequest) bool { return r.RequestedByUser.ID == 0 })
+}
+
 // buildMultiRequesterCoverageContent groups requests by requester, in the
 // order each requester first appears, and renders one
 // buildCoverageRequestSummary paragraph per requester, joined into a single
@@ -449,7 +456,11 @@ func notifyGroupOfOpenCoverageRequests(rawDB *gorm.DB, emailService *email.Servi
 			}).Error("Coverage announcement: failed to load "+what, err)
 		}
 	}
-	logReadErr("requester", rawDB.First(&requester, targetUserID).Error)
+	err := rawDB.First(&requester, targetUserID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return // the account was deleted meanwhile: see withoutDeletedRequesters
+	}
+	logReadErr("requester", err)
 	logReadErr("group", rawDB.Select("name").First(&grp, groupIDUint).Error)
 	// Filtered to the claimed ids, so a request created after the claim is
 	// not in this message - it stays notified_at NULL and gets its own
@@ -541,7 +552,7 @@ func notifyGroupOfOpenCoverageRequestsForReopens(rawDB *gorm.DB, emailService *e
 				"request_ids":  ids,
 			}).Error("Reopen announcement: failed to load requests; they are stamped but will not be announced", err)
 		}
-		allOpenRequests = append(allOpenRequests, openRequests...)
+		allOpenRequests = append(allOpenRequests, withoutDeletedRequesters(openRequests)...)
 	}
 	if len(allOpenRequests) == 0 {
 		return
@@ -2055,6 +2066,7 @@ func SendCoverageReminder(db *gorm.DB, emailService *email.Service, groupMeServi
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
 		}
+		openRequests = withoutDeletedRequesters(openRequests)
 
 		if len(openRequests) == 0 {
 			c.JSON(http.StatusOK, sendCoverageReminderResponse{Message: "No open coverage requests to remind about."})

@@ -28,7 +28,8 @@ func (everyone) EnabledFor(string, *uuid.UUID) bool { return true }
 
 // openPostgres connects with the DB_* env vars, like the other
 // _postgres_test.go files, and skips when nothing is listening. It works in a
-// schema of its own, because other packages' tests use the same database.
+// database of its own, because other packages' tests run at the same time and
+// some look up tables and indexes by name, in every schema.
 func openPostgres(t *testing.T) *gorm.DB {
 	t.Helper()
 	env := func(k, def string) string {
@@ -44,10 +45,9 @@ func openPostgres(t *testing.T) *gorm.DB {
 	}
 	_ = conn.Close()
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=5",
-		host, port, env("DB_USER", "postgres"), env("DB_PASSWORD", "postgres"),
-		env("DB_NAME", "volunteer_media_test"), env("DB_SSLMODE", "disable"))
-	open := func(dsn string) *gorm.DB {
+	open := func(name string) *gorm.DB {
+		dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=5",
+			host, port, env("DB_USER", "postgres"), env("DB_PASSWORD", "postgres"), name, env("DB_SSLMODE", "disable"))
 		db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 		if err != nil {
 			t.Skipf("skipping: could not connect to postgres (%v)", err)
@@ -58,11 +58,11 @@ func openPostgres(t *testing.T) *gorm.DB {
 		})
 		return db
 	}
-	admin := open(dsn)
-	schema := "mcp_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	must(t, admin.Exec("CREATE SCHEMA "+schema).Error)
-	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
-	return open(dsn + " search_path=" + schema + ",public")
+	admin := open(env("DB_NAME", "volunteer_media_test"))
+	name := "mcp_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	must(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { must(t, admin.Exec("DROP DATABASE "+name+" WITH (FORCE)").Error) })
+	return open(name)
 }
 
 // Two uses of one code or refresh token at the same moment, possibly on
