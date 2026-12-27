@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import './AdminSettingsPage.css';
 import SiteSettingsTab from '../components/admin/SiteSettingsTab';
 import AnnouncementsTab from '../components/admin/AnnouncementsTab';
@@ -7,7 +7,10 @@ import DeveloperTab from '../components/admin/DeveloperTab';
 import api from '../api/client';
 
 const AdminSettingsPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'site' | 'announcements' | 'developer'>('site');
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<'site' | 'announcements' | 'developer'>(
+    searchParams.get('tab') === 'announcements' ? 'announcements' : 'site',
+  );
   const [isDevelopment, setIsDevelopment] = useState(false);
 
   useEffect(() => {

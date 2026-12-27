@@ -2,12 +2,14 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { adminDashboardApi } from '../api/client';
 import type { AdminDashboardStats } from '../api/client';
+import AdminHome from '../components/newlook/admin/AdminHome';
+import { useNewLook } from '../hooks/useNewLook';
 import { useToast } from '../hooks/useToast';
 import { formatRelativeTime } from '../utils/dateUtils';
 import SkeletonLoader from '../components/SkeletonLoader';
 import './AdminDashboard.css';
 
-const AdminDashboard: React.FC = () => {
+const TodaysDashboard: React.FC = () => {
   const { showToast } = useToast();
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -297,5 +299,7 @@ const AdminDashboard: React.FC = () => {
     </div>
   );
 };
+
+const AdminDashboard: React.FC = () => (useNewLook() ? <AdminHome /> : <TodaysDashboard />);
 
 export default AdminDashboard;
