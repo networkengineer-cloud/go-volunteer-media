@@ -97,6 +97,41 @@ describe('SettingsPage', () => {
     expect(mocks.updateUser).toHaveBeenCalledWith('ann', { email_notifications_enabled: true, show_length_of_stay: false });
   });
 
+  it('shows your username, which only a site admin can change', async () => {
+    const { unmount } = await open();
+    expect(box('Username')).toHaveValue('ann');
+    expect(box('Username')).toHaveAttribute('readonly');
+    expect(screen.getByText('You log in with it. An admin can change it.')).toBeInTheDocument();
+    unmount();
+
+    api.getCurrentUser.mockImplementation(() => answer({ ...ann, is_admin: true }));
+    await open();
+    await retype('Username', 'a b');
+    await press('Save changes');
+    expect(screen.getByText('Use only letters, numbers, dots, hyphens and _.')).toBeInTheDocument();
+    expect(box('Username')).toHaveFocus();
+    expect(api.updateCurrentUserProfile).not.toHaveBeenCalled();
+
+    api.updateCurrentUserProfile.mockImplementationOnce(() => refusal(409, 'username is already in use'));
+    await retype('Username', ' Annie ');
+    await press('Save changes');
+    expect(await screen.findByText('Username is already in use.')).toBeInTheDocument();
+    expect(box('Username')).toHaveFocus();
+    await press('Save changes');
+    await waitFor(() => expect(status()).toBe('Saved'));
+    expect(api.updateCurrentUserProfile).toHaveBeenLastCalledWith(expect.objectContaining({ username: 'annie', first_name: 'Ann' }));
+    expect(box('Username')).toHaveValue('annie');
+    expect(mocks.updateUser).toHaveBeenCalledWith('ann', expect.objectContaining({ username: 'annie' }));
+  });
+
+  it('leaves the username out when only the rest changed', async () => {
+    await open();
+    await retype('First name', 'Anna');
+    await press('Save changes');
+    await waitFor(() => expect(status()).toBe('Saved'));
+    expect(api.updateCurrentUserProfile.mock.calls[0][0]).not.toHaveProperty('username');
+  });
+
   it('sends nothing when nothing changed', async () => {
     await open();
     await press('Save changes');

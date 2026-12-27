@@ -70,7 +70,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
 
   const showProblems = (found: Problems) => {
     setProblems(found);
-    const first = found.email ? 'email' : 'phone_number';
+    const first = (['username', 'email', 'phone_number'] as const).find((field) => found[field]);
     formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
   };
 
@@ -93,8 +93,11 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
     return { ...draftOf(data), ...Object.fromEntries(changed) };
   };
 
-  const saveProfile = async ({ first_name, last_name, email, phone_number, hide_email, hide_phone_number }: SettingsDraft) => {
+  const saveProfile = async ({ username: typed, first_name, last_name, email, phone_number, hide_email, hide_phone_number }: SettingsDraft) => {
+    // The server keeps the one there is when it gets none.
+    const username = draft.username !== saved.username ? typed.trim().toLowerCase() : undefined;
     const { data } = await authApi.updateCurrentUserProfile({
+      ...(username !== undefined && { username }),
       first_name: first_name.trim(),
       last_name: last_name.trim(),
       email: email.trim(),
@@ -103,6 +106,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
       hide_phone_number,
     });
     isStored({
+      username: username ?? typed,
       first_name: data.first_name ?? '',
       last_name: data.last_name ?? '',
       email: data.email,
@@ -148,12 +152,12 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
       if (failed.length > 0) toast.showError(failed.map(({ message, reason }) => `${message} ${reason}`).join(' '));
       return;
     }
-    const taken = failed.find(({ reason }) => /email address is already in use/i.test(reason));
+    const taken = failed.find(({ reason }) => /(username|email address) is already in use/i.test(reason));
     setSaving(false);
     setRefusals(0);
     setFailures(failed.filter((failure) => failure !== taken).map(({ message, reason }) => `${message} ${reason}`));
     setJustSaved(failed.length === 0);
-    if (taken) showProblems({ email: taken.reason });
+    if (taken) showProblems({ [/^username/i.test(taken.reason) ? 'username' : 'email']: taken.reason });
   };
 
   const switchLook = (on: boolean) => {
@@ -166,7 +170,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
     else toast.showError("Your browser didn't let us save this choice on this device");
   };
 
-  const text = (field: 'first_name' | 'last_name' | 'email' | 'phone_number') => ({
+  const text = (field: 'username' | 'first_name' | 'last_name' | 'email' | 'phone_number') => ({
     name: field,
     value: draft[field],
     readOnly: saving,
@@ -198,6 +202,25 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
               {(control) => <input {...control} {...text('last_name')} type="text" autoComplete="family-name" maxLength={100} />}
             </Field>
           </div>
+          <Field
+            id="username"
+            label="Username"
+            hint={user.is_admin ? 'You log in with it.' : 'You log in with it. An admin can change it.'}
+            problem={problems.username}
+          >
+            {(control) => (
+              <input
+                {...control}
+                {...text('username')}
+                {...(!user.is_admin && { readOnly: true, className: `${control.className} nl-settings__fixed` })}
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={50}
+              />
+            )}
+          </Field>
           <Field id="email" label="Email" problem={problems.email}>
             {(control) => <input {...control} {...text('email')} type="email" autoComplete="email" />}
           </Field>

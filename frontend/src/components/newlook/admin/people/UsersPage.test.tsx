@@ -285,6 +285,30 @@ describe('a person', () => {
     expect(usersApi.assignGroup).toHaveBeenCalledTimes(1);
   });
 
+  it('still takes the Mod Squad along when that half fails', async () => {
+    const [d, m] = [{ id: 1, name: 'dogs' }, { id: 2, name: 'modsquad' }] as Group[];
+    vi.mocked(groupsApi.getAll).mockImplementation(() => answer([d, m]));
+    renderPage('?person=2');
+    const { u, sheet } = await action('Change groups');
+    await u.click(sheet.getByRole('checkbox', { name: 'dogs' }));
+    // The list only now knows about the Mod Squad, through a change to something else.
+    users = users.map((one) => (one.id === 2 ? { ...one, groups: [d, m] } : one));
+    vi.mocked(usersApi.removeGroup).mockImplementationOnce(() => refuse(500, 'no'));
+    await u.click(sheet.getByRole('button', { name: 'Save groups' }));
+    await sheet.findByRole('alert');
+    await waitFor(() => expect(usersApi.getPage).toHaveBeenCalledTimes(2));
+
+    // Dogs goes, and the Mod Squad fails.
+    vi.mocked(usersApi.removeGroup).mockImplementation((_, id) => (id === 2 ? refuse(500, 'no') : answer({})));
+    await u.click(sheet.getByRole('button', { name: 'Save groups' }));
+    await waitFor(() => expect(usersApi.removeGroup).toHaveBeenLastCalledWith(2, 2));
+    await sheet.findByRole('alert');
+    expect(sheet.getByRole('checkbox', { name: 'modsquad' })).not.toBeChecked();
+    vi.mocked(usersApi.removeGroup).mockClear().mockImplementation(() => answer({}));
+    await u.click(sheet.getByRole('button', { name: 'Save groups' }));
+    await waitFor(() => expect(vi.mocked(usersApi.removeGroup).mock.calls).toEqual([[2, 2]]));
+  });
+
   it('keeps an open sheet, and what was typed, when a tablet is turned', async () => {
     const { rerender } = renderPage('?person=2');
     const { u, sheet } = await action(/Edit details/);

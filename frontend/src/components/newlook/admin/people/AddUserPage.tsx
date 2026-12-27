@@ -16,7 +16,7 @@ import Switch from '../../Switch';
 import { useGoBack } from '../../useGoBack';
 import { useIsOpen } from '../../useIsOpen';
 import { useLoad } from '../../useLoad';
-import { emailProblem, passwordProblem, usernameProblem } from './accountFields';
+import { emailProblem, passwordProblem, usernameProblem } from '../../accountFields';
 import { GroupTicks } from './PersonSheets';
 import '../../controls.css';
 import '../Admin.css';

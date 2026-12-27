@@ -8,7 +8,7 @@ import { CheckIcon } from '../../icons';
 import Notice from '../../Notice';
 import PasswordInput from '../../PasswordInput';
 import AccountSheet from './AccountSheet';
-import { emailProblem, passwordProblem, usernameProblem } from './accountFields';
+import { emailProblem, passwordProblem, usernameProblem } from '../../accountFields';
 import { groupNames } from './filters';
 import { toggleGroup, withTicks } from './people';
 import type { Person } from './people';
@@ -185,6 +185,8 @@ export const GroupsSheet: React.FC<PersonSheetProps & { managed: Group[]; onGone
 
   const save = async () => {
     if (added.length + removed.length === 0) return onClose();
+    // Kept as they were on saving: done halfway, the Mod Squad could come back without Dogs.
+    setTicks({ ...ticks, ...Object.fromEntries([...added, ...removed].map((id) => [id, added.includes(id)])) });
     const add = (id: number) => (isSiteAdmin ? usersApi.assignGroup(person.id, id) : groupAdminApi.addMemberToGroup(id, person.id));
     const remove = (id: number) => (isSiteAdmin ? usersApi.removeGroup(person.id, id) : groupAdminApi.removeMemberFromGroup(id, person.id));
     const saved = await change.run(async () => {
