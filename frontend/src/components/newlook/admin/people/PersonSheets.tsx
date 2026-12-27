@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { groupAdminApi, usersApi } from '../../../../api/client';
+import { groupAdminApi, userProfileApi, usersApi } from '../../../../api/client';
 import type { Group } from '../../../../api/client';
 import { getPasswordStrength } from '../../../../utils/passwordStrength';
 import Field from '../../Field';
@@ -10,7 +10,7 @@ import PasswordInput from '../../PasswordInput';
 import AccountSheet from './AccountSheet';
 import { emailProblem, passwordProblem, usernameProblem } from './accountFields';
 import { groupNames } from './filters';
-import { currentDetails, toggleGroup } from './people';
+import { toggleGroup } from './people';
 import type { Person } from './people';
 import { useChange } from './useChange';
 
@@ -30,16 +30,19 @@ type Details = Record<(typeof DETAILS)[number], string>;
 const detailsOf = (from: Partial<Details>): Details =>
   Object.fromEntries(DETAILS.map((field) => [field, from[field] ?? ''])) as Details;
 
-export const EditSheet: React.FC<PersonSheetProps & { managed: Group[] }> = ({ person, name, isSiteAdmin, managed, onChanged, onClose }) => {
+export const EditSheet: React.FC<PersonSheetProps & { maySignIn: boolean }> = ({
+  person, name, shortName, isSiteAdmin, maySignIn, onChanged, onClose,
+}) => {
   const change = useChange(onChanged);
   const [before] = useState(() => detailsOf(person));
   const [draft, setDraft] = useState(before);
   const [problems, setProblems] = useState<Partial<Details>>({});
   const fieldsRef = useRef<HTMLDivElement>(null);
 
+  const isFixed = (field: keyof Details) => !maySignIn && (field === 'username' || field === 'email');
   const text = (field: keyof Details) => ({
     value: draft[field],
-    readOnly: change.busy,
+    readOnly: change.busy || isFixed(field),
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
       setDraft({ ...draft, [field]: e.target.value });
       setProblems({ ...problems, [field]: undefined });
@@ -60,10 +63,15 @@ export const EditSheet: React.FC<PersonSheetProps & { managed: Group[] }> = ({ p
     if (first) return fieldsRef.current?.querySelector<HTMLElement>(`#person-${first}`)?.focus();
 
     const saved = await change.run(async () => {
-      // The server replaces them all, so what wasn't changed here goes as it is there now.
-      const details = detailsOf(await currentDetails(person, isSiteAdmin, managed));
-      changed.forEach((field) => { details[field] = draft[field].trim(); });
-      await (isSiteAdmin ? usersApi : { update: groupAdminApi.updateUser }).update(person.id, details);
+      // The server replaces them all, so what wasn't changed here goes as it is
+      // there now: the person can have changed that themselves.
+      const { data: now } = await userProfileApi.getProfile(person.id);
+      const { username, ...details } = detailsOf({ ...now, ...Object.fromEntries(changed.map((field) => [field, draft[field].trim()])) });
+      await (isSiteAdmin ? usersApi.update : groupAdminApi.updateUser)(person.id, {
+        ...details,
+        // The server keeps the one there is, but would refuse an old one that breaks today's rules.
+        ...(changed.includes('username') && { username }),
+      });
     }, { done: `${name}'s details are saved`, failed: "The details weren't saved." });
     if (saved) onClose();
   };
@@ -71,6 +79,11 @@ export const EditSheet: React.FC<PersonSheetProps & { managed: Group[] }> = ({ p
   return (
     <AccountSheet title="Edit details" subtitle={name} save={['Save', 'Saving…']} change={change} onSave={save} onClose={onClose}>
       <div ref={fieldsRef} className="nl-fields">
+        {!maySignIn && (
+          <Notice tone="info">
+            <p>{shortName} is also in a group you don't manage, so only a site admin can change the username and email.</p>
+          </Notice>
+        )}
         <div className="nl-fields__row">
           <Field id="person-first_name" label="First name">
             {(control) => <input {...control} {...text('first_name')} type="text" autoComplete="off" maxLength={100} />}
@@ -159,9 +172,14 @@ export const GroupsSheet: React.FC<PersonSheetProps & { managed: Group[]; onGone
   person, name, shortName, isSiteAdmin, managed, onChanged, onGone, onClose,
 }) => {
   const change = useChange(onChanged);
-  // Fresh after a failure, when some of them may be done.
-  const now = person.groups.filter(({ id }) => managed.some((group) => group.id === id)).map(({ id }) => id);
-  const [chosen, setChosen] = useState(now);
+  // The list can load again while this is open, so what was ticked or unticked
+  // here is kept apart and put on top of the groups they are in now.
+  const [ticks, setTicks] = useState<Record<number, boolean>>({});
+  // What is already done of a save that failed halfway.
+  const [done, setDone] = useState<Record<number, boolean>>({});
+  const ids = managed.map(({ id }) => id);
+  const now = ids.filter((id) => done[id] ?? person.groups.some((group) => group.id === id));
+  const chosen = ids.filter((id) => ticks[id] ?? now.includes(id));
   const added = chosen.filter((id) => !now.includes(id));
   const removed = now.filter((id) => !chosen.includes(id));
 
@@ -171,13 +189,19 @@ export const GroupsSheet: React.FC<PersonSheetProps & { managed: Group[]; onGone
     const remove = (id: number) => (isSiteAdmin ? usersApi.removeGroup(person.id, id) : groupAdminApi.removeMemberFromGroup(id, person.id));
     const saved = await change.run(async () => {
       // First the new ones: a group admin may only add who is already in a group of theirs.
-      for (const id of added) await add(id);
-      for (const id of removed) await remove(id);
+      for (const id of added) {
+        await add(id);
+        setDone((before) => ({ ...before, [id]: true }));
+      }
+      for (const id of removed) {
+        await remove(id);
+        setDone((before) => ({ ...before, [id]: false }));
+      }
     }, { done: `${name}'s groups are saved`, failed: 'Not all of this was saved.' });
     if (!saved) return;
     onClose();
     // A group admin doesn't see someone who is in none of their groups.
-    if (!isSiteAdmin && chosen.length === 0 && person.groups.length === removed.length) onGone();
+    if (!isSiteAdmin && chosen.length === 0 && person.groups.every(({ id }) => ids.includes(id))) onGone();
   };
 
   return (
@@ -187,7 +211,8 @@ export const GroupsSheet: React.FC<PersonSheetProps & { managed: Group[]; onGone
         chosen={chosen}
         onChange={(next) => {
           if (change.busy) return;
-          setChosen(next);
+          const changed = ids.filter((id) => chosen.includes(id) !== next.includes(id));
+          setTicks({ ...ticks, ...Object.fromEntries(changed.map((id) => [id, next.includes(id)])) });
           change.clear();
         }}
       />

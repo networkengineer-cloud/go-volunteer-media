@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { useContext } from 'react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { groupAdminApi, groupsApi, statisticsApi, userProfileApi, usersApi } from '../../../../api/client';
 import type { Group, GroupMember, User } from '../../../../api/client';
+import { ShellHeaderContext, ShellHeaderProvider } from '../../../../contexts/ShellHeaderContext';
 import { ToastProvider } from '../../../../contexts/ToastContext';
 import UsersPage from './UsersPage';
 
@@ -42,20 +44,38 @@ const member = (user_id: number, first_name: string, more: Partial<GroupMember> 
   phone_number: '555-0100', is_group_admin: false, is_site_admin: false, last_login: '2026-01-05T15:00:00Z', ...more,
 }) as GroupMember;
 
-const Address = () => {
+const Around = () => {
   const { pathname, search } = useLocation();
-  return <output data-testid="address">{pathname}{search}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="address">{pathname}{search}</output>
+      <output data-testid="title">{useContext(ShellHeaderContext).title}</output>
+      <button type="button" onClick={() => navigate(-1)}>Browser Back</button>
+    </>
+  );
 };
 const address = () => screen.getByTestId('address').textContent;
+const title = () => screen.getByTestId('title').textContent;
+const page = () => (
+  <ToastProvider>
+    <ShellHeaderProvider>
+      <Routes>
+        <Route path="/users" element={<UsersPage />} />
+        <Route path="*" element={null} />
+      </Routes>
+      <Around />
+    </ShellHeaderProvider>
+  </ToastProvider>
+);
 const renderPage = (search = '') =>
-  render(
-    <ToastProvider>
-      <MemoryRouter initialEntries={['/admin/dashboard', `/users${search}`]}>
-        <UsersPage />
-        <Address />
-      </MemoryRouter>
-    </ToastProvider>,
-  );
+  render(page(), { wrapper: ({ children }) => <MemoryRouter initialEntries={['/admin/dashboard', `/users${search}`]}>{children}</MemoryRouter> });
+// Answers when told to.
+const later = () => {
+  let finish = () => {};
+  const promise = new Promise((resolve) => { finish = () => resolve({ data: {} }); });
+  return { promise: promise as never, finish: () => act(async () => finish()) };
+};
 const names = () => screen.getAllByRole('listitem').map((row) => within(row).getByRole('link').textContent);
 
 beforeEach(() => {
@@ -128,6 +148,19 @@ describe('the list', () => {
     expect(address()).toBe('/users?role=other&person=2');
     expect(screen.getByRole('link', { name: 'Lee W.' })).toHaveAttribute('aria-current', 'true');
     expect(within(screen.getByRole('region', { name: 'Lee W.' })).getByRole('button', { name: 'Edit details' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Lee W.' })).toHaveFocus();
+    expect(title()).toBe('Users');
+  });
+
+  it('puts the name of whoever is opened on a phone in the header', async () => {
+    renderPage();
+    const link = await screen.findByRole('link', { name: 'Lee W.' });
+    expect(title()).toBe('Users');
+    await userEvent.click(link);
+    expect(title()).toBe('Lee W.');
+    expect(screen.getByRole('heading', { name: 'Lee W.' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
+    expect(title()).toBe('Users');
   });
 });
 
@@ -160,8 +193,9 @@ describe('a person', () => {
     await u.clear(name);
     await u.type(name, 'Leigh');
     await u.click(sheet.getByRole('button', { name: 'Save' }));
+    // An unchanged username stays out: the server would check an old one against today's rules.
     await waitFor(() => expect(usersApi.update).toHaveBeenCalledWith(2, {
-      username: 'lee', first_name: 'Leigh', last_name: 'West', email: 'new@example.org', phone_number: '555-0199',
+      first_name: 'Leigh', last_name: 'West', email: 'new@example.org', phone_number: '555-0199',
     }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(usersApi.getPage).toHaveBeenCalledTimes(2);
@@ -215,6 +249,64 @@ describe('a person', () => {
     expect(vi.mocked(usersApi.removeGroup).mock.calls).toEqual([[2, 1], [2, 1]]);
   });
 
+  it('keeps the groups just saved when they load while the sheet is open again', async () => {
+    const reload = later();
+    renderPage('?person=2');
+    const first = await action('Change groups');
+    await first.u.click(first.sheet.getByRole('checkbox', { name: 'Cats' }));
+    vi.mocked(usersApi.getPage).mockImplementation(() =>
+      (reload.promise as Promise<unknown>).then(() => ({ data: { data: users, total: users.length } })) as never);
+    await first.u.click(first.sheet.getByRole('button', { name: 'Save groups' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    const { u, sheet } = await action('Change groups');
+    expect(sheet.getByRole('checkbox', { name: 'Cats' })).not.toBeChecked();
+    users = users.map((one) => (one.id === 2 ? { ...one, groups: [dogs, cats] } : one));
+    await reload.finish();
+    await waitFor(() => expect(sheet.getByRole('checkbox', { name: 'Cats' })).toBeChecked());
+    await u.click(sheet.getByRole('checkbox', { name: 'Dogs' }));
+    expect(sheet.getByText(/Lee leaves Dogs\./)).toBeInTheDocument();
+    await u.click(sheet.getByRole('button', { name: 'Save groups' }));
+    await waitFor(() => expect(usersApi.removeGroup).toHaveBeenCalledWith(2, 1));
+    expect(usersApi.removeGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not repeat what a half-failed save already did, even before the list loads again', async () => {
+    vi.mocked(usersApi.removeGroup).mockImplementationOnce(() => refuse(500, 'no'));
+    renderPage('?person=2');
+    const { u, sheet } = await action('Change groups');
+    vi.mocked(usersApi.getPage).mockImplementation(() => new Promise(() => {}) as never);
+    await u.click(sheet.getByRole('checkbox', { name: 'Dogs' }));
+    await u.click(sheet.getByRole('checkbox', { name: 'Cats' }));
+    await u.click(sheet.getByRole('button', { name: 'Save groups' }));
+    await sheet.findByRole('alert');
+    await u.click(sheet.getByRole('button', { name: 'Save groups' }));
+    await waitFor(() => expect(usersApi.removeGroup).toHaveBeenCalledTimes(2));
+    expect(usersApi.assignGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an open sheet, and what was typed, when a tablet is turned', async () => {
+    const { rerender } = renderPage('?person=2');
+    const { u, sheet } = await action(/Edit details/);
+    await u.type(sheet.getByRole('textbox', { name: 'First name' }), 'x');
+    state.isDesktop = true;
+    rerender(page());
+    expect(screen.getByRole('columnheader', { name: 'Groups' })).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByRole('textbox', { name: 'First name' })).toHaveValue('Leex');
+  });
+
+  it('never writes a password to the console', async () => {
+    vi.mocked(usersApi.resetPassword).mockImplementation((_, password) =>
+      Promise.reject(new AxiosError('no', undefined, { data: password } as never, undefined, { status: 500, data: {} } as never)) as never);
+    renderPage('?person=2');
+    const { u, sheet } = await action(/Reset password/);
+    await u.type(sheet.getByLabelText('New password'), 'secret-pass-1');
+    await u.click(sheet.getByRole('button', { name: 'Set password' }));
+    await sheet.findByRole('alert');
+    expect(console.error).toHaveBeenCalledWith('Failed to change an account:', 500, 'no');
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('secret-pass-1');
+  });
+
   it('makes someone a group admin or a site admin, after asking', async () => {
     renderPage('?person=2');
     const group = await action(/Dogs/);
@@ -262,6 +354,19 @@ describe('a person', () => {
     expect(screen.queryByRole('button', { name: /Edit details/ })).not.toBeInTheDocument();
   });
 
+  it('moves the focus to the name when deleting takes its button away', async () => {
+    vi.mocked(usersApi.delete).mockImplementation(() => {
+      deleted = [...deleted, users[1]];
+      users = users.filter(({ id }) => id !== 2);
+      return answer({});
+    });
+    renderPage('?person=2');
+    const { u, sheet } = await action('Delete Lee W.');
+    await u.click(sheet.getByRole('button', { name: 'Delete' }));
+    await screen.findByRole('button', { name: 'Restore account' });
+    expect(screen.getByRole('heading', { name: 'Lee W.' })).toHaveFocus();
+  });
+
   it('sends you to My settings for your own account', async () => {
     renderPage('?person=1');
     expect(await screen.findByRole('link', { name: /My settings/ })).toHaveAttribute('href', '/settings');
@@ -289,28 +394,54 @@ describe('for a group admin', () => {
     expect(screen.queryByRole('radio', { name: 'Most active' })).not.toBeInTheDocument();
   });
 
-  it('keeps a hidden phone number when the name changes', async () => {
-    renderPage('?person=2');
+  it('changes a name, and only offers the username and email when they manage all the groups', async () => {
+    vi.mocked(groupsApi.getAll).mockImplementation(() => answer([dogs, cats]));
+    members[2] = [member(1, 'Ann'), member(3, 'Dana')];
+    members[1].push(member(3, 'Dana'));
+    vi.mocked(userProfileApi.getProfile).mockImplementation(() => answer(user(3, 'Dana', { phone_number: '555-0123' })));
+    renderPage('?person=3');
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: /Edit details/ }));
+    expect(screen.getByRole('textbox', { name: /Username/ })).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: /Email/ })).toHaveAttribute('readonly');
+    expect(screen.getByText(/only a site admin can change the username and email/)).toBeInTheDocument();
     await u.type(screen.getByRole('textbox', { name: 'First name' }), 'x');
     await u.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(groupAdminApi.updateUser).toHaveBeenCalledWith(2, expect.objectContaining({ first_name: 'Leex', phone_number: '555-0100' })));
-    expect(userProfileApi.getProfile).not.toHaveBeenCalled();
+    await waitFor(() => expect(groupAdminApi.updateUser).toHaveBeenCalledWith(3, {
+      first_name: 'Danax', last_name: 'West', email: 'dana@example.org', phone_number: '555-0123',
+    }));
     expect(usersApi.update).not.toHaveBeenCalled();
   });
+
+  const leaveGroup = async () => {
+    const u = userEvent.setup();
+    renderPage();
+    await u.click(await screen.findByRole('link', { name: 'Lee W.' }));
+    await u.click(screen.getByRole('button', { name: 'Change groups' }));
+    await u.click(screen.getByRole('checkbox', { name: 'Dogs' }));
+    await u.click(screen.getByRole('button', { name: 'Save groups' }));
+    return u;
+  };
 
   it('goes back to the list when someone is in none of their groups anymore', async () => {
     vi.mocked(groupAdminApi.removeMemberFromGroup).mockImplementation(() => {
       members[1] = members[1].slice(0, 1);
       return answer({});
     });
-    renderPage('?person=2');
-    const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Change groups' }));
-    await u.click(screen.getByRole('checkbox', { name: 'Dogs' }));
-    await u.click(screen.getByRole('button', { name: 'Save groups' }));
-    await waitFor(() => expect(address()).toBe('/admin/dashboard'));
+    await leaveGroup();
+    await waitFor(() => expect(address()).toBe('/users'));
+    expect(await screen.findByText('1 person')).toBeInTheDocument();
     expect(groupAdminApi.removeMemberFromGroup).toHaveBeenCalledWith(1, 2);
+  });
+
+  it('stays where you are when you went back while it was saving', async () => {
+    const saving = later();
+    vi.mocked(groupAdminApi.removeMemberFromGroup).mockImplementation(() => saving.promise);
+    const u = await leaveGroup();
+    await u.click(screen.getByText('Browser Back'));
+    expect(address()).toBe('/users');
+    await saving.finish();
+    expect(await screen.findByText("Lee W.'s groups are saved")).toBeInTheDocument();
+    expect(address()).toBe('/users');
   });
 });

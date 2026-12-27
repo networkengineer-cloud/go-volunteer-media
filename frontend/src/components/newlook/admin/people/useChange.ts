@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import axios from 'axios';
 import { useToast } from '../../../../hooks/useToast';
+import { logFailure } from '../../logFailure';
 import { whyNot } from '../../photos/uploads';
 import { useIsOpen } from '../../useIsOpen';
 
@@ -19,7 +20,8 @@ export function useChange(onChanged: () => void) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ title: string; reason: string } | null>(null);
 
-  // Whether it worked.
+  // Whether it worked and is still on the page. Someone who went elsewhere
+  // meanwhile only gets the message.
   const run = async (change: () => Promise<unknown>, { done, failed }: Words): Promise<boolean> => {
     if (isBusy.current) return false;
     isBusy.current = true;
@@ -28,9 +30,9 @@ export function useChange(onChanged: () => void) {
     try {
       await change();
       toast.showSuccess(done);
-      return true;
+      return isOpen.current;
     } catch (error) {
-      console.error('Failed to change an account:', error);
+      logFailure('Failed to change an account:', error);
       const isUnknown = axios.isAxiosError(error) && !error.response;
       const title = isUnknown ? 'This may not be saved.' : failed;
       const reason = isUnknown ? 'The connection dropped before we heard back. Check it here before you try again.' : whyNot(error);

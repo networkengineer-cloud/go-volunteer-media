@@ -8,6 +8,7 @@ import { getPasswordStrength } from '../../../../utils/passwordStrength';
 import SkeletonLoader from '../../../SkeletonLoader';
 import Field from '../../Field';
 import { CheckIcon } from '../../icons';
+import { logFailure } from '../../logFailure';
 import Notice from '../../Notice';
 import PasswordInput from '../../PasswordInput';
 import { whyNot } from '../../photos/uploads';
@@ -100,7 +101,7 @@ const AddUserPage: React.FC = () => {
       }
       if (isOpen.current) navigate(`/users?person=${added.id}`, { replace: true });
     } catch (error) {
-      console.error('Failed to add someone:', error);
+      logFailure('Failed to add someone:', error);
       const isUnknown = axios.isAxiosError(error) && !error.response;
       const title = isUnknown ? 'They may not be added.' : "They weren't added.";
       const reason = isUnknown

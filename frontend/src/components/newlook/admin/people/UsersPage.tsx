@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useShellTitle } from '../../../../hooks/useShellTitle';
+import { formatDisplayName } from '../../../../utils/formatName';
 import SkeletonLoader from '../../../SkeletonLoader';
 import HeaderAction from '../../HeaderAction';
 import { FilterIcon, PlusIcon } from '../../icons';
@@ -62,7 +63,7 @@ const UsersPage: React.FC = () => {
   const people = data?.people ?? [];
   const open = people.find(({ id }) => id === openId);
   const onList = isDesktop || openId === null;
-  useShellTitle(onList ? title : undefined);
+  useShellTitle(onList ? title : open && formatDisplayName(open));
 
   const shown = showPeople(people, filters);
   const all = people.filter(({ isDeleted }) => filters.deleted || !isDeleted).length;
@@ -156,16 +157,19 @@ const UsersPage: React.FC = () => {
         </div>
       ) : !data ? (
         <div aria-busy="true"><SkeletonLoader variant="comment" count={6} /></div>
-      ) : !isDesktop ? (openId === null ? <>{top}{list}</> : person) : (
+      ) : (
+        // One structure for both sizes, so that turning a tablet keeps what is open.
         <>
-          {top}
+          {onList && top}
           <div className="nl-accounts__columns">
-            {list}
-            <div className="nl-accounts__beside">
-              {openId === null
-                ? <div className="nl-card nl-list__message"><p>Choose someone in the list to see their account.</p></div>
-                : person}
-            </div>
+            {onList && list}
+            {(isDesktop || openId !== null) && (
+              <div className="nl-accounts__beside">
+                {openId === null
+                  ? <div className="nl-card nl-list__message"><p>Choose someone in the list to see their account.</p></div>
+                  : person}
+              </div>
+            )}
           </div>
         </>
       )}

@@ -5,6 +5,7 @@ import type { User } from '../../../api/client';
 import { useToast } from '../../../hooks/useToast';
 import { getPasswordStrength } from '../../../utils/passwordStrength';
 import BottomSheet from '../BottomSheet';
+import { logFailure } from '../logFailure';
 import Notice from '../Notice';
 import PasswordInput from '../PasswordInput';
 import { whyNot } from '../photos/uploads';
@@ -61,7 +62,7 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
       toast.showSuccess('Your password is changed');
       if (isOpen.current) onClose();
     } catch (error) {
-      console.error('Failed to change the password:', error);
+      logFailure('Failed to change the password:', error);
       const isUnknown = axios.isAxiosError(error) && !error.response;
       const title = isUnknown ? 'Your password may have changed.' : "Your password wasn't changed.";
       const reason = isUnknown

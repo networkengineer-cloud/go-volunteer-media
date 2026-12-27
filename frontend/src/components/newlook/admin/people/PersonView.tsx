@@ -1,9 +1,8 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigationType } from 'react-router-dom';
 import { usersApi } from '../../../../api/client';
 import type { Group } from '../../../../api/client';
 import { useShelterTimeZone } from '../../../../hooks/useShelterTimeZone';
-import { useShellTitle } from '../../../../hooks/useShellTitle';
 import { formatDisplayName } from '../../../../utils/formatName';
 import { todayInZone } from '../../../../utils/shelterTime';
 import Avatar from '../../Avatar';
@@ -44,12 +43,23 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
   const change = useChange(onChanged);
   const name = formatDisplayName(person);
   const shortName = person.first_name?.trim() || name;
-  useShellTitle(isDesktop ? undefined : name);
 
-  // On phones it takes the place of the list, which may be scrolled down.
+  const hasOpened = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Not on loading the page or going back to it.
   useLayoutEffect(() => {
-    if (!isDesktop && navigationType !== 'POP') window.scrollTo(0, 0);
+    if (navigationType === 'POP') return;
+    // On phones it takes the place of the list, which may be scrolled down.
+    if (!isDesktop) window.scrollTo(0, 0);
+    headingRef.current?.focus({ preventScroll: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only on opening
+
+  // Deleting, restoring and unlocking take away the button that had the focus.
+  const locked = isLocked(person);
+  useEffect(() => {
+    if (document.activeElement === document.body && hasOpened.current) headingRef.current?.focus({ preventScroll: true });
+    hasOpened.current = true;
+  }, [person.isDeleted, locked]);
 
   const may = permissions(person, viewer, managed);
   const isMe = person.id === viewer.id;
@@ -84,11 +94,12 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
   const since = person.created_at &&
     new Date(person.created_at).toLocaleDateString('en-US', { timeZone, month: 'short', year: 'numeric' });
 
+  const Heading = isDesktop ? 'h2' : 'h1';
   const who = (
     <div className="nl-one-account__who">
       <Avatar person={person} className="nl-accounts__avatar nl-one-account__avatar" />
       <div className="nl-one-account__names">
-        {isDesktop ? <h2 className="nl-one-account__name">{name}{isMe && ' (you)'}</h2> : <h1 className="nl-one-account__name">{name}{isMe && ' (you)'}</h1>}
+        <Heading ref={headingRef} tabIndex={-1} className="nl-one-account__name">{name}{isMe && ' (you)'}</Heading>
         <span className="nl-card__meta">@{person.username}{since && ` · member since ${since}`}</span>
         <span className="nl-accounts__pills"><PersonPills person={person} /></span>
       </div>
@@ -101,7 +112,7 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
         {person.phone_number ? <a href={`tel:${person.phone_number}`}>{person.phone_number}</a> : person.loginIsKnown ? 'None' : 'Not shared'}
       </Fact>
       {person.loginIsKnown && <Fact label="Last logged in">{person.last_login ? moment(person.last_login) : 'Never'}</Fact>}
-      {!isLocked(person) && (person.failed_login_attempts ?? 0) > 0 && (
+      {!locked && (person.failed_login_attempts ?? 0) > 0 && (
         <Fact label="Wrong passwords just now">{count(person.failed_login_attempts!)}</Fact>
       )}
       {statistics && (
@@ -126,7 +137,7 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
         {change.busy ? 'Restoring…' : 'Restore account'}
       </button>
     </>
-  ) : isLocked(person) && may.edit && (
+  ) : locked && may.edit && (
     <>
       <Notice tone="danger">
         <p>Locked after too many wrong passwords. It unlocks by itself {unlocks(person.locked_until!)}, or you can unlock it now.</p>
@@ -197,7 +208,7 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
   };
   const sheets = sheet && (
     <>
-      {sheet === 'edit' && <EditSheet {...sheetProps} managed={managed} />}
+      {sheet === 'edit' && <EditSheet {...sheetProps} maySignIn={may.signIn} />}
       {sheet === 'password' && <ResetPasswordSheet {...sheetProps} />}
       {sheet === 'groups' && <GroupsSheet {...sheetProps} managed={managed} onGone={onGone} />}
       {sheet === 'role' && <SiteRoleSheet {...sheetProps} />}
@@ -207,32 +218,29 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
     </>
   );
 
-  if (isDesktop) {
-    return (
-      <section className="nl-card nl-one-account nl-one-account--beside" aria-label={name}>
-        {who}
-        {urgent}
-        {facts}
-        {(actions.length > 0 || may.groups) && (
-          <div className="nl-one-account__buttons">
-            {actions.slice(0, 1).map(({ label, sheet: opens }) => (
-              <button key={label} type="button" className="nl-button" aria-haspopup="dialog" onClick={() => setSheet(opens)}>{label}</button>
-            ))}
-            {may.groups && <button type="button" className="nl-button" aria-haspopup="dialog" onClick={() => setSheet('groups')}>Change groups</button>}
-            {actions.slice(1).map(({ label, sheet: opens }) => (
-              <button key={label} type="button" className="nl-button" aria-haspopup="dialog" onClick={() => setSheet(opens)}>{label}</button>
-            ))}
-          </div>
-        )}
-        {mySettings}
-        {groupRows}
-        {profile}
-        {remove && <div className="nl-one-account__remove">{remove}</div>}
-        {sheets}
-      </section>
-    );
-  }
-  return (
+  // The sheet comes after either layout, so that turning a tablet keeps it open.
+  const layout = isDesktop ? (
+    <section className="nl-card nl-one-account nl-one-account--beside" aria-label={name}>
+      {who}
+      {urgent}
+      {facts}
+      {(actions.length > 0 || may.groups) && (
+        <div className="nl-one-account__buttons">
+          {actions.slice(0, 1).map(({ label, sheet: opens }) => (
+            <button key={String(opens)} type="button" className="nl-button" aria-haspopup="dialog" onClick={() => setSheet(opens)}>{label}</button>
+          ))}
+          {may.groups && <button type="button" className="nl-button" aria-haspopup="dialog" onClick={() => setSheet('groups')}>Change groups</button>}
+          {actions.slice(1).map(({ label, sheet: opens }) => (
+            <button key={String(opens)} type="button" className="nl-button" aria-haspopup="dialog" onClick={() => setSheet(opens)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {mySettings}
+      {groupRows}
+      {profile}
+      {remove && <div className="nl-one-account__remove">{remove}</div>}
+    </section>
+  ) : (
     <div className="nl-one-account">
       <section className="nl-card nl-one-account__card">{who}{facts}</section>
       {urgent}
@@ -243,7 +251,7 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
           <h2 className="nl-card__label">Actions</h2>
           <ul className="nl-admin__rows">
             {actions.map(({ label, about: detail, sheet: opens }) => (
-              <li key={label}>
+              <li key={String(opens)}>
                 <button type="button" className="nl-admin__row" aria-haspopup="dialog" onClick={() => setSheet(opens)}>
                   <span className="nl-admin__what">
                     <strong>{label}</strong>
@@ -265,9 +273,9 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
         </section>
       )}
       {profile}
-      {sheets}
     </div>
   );
+  return <>{layout}{sheets}</>;
 };
 
 export default PersonView;

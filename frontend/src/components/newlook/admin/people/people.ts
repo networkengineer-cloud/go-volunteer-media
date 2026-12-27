@@ -1,4 +1,4 @@
-import { groupsApi, statisticsApi, userProfileApi, usersApi } from '../../../../api/client';
+import { groupsApi, statisticsApi, usersApi } from '../../../../api/client';
 import type { Group, GroupMember, PaginatedResponse, User, UserStatistics } from '../../../../api/client';
 
 export interface Person extends User {
@@ -110,18 +110,6 @@ async function loadTeam(viewerId: number): Promise<People> {
 
 export const loadPeople = (viewer: Viewer, signal: AbortSignal) =>
   viewer.isSiteAdmin ? loadEveryone(signal) : loadTeam(viewer.id);
-
-// Someone's details as they are now, which they can have changed themselves
-// since the list loaded. To a group admin a profile doesn't show what the person
-// hides, but the members of a group they manage do.
-export async function currentDetails(person: Person, isSiteAdmin: boolean, managed: Group[]) {
-  if (isSiteAdmin) return (await userProfileApi.getProfile(person.id)).data;
-  const shared = person.groups.find(({ id }) => managed.some((group) => group.id === id));
-  const { data } = await groupsApi.getMembers(shared!.id);
-  const member = data.find(({ user_id }) => user_id === person.id);
-  if (!member) throw new Error(`Not in group ${shared!.id} anymore`);
-  return member;
-}
 
 export const isLocked = (person: User, now = Date.now()) =>
   Boolean(person.locked_until) && new Date(person.locked_until!).getTime() > now;
