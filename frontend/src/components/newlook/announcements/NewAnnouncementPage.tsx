@@ -42,11 +42,7 @@ const Switch: React.FC<SwitchProps> = ({ label, hint, checked, disabled, onChang
   </label>
 );
 
-// Writes an announcement. The route lets only group admins in.
-const NewAnnouncementPage: React.FC = () => {
-  const groupId = Number(useParams().groupId);
-  const { user } = useAuth();
-  const publicId = user?.public_id ?? '';
+const AnnouncementForm: React.FC<{ groupId: number; publicId: string }> = ({ groupId, publicId }) => {
   const toast = useToast();
   const goBack = useGoBack();
   const { actionSlot } = useContext(ShellHeaderContext);
@@ -241,6 +237,14 @@ const NewAnnouncementPage: React.FC = () => {
       </div>
     </form>
   );
+};
+
+// Writes an announcement. The route lets only group admins in. Another group or
+// person has a draft of their own.
+const NewAnnouncementPage: React.FC = () => {
+  const { groupId } = useParams();
+  const publicId = useAuth().user?.public_id ?? '';
+  return <AnnouncementForm key={`${publicId}/${groupId}`} groupId={Number(groupId)} publicId={publicId} />;
 };
 
 export default NewAnnouncementPage;

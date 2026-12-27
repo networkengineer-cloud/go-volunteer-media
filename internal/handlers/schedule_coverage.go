@@ -318,6 +318,12 @@ func groupCoverageRuns(requests []models.ShiftCoverageRequest, reopenedIDs map[u
 	return runs
 }
 
+// withoutDeletedRequesters drops the requests of deleted accounts, which stay
+// open although nobody has those shifts any more. RequestedByUser must be preloaded.
+func withoutDeletedRequesters(requests []models.ShiftCoverageRequest) []models.ShiftCoverageRequest {
+	return slices.DeleteFunc(requests, func(r models.ShiftCoverageRequest) bool { return r.RequestedByUser.ID == 0 })
+}
+
 // buildMultiRequesterCoverageContent groups requests by requester, in the
 // order each requester first appears, and renders one
 // buildCoverageRequestSummary paragraph per requester, joined into a single
@@ -542,7 +548,7 @@ func notifyGroupOfOpenCoverageRequestsForReopens(rawDB *gorm.DB, emailService *e
 				"request_ids":  ids,
 			}).Error("Reopen announcement: failed to load requests; they are stamped but will not be announced", err)
 		}
-		allOpenRequests = append(allOpenRequests, openRequests...)
+		allOpenRequests = append(allOpenRequests, withoutDeletedRequesters(openRequests)...)
 	}
 	if len(allOpenRequests) == 0 {
 		return
@@ -2056,8 +2062,7 @@ func SendCoverageReminder(db *gorm.DB, emailService *email.Service, groupMeServi
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
 		}
-		// A deleted account's requests stay open, but nobody has those shifts any more.
-		openRequests = slices.DeleteFunc(openRequests, func(r models.ShiftCoverageRequest) bool { return r.RequestedByUser.ID == 0 })
+		openRequests = withoutDeletedRequesters(openRequests)
 
 		if len(openRequests) == 0 {
 			c.JSON(http.StatusOK, sendCoverageReminderResponse{Message: "No open coverage requests to remind about."})

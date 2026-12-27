@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { animalsApi, groupsApi, updatesApi } from '../../../api/client';
 import type { Group, GroupMembership, Update } from '../../../api/client';
 import { ToastProvider } from '../../../contexts/ToastContext';
@@ -26,8 +26,10 @@ const create = vi.mocked(updatesApi.create);
 let update: Partial<Update>;
 let isGroupAdmin: boolean;
 
+let navigate: ReturnType<typeof useNavigate>;
 const Address = () => {
   const { pathname, search } = useLocation();
+  navigate = useNavigate();
   return <output data-testid="address">{pathname + search}</output>;
 };
 const address = () => screen.getByTestId('address').textContent;
@@ -101,6 +103,45 @@ describe('AnnouncementPage', () => {
     expect(address()).toBe('/before');
   });
 
+  it('gives the focus back when they keep it', async () => {
+    isGroupAdmin = true;
+    renderAt('50');
+    const button = await screen.findByRole('button', { name: 'Delete announcement' });
+    await userEvent.click(button);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(button).toHaveFocus();
+    expect(updatesApi.delete).not.toHaveBeenCalled();
+  });
+
+  it('is deleted once, and leaves alone someone who has moved on', async () => {
+    isGroupAdmin = true;
+    let finish = () => {};
+    vi.mocked(updatesApi.delete).mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }) as never);
+    renderAt('50');
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete announcement' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Deleting…' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => navigate('/elsewhere'));
+    await act(async () => finish());
+    expect(await screen.findByText('Announcement deleted')).toBeInTheDocument();
+    expect(updatesApi.delete).toHaveBeenCalledTimes(1);
+    expect(address()).toBe('/elsewhere');
+  });
+
+  it('has no Delete for a site admin who views the group as a member', async () => {
+    account.isAdmin = true;
+    sessionStorage.setItem('previewRole:7', 'member');
+    const asMember = renderAt('50');
+    await screen.findByRole('heading', { name: 'New muzzles' });
+    expect(screen.queryByRole('button', { name: 'Delete announcement' })).not.toBeInTheDocument();
+    asMember.unmount();
+    sessionStorage.clear();
+    renderAt('50');
+    expect(await screen.findByRole('button', { name: 'Delete announcement' })).toBeInTheDocument();
+  });
+
   it('says when it is gone', async () => {
     vi.mocked(updatesApi.getById).mockImplementationOnce(() => Promise.reject(new Error('404')));
     renderAt('50');
@@ -169,6 +210,16 @@ describe('NewAnnouncementPage', () => {
     await userEvent.type(message(), 'Come along on Sunday');
     await userEvent.click(await post());
     expect(create.mock.calls[0][5]).toBe('/api/images/b');
+  });
+
+  it('starts afresh for another group', async () => {
+    renderAt('new');
+    await userEvent.type(title(), 'For group 7');
+    act(() => navigate('/groups/8/announcements/new'));
+    expect(title()).toHaveValue('');
+    await userEvent.type(title(), 'For group 8');
+    act(() => navigate(-1));
+    expect(title()).toHaveValue('For group 7');
   });
 
   it('keeps what was written after a failure and for later, by person', async () => {

@@ -5,6 +5,16 @@ const PREFIX = 'previewRole:';
 
 export const previewRoleKey = (groupId: string | number) => `${PREFIX}${groupId}`;
 
+// Whether a site admin chose to see this group as a member does. For anyone
+// else the answer means nothing: check that they are a site admin first.
+export function isPreviewingAsMember(groupId: string | number): boolean {
+  try {
+    return sessionStorage.getItem(previewRoleKey(groupId)) === 'member';
+  } catch {
+    return false;
+  }
+}
+
 // sessionStorage isn't cleared by logging out - only by closing the tab - so
 // without this, a preview role chosen by one site admin would still be
 // sitting in storage for whichever user logs into the same browser tab
