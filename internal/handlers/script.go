@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -121,12 +122,12 @@ func CreateScript(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc
 		}
 
 		title := c.PostForm("title")
-		if len(title) < 2 || len(title) > 200 {
+		if utf8.RuneCountInString(title) < 2 || utf8.RuneCountInString(title) > 200 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Title must be between 2 and 200 characters"})
 			return
 		}
 		description := c.PostForm("description")
-		if len(description) > 500 {
+		if utf8.RuneCountInString(description) > 500 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Description must be 500 characters or fewer"})
 			return
 		}
@@ -262,12 +263,12 @@ func UpdateScript(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc
 		}
 
 		title := c.PostForm("title")
-		if len(title) < 2 || len(title) > 200 {
+		if utf8.RuneCountInString(title) < 2 || utf8.RuneCountInString(title) > 200 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Title must be between 2 and 200 characters"})
 			return
 		}
 		description := c.PostForm("description")
-		if len(description) > 500 {
+		if utf8.RuneCountInString(description) > 500 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Description must be 500 characters or fewer"})
 			return
 		}

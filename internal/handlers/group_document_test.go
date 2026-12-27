@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -305,6 +306,20 @@ func TestUploadGroupDocument(t *testing.T) {
 			filename:       "script.exe",
 			fileContent:    []byte("MZthis is an exe"),
 			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name: "title of 200 characters that take 400 bytes returns 201",
+			setupUser: func(db *gorm.DB, group *models.Group) (uint, bool) {
+				u := &models.User{Username: "upaccents", Email: "upaccents@test.com", Password: "x"}
+				db.Create(u)
+				addUserToGroupForDocTest(db, u.ID, group.ID, true)
+				return u.ID, false
+			},
+			fields:         map[string]string{"title": strings.Repeat("é", 200), "description": strings.Repeat("é", 500)},
+			fileFieldName:  "file",
+			filename:       "doc.pdf",
+			fileContent:    minimalPDF,
+			expectedStatus: http.StatusCreated,
 		},
 		{
 			name: "title too short (<2 chars) returns 400",
