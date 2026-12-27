@@ -68,17 +68,23 @@ export function applyChange(saved: DayHours, change: DayChange): DayHours {
   return { hours, repeats: change.repeats?.way ?? usualWay(saved) };
 }
 
-// A day that is back to what is saved has no change. An empty one keeps the way
-// chosen for its new hours.
+// A day that is back to what is saved has no change, but for what shows only on
+// another start date. An empty one keeps the way chosen for its new hours.
 const settled = (saved: DayHours, change: DayChange): DayChange => {
   if (!isSameDay(applyChange(saved, change), saved)) return change;
-  return { ...NO_CHANGE, repeats: change.repeats && saved.hours.size === 0 ? { way: change.repeats.way, all: false } : undefined };
+  return {
+    cleared: false,
+    off: new Set([...change.off].filter((hour) => !saved.hours.has(hour))),
+    on: new Map([...change.on].filter(([hour]) => saved.hours.has(hour))),
+    repeats: change.repeats && saved.hours.size === 0 ? { way: change.repeats.way, all: false } : undefined,
+  };
 };
 
 // Adds every hour from one to the other, in either direction. Those the day has stay as they are.
 export function addRange(saved: DayHours, change: DayChange, from: number, to: number): DayChange {
   const day = applyChange(saved, change);
-  const repeats = change.repeats?.way ?? (savedLeft(saved, change).size > 0 ? usualWay(day) : 'as the day');
+  const hasWay = savedLeft(saved, change).size > 0 || [...change.on.values()].some((repeats) => repeats !== 'as the day');
+  const repeats = change.repeats?.way ?? (hasWay ? usualWay(day) : 'as the day');
   const off = new Set(change.off);
   const on = new Map(change.on);
   for (let hour = Math.min(from, to); hour <= Math.max(from, to); hour++) {
@@ -101,8 +107,13 @@ export function takeOff(saved: DayHours, change: DayChange, hour: number): DayCh
 
 export const clearDay = (saved: DayHours, { repeats }: DayChange) => settled(saved, { ...NO_CHANGE, cleared: true, repeats });
 
-export const chooseRepeats = (saved: DayHours, change: DayChange, way: ScheduleCadence) =>
-  settled(saved, { ...change, repeats: { way, all: applyChange(saved, change).hours.size > 0 } });
+export function chooseRepeats(saved: DayHours, change: DayChange, way: ScheduleCadence): DayChange {
+  const chosen = { ...change, repeats: { way, all: applyChange(saved, change).hours.size > 0 } };
+  // Back to how the hours repeat without a choice.
+  const without = { ...change, repeats: undefined };
+  const isBack = chosen.repeats.all && isSameDay(applyChange(saved, chosen), applyChange(saved, without));
+  return settled(saved, isBack ? without : chosen);
+}
 
 // "1 – 4 PM", from the first hour to the last.
 export const rangeTime = (day: number, from: number, to = from) =>

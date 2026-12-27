@@ -65,6 +65,7 @@ describe('changing a day', () => {
       expect(after(saved, ...gone).hours.size).toBe(0);
       expect(repeatsOf(after(saved, ...gone))).toBe('biweekly_a');
       expect(list(after(saved, ...gone, add(14)))).toEqual(['14 Week A']);
+      expect(list(after(saved, ...gone, add(9)))).toEqual(['9 Week A']);
     }
   });
 
@@ -116,6 +117,28 @@ describe('a change on top of other hours', () => {
     const change = add(15)(afternoon, steps(now, off(10)));
     expect(list(applyChange(now, change))).toEqual(['11 Every week', '15 Every week']);
     expect(list(applyChange(afternoon, change))).toEqual(['13 Every week', '14 Every week', '15 Every week']);
+    // Undoing the second doesn't undo the first.
+    expect(list(applyChange(now, off(15)(afternoon, change)))).toEqual(['11 Every week']);
+    const added = off(9)(afternoon, add(9)(afternoon, steps(ten, add(13))));
+    expect(list(applyChange(ten, added))).toEqual(['10 Every week', '13 Every week']);
+  });
+
+  it('gives a new hour the way of the others that were added', () => {
+    const change = steps(day(...slots(1, 'biweekly_a', 9)), add(14));
+    expect(list(applyChange(empty, add(16)(empty, change)))).toEqual(['14 Week A', '16 Week A']);
+  });
+
+  it('leaves out a way to repeat that was changed back', () => {
+    const planned = day(...slots(1, 'weekly', 10), ...slots(1, 'biweekly_a', 13));
+    expect(list(applyChange(planned, steps(ten, add(9), way('biweekly_a'), way('weekly'))))).toEqual([
+      '9 Every week', '10 Every week', '13 Week A',
+    ]);
+  });
+
+  it('keeps a way that was chosen after the hours were taken off to new hours', () => {
+    expect(list(applyChange(afternoon, steps(ten, off(10), way('biweekly_a'), add(9))))).toEqual([
+      '9 Week A', '13 Every week', '14 Every week',
+    ]);
   });
 });
 

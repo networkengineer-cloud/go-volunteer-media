@@ -344,6 +344,23 @@ describe('regular hours, a day at a time', () => {
     expect(api.updateMine.mock.calls[0][1].filter(({ day_of_week }) => day_of_week === 0).map(({ hour }) => hour).sort()).toEqual([11, 13, 14, 15, 9]);
   });
 
+  it('says that Save waits only when it was pressed', async () => {
+    const text = 'Loading the latest hours. Then you can save.';
+    await show();
+    const first = waiting();
+    api.getMine.mockImplementation(() => first.promise);
+    comesBack();
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+    await save();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    await act(async () => first.resolve({ slots: mine }));
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+    api.getMine.mockImplementation(() => waiting().promise);
+    comesBack();
+    expect(canSave()).toBe(false);
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+  });
+
   it('keeps a range that was started when another way to repeat is chosen', async () => {
     await show();
     await click(/^Monday/);
