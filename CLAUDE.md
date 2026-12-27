@@ -122,8 +122,10 @@ before touching authorization.
   feed, and its filter is in the address (`utils/feedFilters.ts`).
   `schedule/SchedulePage` is its schedule there, one address per tab
   (`scheduleTabPath`). Back-to-back hours are one block (`shiftBlocks`), and every
-  change to a shift goes through `HourSheet`. The regular hours are still today's
-  component.
+  change to a shift goes through `HourSheet`. `RegularHours` changes the regular hours, a
+  day at a time on phones and the whole week on desktop; what a tap does to a day is in
+  `weekHours.ts`. It sends the whole week, so what someone did to a day is kept apart
+  (`DayChange`) and put on top of the hours that are saved now, or it would undo planned changes.
   `animals/AnimalsPage` is its list of animals there, which loads every animal but
   the archived ones and filters in the browser (`utils/animalFilters.ts`).
   Announcements are pages there, which today's look doesn't have:

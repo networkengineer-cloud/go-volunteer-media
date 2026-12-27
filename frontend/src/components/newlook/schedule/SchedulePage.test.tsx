@@ -323,12 +323,11 @@ describe('my shifts', () => {
   });
 });
 
-it("changes regular hours in today's grid, without its other views", async () => {
-  vi.mocked(groupsApi.getMembers).mockImplementation(() => answer([]));
+it('has regular hours as a page of their own', async () => {
   renderPage('&tab=hours');
-  expect(await screen.findByRole('button', { name: 'Save Schedule' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Overview' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'My shifts' })).toHaveAttribute('aria-current', 'page');
+  expect(await screen.findByRole('button', { name: 'Save regular hours' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: "Who's on" })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '‹ My shifts' })).toHaveAttribute('href', '/groups/7?view=schedule&tab=mine');
 });
 
 describe('needs cover', () => {

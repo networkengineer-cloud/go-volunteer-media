@@ -4,7 +4,7 @@ import { groupsApi } from '../../api/client';
 import type { Group } from '../../api/client';
 import { ShellHeaderContext } from '../../contexts/ShellHeaderContext';
 import { useAuth } from '../../hooks/useAuth';
-import { groupViewPath, resolveGroupView } from '../../utils/groupView';
+import { groupViewPath, resolveGroupView, resolveScheduleTab, scheduleTabPath } from '../../utils/groupView';
 import type { GroupView } from '../../utils/groupView';
 import AccountMenu from './AccountMenu';
 import { AnimalsIcon, BackIcon, HomeIcon, MoreIcon, ScheduleIcon } from './icons';
@@ -75,6 +75,8 @@ const NewLookShell: React.FC = () => {
       ? resolveGroupView(new URLSearchParams(search).get('view'), { group: group ?? null, isMember: true, newLook: true })
       : undefined;
 
+  const onRegularHours = view === 'schedule' && resolveScheduleTab(new URLSearchParams(search).get('tab')) === 'hours';
+
   // A new page or tab opens at its top. Back is left to the browser.
   const place = `${pathname} ${view} ${new URLSearchParams(search).get('tab')}`;
   const lastPlace = useRef(place);
@@ -98,14 +100,17 @@ const NewLookShell: React.FC = () => {
   const onAccountPage = pathname === '/settings' || pathname.startsWith('/users/');
 
   let title = pageTitle ?? PAGE_TITLES[pathname] ?? '';
-  if (view) title = VIEW_TITLES[view] ?? group?.name ?? '';
+  if (onRegularHours) title = 'Regular hours';
+  else if (view) title = VIEW_TITLES[view] ?? group?.name ?? '';
   else if (!title && animalPage) title = animalPage.endsWith('/new') ? 'Add animal' : 'Animal';
   else if (!title && announcementPage) title = announcementPage.endsWith('/new') ? 'New announcement' : 'Announcement';
   else if (!title && onAccountPage) title = 'Profile';
 
   // The pages in the bottom nav have no Back. The others go back to wherever the
   // person came from, or up a level if they opened the page directly.
-  const hasBack = !view || ['protocols', 'members', 'documents'].includes(view);
+  const hasBack = !view || onRegularHours || ['protocols', 'members', 'documents'].includes(view);
+
+  const up = onRegularHours && groupId ? scheduleTabPath(groupId, 'mine') : to(pageView ?? 'more');
 
   const tab = (target: GroupView, active: boolean, className: string, children: React.ReactNode) => (
     // Replacing the address we are already on keeps Back useful.
@@ -131,7 +136,7 @@ const NewLookShell: React.FC = () => {
 
       <header className={`nl-bar ${view === 'activity' || view === 'more' ? 'nl-bar--tall' : ''}`}>
         {hasBack && (
-          <button type="button" className="nl-bar__back" aria-label="Back" onClick={() => goBack(to(pageView ?? 'more'))}>
+          <button type="button" className="nl-bar__back" aria-label="Back" onClick={() => goBack(up)}>
             <BackIcon />
           </button>
         )}

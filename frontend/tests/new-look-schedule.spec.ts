@@ -25,9 +25,12 @@ async function openSchedule(page: Page) {
     me = user.id;
     await route.fulfill({ response, json: { ...user, new_look_available: true } });
   });
-  await page.route(/\/api\/groups\/\d+$/, async (route) => {
+  // The page has the group, and the header the list of them.
+  await page.route(/\/api\/groups(\/\d+)?$/, async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), scheduling_enabled: true } });
+    const body = await response.json();
+    const on = (group: object) => ({ ...group, scheduling_enabled: true });
+    await route.fulfill({ response, json: Array.isArray(body) ? body.map(on) : on(body) });
   });
   await page.route('**/schedule/overview*', (route) => {
     const mine = { user_id: me, username: 'me', status: 'normal' };
@@ -132,6 +135,45 @@ test.describe('new look: schedule on a phone', () => {
     await expect(page.getByRole('button', { name: /^Cover/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
+
+  test('changes regular hours a day at a time', async ({ page }) => {
+    const group = await openSchedule(page);
+    await page.getByRole('link', { name: 'My shifts' }).click();
+    await page.getByRole('link', { name: 'Change regular hours' }).click();
+    await expect(page).toHaveURL(`/groups/${group}?view=schedule&tab=hours`);
+    const header = page.getByRole('banner');
+    await expect(header).toContainText('Regular hours');
+
+    await page.getByRole('button', { name: /^Monday/ }).click();
+    const ten = page.getByRole('button', { name: '10 to 11 AM' });
+    const before = await ten.boundingBox();
+    await ten.click();
+    // A second tap in the same place has to be on the same hour.
+    expect(await ten.boundingBox()).toEqual(before);
+    await page.getByRole('button', { name: '12 to 1 PM' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Monday 10 AM to 1 PM added.' })).toHaveCount(1);
+    expect(await ten.boundingBox()).toEqual(before);
+    await page.getByText('Week B', { exact: true }).last().click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+    const saved = page.waitForRequest((request) => request.method() === 'PUT' && request.url().endsWith('/schedule/me'));
+    await page.getByRole('button', { name: 'Save regular hours' }).click();
+    expect((await saved).postDataJSON().slots).toEqual([
+      ...[10, 11, 12].map((hour) => ({ day_of_week: 1, hour, cadence: 'biweekly_b' })),
+      { day_of_week: 3, hour: 14, cadence: 'weekly' },
+    ]);
+    await expect(page.getByText('Your regular hours are saved')).toBeVisible();
+
+    await header.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(`/groups/${group}?view=schedule&tab=mine`);
+  });
+
+  test('goes from regular hours opened directly up to My shifts', async ({ page }) => {
+    const group = await openSchedule(page);
+    await page.goto(`/groups/${group}?view=schedule&tab=hours`);
+    await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(`/groups/${group}?view=schedule&tab=mine`);
+  });
 });
 
 test.describe('new look: schedule on desktop', () => {
@@ -147,5 +189,20 @@ test.describe('new look: schedule on desktop', () => {
     await expect(sheet.getByRole('button', { name: 'Cover 2: Priya N., 3 – 6:30 PM' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
+  });
+
+  test('changes regular hours for the whole week with the keyboard', async ({ page }) => {
+    const group = await openSchedule(page);
+    await page.goto(`/groups/${group}?view=schedule&tab=hours`);
+    await page.getByRole('button', { name: 'Thursday 4 to 5 PM' }).click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Thursday 5 to 6:30 PM, every week' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('combobox', { name: 'Thursday repeats' }).selectOption('Week A');
+    await expect(page.getByRole('button', { name: 'Thursday 4 to 5 PM, week a' })).toBeVisible();
+    await page.getByRole('button', { name: 'Friday 9 to 10 AM' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Friday 9 to 10 AM', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByText('Friday from 9 AM.')).toHaveCount(0);
   });
 });
