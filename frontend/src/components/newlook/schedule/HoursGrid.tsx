@@ -37,16 +37,16 @@ const HoursGrid: React.FC<HoursGridProps> = ({ week, whose, pick, onTap, onRepea
   };
 
   return (
-    <div ref={grid} className="nl-hours__grid" role="grid" aria-label={`${whose} regular hours`}>
-      <div className="nl-hours__grid-row" role="row">
+    <div ref={grid} className="nl-regular__grid" role="grid" aria-label={`${whose} regular hours`}>
+      <div className="nl-regular__grid-row" role="row">
         <span role="columnheader"><span className="nl-visually-hidden">Hour</span></span>
         {DAYS.map((name, day) => {
           const repeats = repeatsOf(week[day]);
           return (
-            <div key={name} className="nl-hours__grid-day" role="columnheader">
+            <div key={name} className="nl-regular__grid-day" role="columnheader">
               <strong>{name}</strong>
               {week[day].hours.size > 0 ? (
-                <span className="nl-hours__select">
+                <span className="nl-regular__select">
                   <select
                     className="nl-field__input"
                     aria-label={`${DAY_NAMES[day]} repeats`}
@@ -66,20 +66,20 @@ const HoursGrid: React.FC<HoursGridProps> = ({ week, whose, pick, onTap, onRepea
         })}
       </div>
       {HOURS.map((hour) => (
-        <div key={hour} className="nl-hours__grid-row" role="row">
-          <span className="nl-hours__grid-hour" role="rowheader">
+        <div key={hour} className="nl-regular__grid-row" role="row">
+          <span className="nl-regular__grid-hour" role="rowheader">
             {startTime(hour)}
             {hour === maxHourFor(1) && <small> (to 6:30)</small>}
           </span>
           {DAYS.map((name, day) => {
-            if (!isOpen(day, hour)) return <span key={name} className="nl-hours__closed" role="gridcell" aria-label="Closed" />;
+            if (!isOpen(day, hour)) return <span key={name} className="nl-regular__closed" role="gridcell" aria-label="Closed" />;
             const cadence = week[day].hours.get(hour);
             const isStart = pick?.day === day && pick.hour === hour;
             return (
               <span key={name} role="gridcell">
                 <button
                   type="button"
-                  className={`nl-hours__hour ${isStart ? 'nl-hours__hour--start' : ''}`}
+                  className={`nl-regular__hour ${isStart ? 'nl-regular__hour--start' : ''}`}
                   data-hour={`${day}-${hour}`}
                   tabIndex={current.day === day && current.hour === hour ? 0 : -1}
                   aria-pressed={cadence !== undefined}
@@ -89,7 +89,7 @@ const HoursGrid: React.FC<HoursGridProps> = ({ week, whose, pick, onTap, onRepea
                   onKeyDown={(event) => move(event, day, hour)}
                 >
                   {isStart ? (
-                    <span className="nl-hours__start">Start</span>
+                    <span className="nl-regular__start">Start</span>
                   ) : cadence === 'weekly' ? (
                     <CheckIcon />
                   ) : (

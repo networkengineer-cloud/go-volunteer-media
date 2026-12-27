@@ -31,10 +31,10 @@ const DayCard: React.FC<DayCardProps> = ({ day, hours, whose, note, pick, onTap,
   const all = stretches(day, hours);
 
   return (
-    <section className="nl-card nl-hours__day" aria-labelledby="nl-hours-day">
-      <div className="nl-hours__head">
-        <h2 id="nl-hours-day" className="nl-hours__title" tabIndex={-1}>{name}</h2>
-        <span className="nl-hours__summary">
+    <section className="nl-card nl-regular__day" aria-labelledby="nl-regular-day">
+      <div className="nl-regular__head">
+        <h2 id="nl-regular-day" className="nl-regular__title" tabIndex={-1}>{name}</h2>
+        <span className="nl-regular__summary">
           {all.length === 0 ? 'No hours yet' : all.length === 1 ? daySummary(day, hours) : `${all.length} stretches`}
         </span>
         <button type="button" className="nl-text-button" aria-label={`Done with ${name}`} onClick={onDone}>Done</button>
@@ -47,30 +47,30 @@ const DayCard: React.FC<DayCardProps> = ({ day, hours, whose, note, pick, onTap,
         onChange={(cadence) => onRepeats(day, cadence)}
       />
       <div>
-        <div className="nl-hours__label-row">
+        <div className="nl-regular__label-row">
           <h3 className="nl-card__label">{whose} {name} hours</h3>
           {all.length > 0 && (
             <button type="button" className="nl-text-button nl-text-button--danger" onClick={() => onClear(day)}>Clear {name}</button>
           )}
         </div>
         {all.length > 0 ? (
-          <ul className="nl-hours__stretches">
+          <ul className="nl-regular__stretches">
             {all.map((stretch) => (
               <li key={stretch.time}>{stretch.time}{!repeats && ` · ${stretch.repeats}`}</li>
             ))}
           </ul>
         ) : (
-          <p className="nl-hours__none">None yet</p>
+          <p className="nl-regular__none">None yet</p>
         )}
       </div>
-      <div className="nl-hours__pickable">
+      <div className="nl-regular__pickable">
         <h3 className="nl-card__label">Hours</h3>
         <PickMessage pick={pick} onCancel={onCancelPick}>
-          <p className="nl-hours__hint">
+          <p className="nl-regular__hint">
             Tap the first hour you work, then the last. The hours between fill in. Tap an hour you have to take it off.
           </p>
         </PickMessage>
-        <div className="nl-hours__list">
+        <div className="nl-regular__list">
           {HOURS.filter((hour) => hour <= maxHourFor(day)).map((hour) => {
             const cadence = hours.hours.get(hour);
             const isStart = pick?.hour === hour;
@@ -79,15 +79,15 @@ const DayCard: React.FC<DayCardProps> = ({ day, hours, whose, note, pick, onTap,
               <button
                 key={hour}
                 type="button"
-                className={`nl-hours__hour ${isStart ? 'nl-hours__hour--start' : ''}`}
+                className={`nl-regular__hour ${isStart ? 'nl-regular__hour--start' : ''}`}
                 data-hour={`${day}-${hour}`}
                 aria-pressed={cadence !== undefined}
                 aria-label={`${spokenTime(day, hour)}${isStart ? ', start' : ''}${cadence && !repeats ? `, ${REPEATS[cadence].toLowerCase()}` : ''}`}
                 onClick={() => onTap(day, hour)}
               >
-                {isStart && <span className="nl-hours__start">Start</span>}
+                {isStart && <span className="nl-regular__start">Start</span>}
                 {letter ? (
-                  <span className="nl-hours__letter">{letter === 'biweekly_a' ? 'A' : 'B'}</span>
+                  <span className="nl-regular__letter">{letter === 'biweekly_a' ? 'A' : 'B'}</span>
                 ) : (
                   cadence && <CheckIcon />
                 )}
@@ -96,7 +96,7 @@ const DayCard: React.FC<DayCardProps> = ({ day, hours, whose, note, pick, onTap,
             );
           })}
         </div>
-        <p className="nl-hours__hint">
+        <p className="nl-regular__hint">
           {isWeekendDay(day) ? 'Weekends end at 4:30 PM' : 'Weekdays end at 6:30 PM'}, so the last hour runs 90 minutes.
         </p>
       </div>

@@ -20,7 +20,7 @@ const LONGEST: Pick = { day: 3, hour: 11 };
 
 // What to do after the first tap. It keeps its room when there is nothing to say:
 // the hours below must not move between two taps on the same one. Screen readers
-// get the message from the live region in RegularHours.
+// get the message from the live region in PersonHours.
 const PickMessage: React.FC<PickMessageProps> = ({ pick, onCancel, children }) => {
   const isDesktop = useIsDesktop();
   const text = ({ day, hour }: Pick) =>
@@ -28,18 +28,18 @@ const PickMessage: React.FC<PickMessageProps> = ({ pick, onCancel, children }) =
       ? `${DAY_NAMES[day]} from ${startTime(hour)}. Now click the last hour, or click ${startTime(hour)} again for just that hour. Esc cancels.`
       : `From ${startTime(hour)}. Now tap the last hour, or tap ${rangeTime(day, hour)} again for just that hour.`;
   return (
-    <div className="nl-hours__pick">
-      <div className="nl-hours__message nl-hours__message--room" aria-hidden="true">
+    <div className="nl-regular__pick">
+      <div className="nl-regular__message nl-regular__message--room" aria-hidden="true">
         <span>{text(LONGEST)}</span>
-        <span className="nl-hours__message-cancel">Cancel</span>
+        <span className="nl-regular__message-cancel">Cancel</span>
       </div>
-      {pick ? (
-        <div className="nl-hours__message">
+      {/* Keeps its room too. */}
+      <div className={pick ? 'nl-regular__message--room' : ''}>{children}</div>
+      {pick && (
+        <div className="nl-regular__message">
           <span aria-hidden="true">{text(pick)}</span>
-          <button type="button" className="nl-text-button nl-hours__message-cancel" onClick={onCancel}>Cancel</button>
+          <button type="button" className="nl-text-button nl-regular__message-cancel" onClick={onCancel}>Cancel</button>
         </div>
-      ) : (
-        children
       )}
     </div>
   );

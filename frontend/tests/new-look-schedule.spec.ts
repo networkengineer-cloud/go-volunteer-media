@@ -152,6 +152,7 @@ test.describe('new look: schedule on a phone', () => {
     expect(await ten.boundingBox()).toEqual(before);
     await page.getByRole('button', { name: '12 to 1 PM' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Monday 10 AM to 1 PM added.' })).toHaveCount(1);
+    expect(await ten.boundingBox()).toEqual(before);
     await page.getByText('Week B', { exact: true }).last().click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 

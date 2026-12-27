@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { groupsApi, scheduleApi } from '../../../api/client';
@@ -32,19 +32,37 @@ let mine: ScheduleSlot[];
 let later: ScheduleSlot[];
 let changes: PendingScheduleChange[];
 
+const page = (canManage: boolean) => (
+  <MemoryRouter initialEntries={['/groups/7?view=schedule&tab=hours']}>
+    <ToastProvider><SchedulePage groupId={7} userId={1} canManage={canManage} /></ToastProvider>
+  </MemoryRouter>
+);
 const show = async (canManage = false) => {
-  render(
-    <MemoryRouter initialEntries={['/groups/7?view=schedule&tab=hours']}>
-      <ToastProvider><SchedulePage groupId={7} userId={1} canManage={canManage} /></ToastProvider>
-    </MemoryRouter>,
-  );
+  const shown = render(page(canManage));
   await screen.findByRole('button', { name: 'Save regular hours' });
+  return shown;
+};
+// Settled by the test.
+const waiting = () => {
+  let resolve!: (data: unknown) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise((yes, no) => {
+    resolve = (data) => yes({ data });
+    reject = no;
+  });
+  return { promise: promise as never, resolve, reject };
+};
+const comesBack = () => act(() => void document.dispatchEvent(new Event('visibilitychange')));
+const canSave = () => button('Save regular hours').getAttribute('aria-disabled') === 'false';
+const chooseDate = async (date: string) => {
+  await userEvent.click(screen.getByRole('radio', { name: 'On a date' }));
+  fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: date } });
 };
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const click = (name: string | RegExp) => userEvent.click(button(name));
 const said = () => screen.getByRole('status').textContent;
 const had = () =>
-  [...document.querySelectorAll('.nl-hours [aria-pressed="true"]')].map((hour) => hour.getAttribute('aria-label'));
+  [...document.querySelectorAll('.nl-regular [aria-pressed="true"]')].map((hour) => hour.getAttribute('aria-label'));
 const save = () => click('Save regular hours');
 const onDesktop = (desktop: boolean) =>
   vi.spyOn(window, 'matchMedia').mockImplementation(
@@ -85,16 +103,16 @@ describe('regular hours, a day at a time', () => {
     expect(screen.getByRole('heading', { name: 'Sunday' })).toBeInTheDocument();
     expect(had()).toEqual(['1 to 2 PM', '2 to 3 PM', '3 to 4:30 PM']);
     expect(screen.getByRole('radio', { name: 'Week A' })).toBeChecked();
-    expect([...document.querySelectorAll('.nl-hours__row')].map((row) => row.textContent)).toEqual([
+    expect([...document.querySelectorAll('.nl-regular__row')].map((row) => row.textContent)).toEqual([
       'Monday No hours', 'Tuesday No hours', 'Wednesday 3 – 4 PM · Every week', 'Thursday No hours', 'Friday No hours', 'Saturday No hours',
     ]);
-    expect(document.querySelector('.nl-hours__weeks')).toHaveTextContent(
+    expect(document.querySelector('.nl-regular__weeks')).toHaveTextContent(
       'Week A is the weeks of Jan 3, Jan 17 and Jan 31. Week B is the weeks of Dec 27, Jan 10 and Jan 24.',
     );
     expect(groupsApi.getMembers).not.toHaveBeenCalled();
   });
 
-  it('adds the hours from one tap to the next, and saves the whole week', async () => {
+  it('adds the hours from one tap to the next', async () => {
     await show();
     await click(/^Monday/);
     expect(screen.getByRole('heading', { name: 'Monday' })).toHaveFocus();
@@ -104,6 +122,12 @@ describe('regular hours, a day at a time', () => {
     await click('10 to 11 AM');
     expect(said()).toBe('Monday 10 AM to 1 PM added.');
     expect(had()).toEqual(['10 to 11 AM', '11 AM to 12 PM', '12 to 1 PM']);
+  });
+
+  it('takes an hour off, and saves the whole week', async () => {
+    mine = [...mine, ...slots(1, 'weekly', 10, 11, 12)];
+    await show();
+    await click(/^Monday/);
     await click('11 AM to 12 PM');
     expect(said()).toBe('Monday 11 AM to 12 PM taken off.');
     expect(screen.getByText('2 stretches')).toBeInTheDocument();
@@ -189,7 +213,8 @@ describe('regular hours, a day at a time', () => {
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many hours.');
     expect(screen.getByText('None yet')).toBeInTheDocument();
-    expect(button('Save regular hours')).toBeEnabled();
+    expect(canSave()).toBe(true);
+    expect(button('Save regular hours')).toHaveFocus();
   });
 
   it('plans a change on top of the hours in force that day', async () => {
@@ -197,8 +222,7 @@ describe('regular hours, a day at a time', () => {
     api.updateMine.mockImplementation(() => answer({ slots: mine, pending_change: { id: 4, effective_date: '2027-01-10' } }));
     await show();
     await click('Clear Sunday');
-    await userEvent.click(screen.getByRole('radio', { name: 'On a date' }));
-    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2027-01-10' } });
+    await chooseDate('2027-01-10');
     expect(await screen.findByRole('button', { name: /^Friday 9 – 10 AM/ })).toBeInTheDocument();
     expect(screen.getByText('None yet')).toBeInTheDocument();
     expect(screen.getByText('Until then your shifts stay as they are now.')).toBeInTheDocument();
@@ -212,13 +236,15 @@ describe('regular hours, a day at a time', () => {
     await show();
     await click('Clear Sunday');
     api.getMine.mockImplementation(() => Promise.reject(new Error('offline')));
-    await userEvent.click(screen.getByRole('radio', { name: 'On a date' }));
-    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2027-01-10' } });
-    expect(await screen.findByText("Couldn't load the hours for that day.")).toBeInTheDocument();
-    expect(button('Save regular hours')).toBeDisabled();
+    await chooseDate('2027-01-10');
+    expect(await screen.findByText("Couldn't load the hours for that day, so you can't save yet.")).toBeInTheDocument();
+    expect(canSave()).toBe(false);
+    await save();
+    expect(api.updateMine).not.toHaveBeenCalled();
     api.getMine.mockImplementation(() => answer({ slots: later }));
     await click('Try again');
-    await waitFor(() => expect(button('Save regular hours')).toBeEnabled());
+    await waitFor(() => expect(canSave()).toBe(true));
+    expect(button('Save regular hours')).toHaveFocus();
     expect(screen.getByText('None yet')).toBeInTheDocument();
   });
 
@@ -236,13 +262,88 @@ describe('regular hours, a day at a time', () => {
     expect(screen.queryByText('Coming changes')).not.toBeInTheDocument();
   });
 
+  it('does not bring back a planned change that was just cancelled', async () => {
+    const plan = { id: 4, effective_date: '2027-01-05', slots: [], added: slots(1, 'weekly', 9), removed: [], created_by_user_id: 1 };
+    changes = [plan];
+    later = [...mine, ...slots(1, 'weekly', 9)];
+    await show();
+    await chooseDate('2027-01-10');
+    await screen.findByRole('button', { name: /^Monday 9 – 10 AM/ });
+    await click('Clear Sunday');
+
+    const cancel = waiting();
+    api.cancelMyPending.mockImplementation(() => cancel.promise);
+    await click('Cancel change from Tue, Jan 5');
+    expect(canSave()).toBe(false);
+    const again = waiting();
+    api.getMine.mockImplementation(() => again.promise);
+    await act(async () => cancel.resolve({}));
+    // Those shown still have the hours of the cancelled change.
+    expect(canSave()).toBe(false);
+    await save();
+    await act(async () => again.reject(new Error('offline')));
+    expect(screen.getByText("Couldn't load the hours for that day, so you can't save yet.")).toBeInTheDocument();
+    await save();
+    expect(api.updateMine).not.toHaveBeenCalled();
+
+    api.getMine.mockImplementation(() => answer({ slots: mine }));
+    await click('Try again');
+    await waitFor(() => expect(canSave()).toBe(true));
+    await save();
+    expect(api.updateMine).toHaveBeenCalledWith(7, slots(3, 'weekly', 15), '2027-01-10');
+  });
+
+  it('adds to a planned change instead of undoing it', async () => {
+    mine = slots(1, 'weekly', 10);
+    later = slots(1, 'weekly', 13, 14);
+    await show();
+    await click('9 to 10 AM');
+    await click('9 to 10 AM, start');
+    await chooseDate('2027-01-10');
+    await waitFor(() => expect(had()).toEqual(['9 to 10 AM', '1 to 2 PM', '2 to 3 PM']));
+    // The change is still about the first hours when the date goes back.
+    await userEvent.click(screen.getByRole('radio', { name: 'Right away' }));
+    await waitFor(() => expect(had()).toEqual(['9 to 10 AM', '10 to 11 AM']));
+  });
+
+  it('does not count a day that is back to what it was as a change', async () => {
+    later = [...mine, ...slots(1, 'weekly', 9, 10)];
+    await show();
+    await click(/^Monday/);
+    await click('8 to 9 AM');
+    await click('8 to 9 AM, start');
+    await click('8 to 9 AM');
+    await userEvent.click(screen.getByRole('radio', { name: 'Week A' }));
+    expect(screen.queryByText("Your changes aren't saved yet.")).not.toBeInTheDocument();
+    await chooseDate('2027-01-10');
+    await waitFor(() => expect(had()).toEqual(['9 to 10 AM', '10 to 11 AM']));
+    expect(screen.queryByText("Your changes aren't saved yet.")).not.toBeInTheDocument();
+  });
+
+  it('keeps hours that someone else saved meanwhile', async () => {
+    await show();
+    await click('9 to 10 AM');
+    await click('9 to 10 AM, start');
+    mine = [...mine, ...slots(0, 'biweekly_a', 11)];
+    comesBack();
+    await waitFor(() => expect(had()).toContain('11 AM to 12 PM'));
+    await save();
+    expect(api.updateMine.mock.calls[0][1].filter(({ day_of_week }) => day_of_week === 0).map(({ hour }) => hour).sort()).toEqual([11, 13, 14, 15, 9]);
+  });
+
+  it('keeps a range that was started when another way to repeat is chosen', async () => {
+    await show();
+    await click(/^Monday/);
+    await click('9 to 10 AM');
+    await userEvent.click(screen.getByRole('radio', { name: 'Week A' }));
+    await click('10 to 11 AM');
+    expect(screen.getByRole('radio', { name: 'Week A' })).toBeChecked();
+    expect(had()).toEqual(['9 to 10 AM', '10 to 11 AM']);
+  });
+
   it('says when the hours could not load', async () => {
     api.getMine.mockImplementationOnce(() => Promise.reject(new Error('offline')));
-    render(
-      <MemoryRouter initialEntries={['/groups/7?view=schedule&tab=hours']}>
-        <ToastProvider><SchedulePage groupId={7} userId={1} canManage={false} /></ToastProvider>
-      </MemoryRouter>,
-    );
+    render(page(false));
     expect(await screen.findByText("Couldn't load your regular hours.")).toBeInTheDocument();
     await click('Try again');
     expect(await screen.findByRole('heading', { name: 'Sunday' })).toBeInTheDocument();
@@ -285,6 +386,48 @@ describe("a group admin and someone else's hours", () => {
   });
 });
 
+describe('changing to another person', () => {
+  const pickLee = async () => {
+    await show(true);
+    await screen.findByRole('option', { name: 'Lee Wood (lee1)' });
+    await click('Clear Sunday');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Whose hours' }), '2');
+  };
+
+  it('waits for a save, and shows whose hours were saved', async () => {
+    const put = waiting();
+    api.updateMine.mockImplementation(() => put.promise);
+    await pickLee();
+    await save();
+    expect(button('Drop them')).toBeDisabled();
+    await act(async () => put.resolve({ slots: slots(3, 'weekly', 15) }));
+    expect(screen.queryByRole('button', { name: 'Drop them' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Whose hours' })).toHaveValue('');
+    expect(api.getForMember).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus on the choice of a person', async () => {
+    await pickLee();
+    await click('Drop them');
+    const select = screen.getByRole('combobox', { name: 'Whose hours' });
+    expect(select).toHaveFocus();
+    expect(await screen.findByText("Lee's Tuesday hours")).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Whose hours' })).toBe(select);
+    await userEvent.selectOptions(select, '3');
+    await waitFor(() => expect(api.getForMember).toHaveBeenLastCalledWith(7, 3, expect.anything()));
+    expect(select).toHaveFocus();
+  });
+
+  it('goes back to your own hours when you may no longer change others', async () => {
+    const { rerender } = await show(true);
+    await screen.findByRole('option', { name: 'Lee Wood (lee1)' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Whose hours' }), '2');
+    await screen.findByText("Lee's Tuesday hours");
+    rerender(page(false));
+    expect(await screen.findByText('Your Sunday hours')).toBeInTheDocument();
+  });
+});
+
 describe('regular hours on desktop', () => {
   beforeEach(() => void onDesktop(true));
 
@@ -304,6 +447,16 @@ describe('regular hours on desktop', () => {
     expect(said()).toBe('Friday 3 to 5 PM added.');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Friday repeats' }), 'Week B');
     expect(button('Friday 3 to 4 PM, week b')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('goes on with a range on a phone, in its own day', async () => {
+    const { rerender } = await show();
+    await click('Monday 9 to 10 AM');
+    onDesktop(false);
+    rerender(page(false));
+    expect(screen.getByRole('heading', { name: 'Monday' })).toBeInTheDocument();
+    await click('10 to 11 AM');
+    expect(had()).toEqual(['9 to 10 AM', '10 to 11 AM']);
   });
 
   it('starts over when an hour of another day is clicked', async () => {

@@ -84,9 +84,9 @@ const SchedulePage: React.FC<SchedulePageProps> = ({ groupId, userId, canManage,
     return (
       <div className="nl-page nl-schedule">
         {viewingAs}
-        <div className="nl-hours__top">
+        <div className="nl-regular__top">
           <h1 className="nl-schedule__title">{TITLES.hours}</h1>
-          <p className="nl-hours__intro">
+          <p className="nl-regular__intro">
             Click the first hour, then the last, and the hours between fill in. Click an hour you have to take it off.
           </p>
           <Link to={scheduleTabPath(groupId, 'mine')} className="nl-text-button">‹ My shifts</Link>

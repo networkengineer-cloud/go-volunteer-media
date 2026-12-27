@@ -1,56 +1,56 @@
 /*
  * Changing regular hours in the new look: a day at a time on phones, the week on
- * desktop. The .nl-hours ancestor outranks index.css, which styles all buttons,
+ * desktop. The .nl-regular ancestor outranks index.css, which styles all buttons,
  * inputs, labels and headings.
  */
 /* On phones the shell's header has the title and Back. */
-.nl-hours__top {
+.nl-regular__top {
   display: contents;
 }
 
-.nl-hours__intro,
-.nl-hours__top .nl-text-button {
+.nl-regular__intro,
+.nl-regular__top .nl-text-button {
   display: none;
 }
 
-.nl-hours,
-.nl-hours__side {
+.nl-regular,
+.nl-regular__side {
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
 }
 
-.nl-hours p {
+.nl-regular p {
   margin: 0;
 }
 
-.nl-hours__weeks {
+.nl-regular__weeks {
   color: var(--nl-text-secondary);
   font-size: 13px;
   line-height: 1.45;
 }
 
-.nl-hours .nl-hours__card {
+.nl-regular .nl-regular__card {
   gap: 8px;
   padding: 14px;
 }
 
-.nl-hours .nl-hours__card-title {
+.nl-regular .nl-regular__card-title {
   margin: 0;
   color: var(--nl-heading);
   font-size: 16px;
   letter-spacing: normal;
 }
 
-.nl-hours__hint,
-.nl-hours__none {
+.nl-regular__hint,
+.nl-regular__none {
   color: var(--nl-text-secondary);
   font-size: 13px;
   line-height: 1.4;
 }
 
-.nl-hours__problem {
+.nl-regular__problem {
   color: var(--nl-danger-text);
   font-size: 13px;
   font-weight: 600;
@@ -59,26 +59,26 @@
 /* --- Fields and choices --- */
 
 /* White in daylight and the page's color in the dark, which no token is. */
-.nl-hours .nl-field__input {
+.nl-regular .nl-field__input {
   background: var(--nl-card);
 }
 
-[data-theme='dark'] .nl-hours .nl-field__input {
+[data-theme='dark'] .nl-regular .nl-field__input {
   background: var(--nl-page);
 }
 
-.nl-hours__select {
+.nl-regular__select {
   position: relative;
   display: block;
 }
 
-.nl-hours .nl-hours__select select {
+.nl-regular .nl-regular__select select {
   padding-right: 40px;
   appearance: none;
   text-overflow: ellipsis;
 }
 
-.nl-hours__select svg {
+.nl-regular__select svg {
   position: absolute;
   top: 13px;
   right: 12px;
@@ -89,24 +89,24 @@
   transform: rotate(90deg);
 }
 
-.nl-hours .nl-hours__choices {
+.nl-regular .nl-regular__choices {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: none;
 }
 
-.nl-hours .nl-hours__choices legend.nl-card__label {
+.nl-regular .nl-regular__choices legend.nl-card__label {
   margin-bottom: 6px;
   padding: 0;
 }
 
-.nl-hours__options {
+.nl-regular__options {
   display: flex;
   gap: 6px;
 }
 
-.nl-hours .nl-hours__option {
+.nl-regular .nl-regular__option {
   position: relative;
   display: flex;
   flex: 1 1 0;
@@ -126,7 +126,7 @@
   text-align: center;
 }
 
-.nl-hours .nl-hours__option input {
+.nl-regular .nl-regular__option input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -136,47 +136,47 @@
   opacity: 0;
 }
 
-.nl-hours .nl-hours__option:has(input:checked) {
+.nl-regular .nl-regular__option:has(input:checked) {
   background: var(--nl-saved-bg);
   border-color: var(--nl-link);
 }
 
-.nl-hours__option svg,
-.nl-hours__hour svg {
+.nl-regular__option svg,
+.nl-regular__hour svg {
   flex: none;
   width: 14px;
   height: 14px;
   color: var(--nl-link);
 }
 
-.nl-hours .nl-hours__option:has(input:focus-visible),
-.nl-hours .nl-hours__hour:focus-visible,
-.nl-hours .nl-hours__row:focus-visible {
+.nl-regular .nl-regular__option:has(input:focus-visible),
+.nl-regular .nl-regular__hour:focus-visible,
+.nl-regular .nl-regular__row:focus-visible {
   outline: 2px solid var(--nl-link);
   outline-offset: 2px;
 }
 
 /* --- The open day --- */
 
-.nl-hours .nl-hours__day {
+.nl-regular .nl-regular__day {
   gap: 16px;
   padding: 8px 14px 14px;
 }
 
-.nl-hours__head {
+.nl-regular__head {
   display: flex;
   gap: 10px;
   align-items: baseline;
   min-height: 44px;
 }
 
-.nl-hours__head .nl-text-button {
+.nl-regular__head .nl-text-button {
   flex: none;
   justify-content: flex-end;
   margin-left: auto;
 }
 
-.nl-hours .nl-hours__title {
+.nl-regular .nl-regular__title {
   margin: 0;
   color: var(--nl-heading);
   font-size: 17px;
@@ -185,27 +185,33 @@
   scroll-margin-top: 90px;
 }
 
-.nl-hours__title:focus {
+.nl-regular__title:focus,
+.nl-regular__card-title:focus {
   outline: none;
 }
 
-.nl-hours__summary {
+.nl-regular__summary {
   min-width: 0;
   color: var(--nl-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.nl-hours__label-row {
+.nl-regular__label-row {
   display: flex;
+  /* The same without Clear. */
+  min-height: 24px;
   align-items: center;
   justify-content: space-between;
 }
 
-.nl-hours__label-row .nl-text-button {
+.nl-regular__label-row .nl-text-button {
   /* Tall enough to tap, without the room that would take. */
   margin: -10px 0;
 }
 
-.nl-hours .nl-hours__stretches {
+.nl-regular .nl-regular__stretches {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -214,31 +220,35 @@
   list-style: none;
 }
 
-.nl-hours__stretches li {
-  padding: 5px 12px;
+.nl-regular__stretches li {
+  padding: 0 10px;
   background: var(--nl-saved-bg);
   border-radius: 999px;
   color: var(--nl-heading);
+  font-size: 13px;
   font-weight: 600;
+  line-height: 30px;
 }
 
-.nl-hours__none {
-  margin-top: 4px;
+.nl-regular .nl-regular__none {
+  /* As tall as a row of stretches, so the hours below stay where they are. */
+  margin-top: 8px;
+  line-height: 30px;
 }
 
-.nl-hours__pickable {
+.nl-regular__pickable {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.nl-hours__list {
+.nl-regular__list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
-.nl-hours .nl-hours__hour {
+.nl-regular .nl-regular__hour {
   display: flex;
   flex-wrap: wrap;
   gap: 0 6px;
@@ -258,19 +268,19 @@
   line-height: 1.2;
 }
 
-.nl-hours .nl-hours__hour[aria-pressed='true'],
-.nl-hours .nl-hours__hour.nl-hours__hour--start {
+.nl-regular .nl-regular__hour[aria-pressed='true'],
+.nl-regular .nl-regular__hour.nl-regular__hour--start {
   background: var(--nl-saved-bg);
   border-color: var(--nl-link);
   color: var(--nl-heading);
 }
 
-.nl-hours .nl-hours__hour.nl-hours__hour--start {
+.nl-regular .nl-regular__hour.nl-regular__hour--start {
   /* A thicker border, without moving what is in it. */
   box-shadow: inset 0 0 0 2px var(--nl-link);
 }
 
-.nl-hours__start {
+.nl-regular__start {
   flex-basis: 100%;
   color: var(--nl-link);
   font-size: 11px;
@@ -279,7 +289,7 @@
   text-transform: uppercase;
 }
 
-.nl-hours__letter {
+.nl-regular__letter {
   padding: 1px 7px;
   background: var(--nl-link);
   border-radius: 6px;
@@ -290,8 +300,8 @@
 
 /* --- Messages --- */
 
-.nl-hours__note,
-.nl-hours__message {
+.nl-regular__note,
+.nl-regular__message {
   display: flex;
   gap: 10px;
   align-items: center;
@@ -302,11 +312,11 @@
   line-height: 1.4;
 }
 
-.nl-hours__note {
+.nl-regular__note {
   align-items: flex-start;
 }
 
-.nl-hours__note svg {
+.nl-regular__note svg {
   flex: none;
   width: 18px;
   height: 18px;
@@ -314,19 +324,19 @@
 }
 
 /* Both in one cell, so that it is as tall as the message when there is none. */
-.nl-hours__pick {
+.nl-regular__pick {
   display: grid;
 }
 
-.nl-hours__pick > * {
+.nl-regular__pick > * {
   grid-area: 1 / 1;
 }
 
-.nl-hours__message--room {
+.nl-regular__message--room {
   visibility: hidden;
 }
 
-.nl-hours .nl-hours__message-cancel {
+.nl-regular .nl-regular__message-cancel {
   flex: none;
   /* Tall enough to tap, without the room that would take. */
   margin: -12px 0 -12px auto;
@@ -337,7 +347,7 @@
 
 /* --- The other days --- */
 
-.nl-hours .nl-hours__days {
+.nl-regular .nl-regular__days {
   margin: 0;
   padding: 0;
   background: var(--nl-card);
@@ -347,11 +357,11 @@
   overflow: hidden;
 }
 
-.nl-hours__days li + li {
+.nl-regular__days li + li {
   border-top: 1px solid var(--nl-line);
 }
 
-.nl-hours .nl-hours__row {
+.nl-regular .nl-regular__row {
   display: flex;
   gap: 10px;
   align-items: center;
@@ -367,25 +377,25 @@
   text-align: left;
 }
 
-.nl-hours .nl-hours__row:focus-visible {
+.nl-regular .nl-regular__row:focus-visible {
   outline-offset: -3px;
 }
 
-.nl-hours__row strong {
+.nl-regular__row strong {
   display: block;
   color: var(--nl-heading);
   font-size: 15px;
   line-height: 1.3;
 }
 
-.nl-hours__row-hours {
+.nl-regular__row-hours {
   display: block;
   color: var(--nl-text-secondary);
   font-size: 13px;
   line-height: 1.4;
 }
 
-.nl-hours__row svg {
+.nl-regular__row svg {
   flex: none;
   width: 18px;
   height: 18px;
@@ -394,38 +404,43 @@
 
 /* --- Saving, and what is planned --- */
 
-.nl-hours__save {
+.nl-regular__save {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.nl-hours .nl-hours__save .nl-button--main {
+.nl-regular .nl-regular__save .nl-button--main {
   min-height: 50px;
   font-size: 16px;
 }
 
-.nl-hours__change {
+.nl-regular [aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.nl-regular__change {
   display: flex;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
 }
 
-.nl-hours__change strong {
+.nl-regular__change strong {
   color: var(--nl-heading);
 }
 
-.nl-hours__change .nl-card__meta {
+.nl-regular__change .nl-card__meta {
   display: block;
 }
 
-.nl-hours__change .nl-text-button {
+.nl-regular__change .nl-text-button {
   flex: none;
 }
 
 @media (min-width: 900px) {
-  .nl-hours__top {
+  .nl-regular__top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 20px;
@@ -433,73 +448,73 @@
     margin-bottom: 8px;
   }
 
-  .nl-hours__intro {
+  .nl-regular__intro {
     display: block;
     grid-column: 1;
     margin: 4px 0 0;
     color: var(--nl-text-secondary);
   }
 
-  .nl-hours__top .nl-text-button {
+  .nl-regular__top .nl-text-button {
     display: inline-flex;
     grid-row: 1 / 3;
     grid-column: 2;
   }
 
-  .nl-hours .nl-hours__week {
+  .nl-regular .nl-regular__week {
     gap: 12px;
     padding: 12px 14px 16px;
   }
 
-  .nl-hours__week .nl-hours__head {
+  .nl-regular__week .nl-regular__head {
     min-height: 0;
   }
 
-  .nl-hours__grid {
+  .nl-regular__grid {
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
 
-  .nl-hours__grid-row {
+  .nl-regular__grid-row {
     display: grid;
     grid-template-columns: 92px repeat(7, minmax(0, 1fr));
     gap: 6px;
   }
 
-  .nl-hours__grid-day {
+  .nl-regular__grid-day {
     display: flex;
     flex-direction: column;
     gap: 4px;
     min-height: 62px;
   }
 
-  .nl-hours__grid-day strong {
+  .nl-regular__grid-day strong {
     color: var(--nl-heading);
   }
 
-  .nl-hours .nl-hours__grid-day select {
+  .nl-regular .nl-regular__grid-day select {
     min-height: 36px;
     padding: 0 18px 0 6px;
     border-radius: 8px;
     font-size: 12px;
   }
 
-  .nl-hours__grid-day svg {
+  .nl-regular__grid-day svg {
     top: 11px;
     right: 5px;
     width: 14px;
     height: 14px;
   }
 
-  .nl-hours__grid-hour {
+  .nl-regular__grid-hour {
     align-self: center;
     color: var(--nl-text-secondary);
     font-size: 13px;
     white-space: nowrap;
   }
 
-  .nl-hours .nl-hours__grid .nl-hours__hour.nl-hours__hour {
+  .nl-regular .nl-regular__grid .nl-regular__hour.nl-regular__hour {
     height: 38px;
     min-height: 0;
     border-radius: 8px;
@@ -508,11 +523,11 @@
     font-weight: 700;
   }
 
-  .nl-hours .nl-hours__grid .nl-hours__hour:hover {
+  .nl-regular .nl-regular__grid .nl-regular__hour:hover {
     border-color: var(--nl-link);
   }
 
-  .nl-hours__closed {
+  .nl-regular__closed {
     background: repeating-linear-gradient(45deg, transparent 0 6px, var(--nl-line) 6px 7px);
     border-radius: 8px;
   }
@@ -520,10 +535,26 @@
 
 /* Below this, there isn't room for the whole week beside the rest. */
 @media (min-width: 1150px) {
-  .nl-hours--desktop {
+  .nl-regular {
     display: grid;
+    grid-template-rows: auto 1fr;
     grid-template-columns: minmax(0, 1fr) 334px;
-    gap: 20px;
+    column-gap: 20px;
     align-items: start;
+  }
+
+  .nl-regular > * {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+  }
+
+  .nl-regular > .nl-regular__whose,
+  .nl-regular > .nl-regular__side {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .nl-regular--admin > .nl-regular__side {
+    grid-row: 2;
   }
 }

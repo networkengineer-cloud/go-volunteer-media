@@ -90,3 +90,25 @@ export const changeLines = ({ added, removed, slots }: PendingScheduleChange): s
     if (lines.length === 0) return [`No ${DAY_NAMES[day]} hours`];
     return lines.map((line) => `${line.day} ${line.time}, ${line.weeks}`);
   });
+
+// A change of a day: from what was saved, to what someone made of it.
+export interface DayChange {
+  from: DayHours;
+  to: DayHours;
+}
+
+// The same change on top of other saved hours, as those of another start date or
+// those someone else just saved. Only what was added and taken off moves along,
+// so it doesn't undo the rest. Clearing the day or choosing how it repeats is
+// about the whole day.
+export function changeOnTopOf(saved: DayHours, { from, to }: DayChange): DayHours {
+  if (isSameDay(from, to)) return { hours: saved.hours, repeats: to.repeats };
+  if (to.hours.size === 0) return to;
+  const hours = new Map(saved.hours);
+  for (const hour of from.hours.keys()) if (!to.hours.has(hour)) hours.delete(hour);
+  for (const [hour, cadence] of to.hours) if (!from.hours.has(hour) && !hours.has(hour)) hours.set(hour, cadence);
+  const day = withHours(to, hours);
+  const repeats = repeatsOf(to);
+  const choseRepeats = [...to.hours].some(([hour, cadence]) => from.hours.has(hour) && from.hours.get(hour) !== cadence);
+  return repeats && choseRepeats ? setRepeats(day, repeats) : day;
+}

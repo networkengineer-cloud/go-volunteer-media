@@ -16,11 +16,11 @@ interface ChoicesProps<T extends string> {
 function Choices<T extends string>({ legend, hideLegend, options, value, disabled, onChange }: ChoicesProps<T>) {
   const name = useId();
   return (
-    <fieldset className="nl-hours__choices" disabled={disabled}>
+    <fieldset className="nl-regular__choices" disabled={disabled}>
       <legend className={hideLegend ? 'nl-visually-hidden' : 'nl-card__label'}>{legend}</legend>
-      <div className="nl-hours__options">
+      <div className="nl-regular__options">
         {options.map(([option, label]) => (
-          <label key={option} className="nl-hours__option">
+          <label key={option} className="nl-regular__option">
             <input type="radio" name={name} checked={value === option} onChange={() => onChange(option)} />
             {value === option && <CheckIcon />}
             {label}

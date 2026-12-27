@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingScheduleChange, ScheduleCadence, ScheduleSlot } from '../../../api/client';
 import {
-  addRange, changeLines, clearDay, daySummary, isSameDay, rangeTime, repeatsOf, setRepeats, slotsOf, spokenTime, takeOff, weekOf,
+  addRange, changeLines, changeOnTopOf, clearDay, daySummary, isSameDay, rangeTime, repeatsOf, setRepeats, slotsOf, spokenTime, takeOff, weekOf,
 } from './weekHours';
 
 const slots = (day_of_week: number, cadence: ScheduleCadence, ...hours: number[]): ScheduleSlot[] =>
@@ -57,6 +57,33 @@ describe('changing a day', () => {
     expect(isSameDay(takeOff(saved, 9), saved)).toBe(false);
     // The choice of an empty day isn't saved anywhere.
     expect(isSameDay(setRepeats(empty, 'biweekly_a'), empty)).toBe(true);
+  });
+});
+
+describe('a change on top of other hours', () => {
+  const list = ({ hours }: { hours: ReadonlyMap<number, string> }) => [...hours].sort(([a], [b]) => a - b).map(([hour, cadence]) => `${hour} ${cadence}`);
+  const ten = day(...slots(1, 'weekly', 10));
+  const afternoon = day(...slots(1, 'weekly', 13, 14));
+
+  it('moves what was added and taken off, and keeps the rest', () => {
+    expect(list(changeOnTopOf(afternoon, { from: ten, to: addRange(ten, 9, 9) }))).toEqual(['9 weekly', '13 weekly', '14 weekly']);
+    const both = day(...slots(1, 'weekly', 13, 14));
+    expect(list(changeOnTopOf(day(...slots(1, 'weekly', 13, 14, 15)), { from: both, to: takeOff(both, 14) }))).toEqual(['13 weekly', '15 weekly']);
+  });
+
+  it('is none for a day that is back to what it was', () => {
+    const back = takeOff(addRange(empty, 8, 8), 8);
+    expect(changeOnTopOf(afternoon, { from: empty, to: back }).hours).toBe(afternoon.hours);
+    const chose = changeOnTopOf(empty, { from: empty, to: setRepeats(empty, 'biweekly_a') });
+    expect(repeatsOf(chose)).toBe('biweekly_a');
+    expect(repeatsOf(changeOnTopOf(afternoon, { from: empty, to: setRepeats(empty, 'biweekly_a') }))).toBe('weekly');
+  });
+
+  it('is about the whole day when it was cleared, or given one way to repeat', () => {
+    expect(list(changeOnTopOf(afternoon, { from: ten, to: clearDay(ten) }))).toEqual([]);
+    expect(list(changeOnTopOf(afternoon, { from: ten, to: addRange(setRepeats(ten, 'biweekly_b'), 9, 9) }))).toEqual([
+      '9 biweekly_b', '13 biweekly_b', '14 biweekly_b',
+    ]);
   });
 });
 

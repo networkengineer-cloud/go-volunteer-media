@@ -124,7 +124,8 @@ before touching authorization.
   (`scheduleTabPath`). Back-to-back hours are one block (`shiftBlocks`), and every
   change to a shift goes through `HourSheet`. `RegularHours` changes the regular hours, a
   day at a time on phones and the whole week on desktop; what a tap does to a day is in
-  `weekHours.ts`. It sends the whole week, laid over the hours in force on the start date.
+  `weekHours.ts`. It sends the whole week, so a change is kept as from and to and put on top
+  of the hours that are saved now (`changeOnTopOf`), or it would undo planned changes.
   `animals/AnimalsPage` is its list of animals there, which loads every animal but
   the archived ones and filters in the browser (`utils/animalFilters.ts`).
   Announcements are pages there, which today's look doesn't have:
