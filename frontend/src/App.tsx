@@ -10,6 +10,7 @@ import { useNewLook } from './hooks/useNewLook';
 import { groupsApi } from './api/client';
 import Navigation from './components/Navigation';
 import NewLookShell from './components/newlook/NewLookShell';
+import AddUserPage from './components/newlook/admin/people/AddUserPage';
 import AnnouncementPage from './components/newlook/announcements/AnnouncementPage';
 import NewAnnouncementPage from './components/newlook/announcements/NewAnnouncementPage';
 import LoadingSpinner from './components/LoadingSpinner';
@@ -134,10 +135,11 @@ const UsersRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
-// For pages that only the new look has. Today's look shows the group's feed.
-const NewLookOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+// For pages that only the new look has. Today's look shows another page, the
+// group's feed unless told otherwise.
+const NewLookOnly: React.FC<{ children: React.ReactNode; otherwise?: string }> = ({ children, otherwise }) => {
   const { groupId = '' } = useParams();
-  return useNewLook() ? <>{children}</> : <Navigate to={groupViewPath(groupId, 'activity')} replace />;
+  return useNewLook() ? <>{children}</> : <Navigate to={otherwise ?? groupViewPath(groupId, 'activity')} replace />;
 };
 
 // What surrounds every page: today's navigation bar, or the new look's shell.
@@ -292,6 +294,16 @@ function App() {
             element={
               <UsersRoute>
                 <UsersPage />
+              </UsersRoute>
+            }
+          />
+          <Route
+            path="/users/new"
+            element={
+              <UsersRoute>
+                <NewLookOnly otherwise="/users">
+                  <AddUserPage />
+                </NewLookOnly>
               </UsersRoute>
             }
           />

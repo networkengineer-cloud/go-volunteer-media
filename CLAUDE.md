@@ -161,6 +161,13 @@ before touching authorization.
   `profile/ProfilePage` is someone's profile there; `pages/UserProfilePage` picks between
   the two looks. How much it shows follows from which of `GetUserProfile`'s three answers
   came: only the person and site admins get statistics, and group admins get tags.
+  `admin/AdminHome` is the Admin page there, and `admin/people/UsersPage` everyone's
+  accounts, which group admins get as Team members, for their own groups. The person that is
+  open is `?person=` in its address: a page on phones, beside the table on desktop. Adding
+  someone has a page of its own, `/users/new`, which today's look doesn't have. The list loads
+  everyone and filters in the browser. `permissions` in `people.ts` follows `internal/authz`,
+  so change them together: it only decides what to offer, and the server decides what happens.
+  Every change to an account goes through `useChange`.
   A field with its label, hint and problem is `Field`, a colored message on the page is
   `Notice`, and an on/off choice is `Switch`.
   A list that loads in pages uses `usePagedList`, which brings
@@ -275,7 +282,7 @@ flag the frontend needs through an API response. The flags:
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
   group's Home, its schedule, its animals, an animal's page and photos,
   adding and editing an animal, announcements, a group's scripts, members and
-  documents, My settings, and people's profiles; the other pages are today's.
+  documents, My settings, people's profiles, the Admin page and Users; the other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

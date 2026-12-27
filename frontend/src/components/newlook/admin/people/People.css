@@ -1,0 +1,402 @@
+/*
+ * People's accounts: the list, one person, and adding someone. The page around
+ * the list is in ListPage.css. .nl-accounts and .nl-add-user outrank index.css.
+ */
+.nl-accounts__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: var(--nl-header);
+  border-radius: 50%;
+  color: var(--nl-header-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nl-accounts__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.nl-accounts__pills:empty {
+  display: none;
+}
+
+.nl-accounts__pills--end {
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.nl-accounts .nl-accounts__pills .nl-pill {
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.nl-accounts .nl-accounts__filter--on {
+  border-color: var(--nl-link);
+}
+
+.nl-accounts__sorted {
+  align-self: center;
+  white-space: nowrap;
+}
+
+/* The main thing to do here, so in the main button's colors. */
+.nl-accounts .nl-page-action .nl-page-action__button,
+.nl-accounts .nl-page-action .nl-page-action__button:hover {
+  background: var(--nl-button);
+  border-color: var(--nl-button);
+  color: var(--nl-button-text);
+}
+
+/* --- One person --- */
+
+.nl-one-account,
+.nl-one-account__section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.nl-one-account__section {
+  gap: 8px;
+}
+
+.nl-one-account__section > .nl-text-button {
+  align-self: flex-start;
+}
+
+.nl-accounts .nl-one-account__card {
+  gap: 14px;
+  padding: 14px;
+}
+
+.nl-one-account__who {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.nl-one-account .nl-one-account__avatar {
+  width: 56px;
+  height: 56px;
+  font-size: 16px;
+}
+
+.nl-one-account__names {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nl-accounts .nl-one-account__name {
+  margin: 0;
+  /* It gets the focus, and must not end up under the header then. */
+  scroll-margin-top: 84px;
+  color: var(--nl-heading);
+  font-size: 20px;
+  letter-spacing: normal;
+  line-height: 1.25;
+}
+
+.nl-one-account .nl-one-account__facts {
+  margin: 0;
+}
+
+.nl-one-account__fact {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+}
+
+.nl-one-account__fact dt {
+  flex: none;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-one-account__fact dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--nl-heading);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.nl-accounts .nl-one-account__fact a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--nl-link);
+  text-decoration: underline;
+}
+
+.nl-accounts .nl-one-account__none {
+  margin: 0;
+  color: var(--nl-text-secondary);
+}
+
+.nl-one-account .nl-one-account__profile {
+  align-self: flex-start;
+}
+
+@media (min-width: 900px) {
+  .nl-list.nl-accounts {
+    max-width: 1184px;
+  }
+
+  .nl-accounts__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+    align-items: start;
+  }
+
+  /* Beside the table wherever that is scrolled to. */
+  .nl-accounts__beside {
+    position: sticky;
+    top: 76px;
+    box-sizing: border-box;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    border-radius: 14px;
+  }
+
+  .nl-accounts .nl-one-account--beside {
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .nl-one-account--beside .nl-one-account__avatar {
+    width: 48px;
+    height: 48px;
+  }
+
+  .nl-accounts .nl-one-account--beside .nl-one-account__name {
+    font-size: 17px;
+  }
+
+  .nl-accounts .nl-one-account__fact a {
+    min-height: 30px;
+  }
+
+  .nl-one-account__buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .nl-one-account__remove {
+    display: grid;
+    padding-top: 14px;
+    border-top: 1px solid var(--nl-line);
+  }
+
+  .nl-accounts .nl-accounts__table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .nl-accounts .nl-accounts__table :is(th, td) {
+    padding: 10px 6px;
+    background: none;
+    border: none;
+    color: var(--nl-text-secondary);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .nl-accounts .nl-accounts__table th {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .nl-accounts .nl-accounts__table :is(th, td):first-child {
+    width: 34%;
+    padding-left: 16px;
+  }
+
+  .nl-accounts .nl-accounts__table :is(th, td):nth-child(3) {
+    width: 96px;
+  }
+
+  .nl-accounts .nl-accounts__table :is(th, td):last-child {
+    width: 142px;
+    padding-right: 16px;
+  }
+
+  .nl-accounts .nl-accounts__table tbody tr {
+    cursor: pointer;
+  }
+
+  .nl-accounts .nl-accounts__table td {
+    border-top: 1px solid var(--nl-line);
+  }
+
+  .nl-accounts .nl-accounts__table tbody tr:hover {
+    background: var(--nl-page);
+  }
+
+  .nl-accounts .nl-accounts__table tbody tr.nl-accounts__chosen {
+    background: var(--nl-saved-bg);
+    box-shadow: inset 3px 0 0 var(--nl-link);
+  }
+
+  .nl-accounts__person {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .nl-accounts__table .nl-accounts__avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+  }
+
+  .nl-accounts .nl-accounts__open {
+    align-self: flex-start;
+    min-height: 0; /* the row is what one clicks */
+    color: var(--nl-heading);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .nl-accounts .nl-accounts__open:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--nl-link);
+    outline-offset: 2px;
+  }
+}
+
+/* While it saves, and what the viewer can't change. */
+.nl-sheet .nl-accounts__edit .nl-field__input[readonly] {
+  opacity: 0.6;
+}
+
+/* --- Adding someone --- */
+
+.nl-add-user {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-add-user__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* The header above has it. */
+.nl-add-user .nl-add-user__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nl-add-user .nl-add-user__section {
+  gap: 12px;
+  padding: 14px;
+}
+
+.nl-add-user .nl-add-user__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 16px;
+  letter-spacing: normal;
+}
+
+.nl-add-user .nl-field {
+  gap: 6px;
+}
+
+/* White in daylight and the page's color in the dark, which no token is. */
+.nl-add-user .nl-field__input {
+  background: var(--nl-card);
+}
+
+[data-theme='dark'] .nl-add-user .nl-field__input {
+  background: var(--nl-page);
+}
+
+.nl-add-user .nl-add-user__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-add-user .nl-add-user__message p {
+  margin: 0;
+}
+
+.nl-add-user__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nl-add-user .nl-add-user__buttons .nl-button--main {
+  min-height: 50px;
+  font-size: 16px;
+}
+
+@media (max-width: 899px) {
+  /* Or what gets the focus could be under the bottom nav. */
+  .nl-add-user :is(input, button) {
+    scroll-margin-bottom: 90px;
+  }
+}
+
+@media (min-width: 900px) {
+  .nl-add-user {
+    padding: 24px 32px;
+  }
+
+  .nl-add-user .nl-add-user__heading {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0 0 16px;
+    color: var(--nl-heading);
+    clip-path: none;
+    font-size: 24px;
+    letter-spacing: normal;
+  }
+
+  .nl-add-user__buttons {
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+  }
+
+  .nl-add-user .nl-add-user__buttons .nl-button--main {
+    min-width: 180px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+}

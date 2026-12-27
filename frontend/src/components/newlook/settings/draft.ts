@@ -1,7 +1,9 @@
 import type { User } from '../../../api/client';
 import { isPhoneNumber } from '../../../utils/phoneNumber';
+import { usernameProblem } from '../accountFields';
 
 export interface SettingsDraft {
+  username: string; // only site admins can change it
   first_name: string;
   last_name: string;
   email: string;
@@ -13,10 +15,11 @@ export interface SettingsDraft {
 }
 
 // What the API saves in one request each.
-export const PROFILE = ['first_name', 'last_name', 'email', 'phone_number', 'hide_email', 'hide_phone_number'] as const;
+export const PROFILE = ['username', 'first_name', 'last_name', 'email', 'phone_number', 'hide_email', 'hide_phone_number'] as const;
 export const PREFERENCES = ['email_notifications_enabled', 'show_length_of_stay'] as const;
 
 export const draftOf = (user: User): SettingsDraft => ({
+  username: user.username,
   first_name: user.first_name ?? '',
   last_name: user.last_name ?? '',
   email: user.email,
@@ -30,10 +33,13 @@ export const draftOf = (user: User): SettingsDraft => ({
 export const hasChanged = (draft: SettingsDraft, saved: SettingsDraft, fields: readonly (keyof SettingsDraft)[]) =>
   fields.some((field) => draft[field] !== saved[field]);
 
-export type Problems = Partial<Record<'email' | 'phone_number', string>>;
+export type Problems = Partial<Record<'username' | 'email' | 'phone_number', string>>;
 
 export function problemsOf(draft: SettingsDraft, saved: SettingsDraft): Problems {
   const problems: Problems = {};
+  // One from before today's rules doesn't keep you from changing the rest.
+  const username = draft.username !== saved.username && usernameProblem(draft.username);
+  if (username) problems.username = username;
   if (!draft.email.trim()) problems.email = 'Enter your email address.';
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim())) problems.email = "This doesn't look like an email address.";
   // One that an admin saved in another form doesn't keep you from changing the rest.

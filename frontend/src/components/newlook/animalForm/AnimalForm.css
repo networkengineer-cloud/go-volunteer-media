@@ -144,35 +144,6 @@
   opacity: 0;
 }
 
-.nl-tick-box {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--nl-control-border);
-  border-radius: 6px;
-  color: transparent;
-}
-
-.nl-tick-box svg {
-  width: 16px;
-  height: 16px;
-}
-
-input:checked + .nl-tick-box {
-  background: var(--nl-button);
-  border-color: var(--nl-button);
-  color: var(--nl-button-text);
-}
-
-input:focus-visible + .nl-tick-box {
-  outline: 2px solid var(--nl-link);
-  outline-offset: 2px;
-}
-
 .nl-animal-form .nl-animal-form__tick .nl-field__hint {
   display: block;
 }
