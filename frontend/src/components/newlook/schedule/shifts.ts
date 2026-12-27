@@ -147,20 +147,22 @@ export function shiftNote(block: PersonShift[], isMine: boolean): string {
   }
 }
 
-const DAY_NAMES = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const CADENCES = { weekly: 'every week', biweekly_a: 'week A only', biweekly_b: 'week B only' };
 const A_SUNDAY = '2024-01-07';
+
+// A date for hours that have only a weekday, as a block is about a date.
+export const dateOn = (dayOfWeek: number) => addDays(A_SUNDAY, dayOfWeek);
 
 // Regular hours in lines like "Tuesdays 4 – 6:30 PM, week B only".
 export const regularHours = (slots: ScheduleSlot[]) =>
   toBlocks(
     slots
-      // Any week does: a block is about a day, and these have only a weekday.
-      .map(({ day_of_week, hour, cadence }) => ({ date: addDays(A_SUNDAY, day_of_week), hour, cadence: cadence || 'weekly' as const }))
+      .map(({ day_of_week, hour, cadence }) => ({ date: dateOn(day_of_week), hour, cadence: cadence || 'weekly' as const }))
       .filter(exists),
     ({ cadence }) => cadence,
   ).map((block) => ({
-    day: DAY_NAMES[dayOfWeekFromIso(block[0].date)],
+    day: `${DAY_NAMES[dayOfWeekFromIso(block[0].date)]}s`,
     time: hoursTime(block),
     weeks: CADENCES[block[0].cadence],
   }));
@@ -169,7 +171,7 @@ export const regularHours = (slots: ScheduleSlot[]) =>
 export const dayLabel = (isoDate: string, style: 'short' | 'long' = 'short') =>
   new Date(`${isoDate}T00:00:00Z`).toLocaleDateString('en-US', { weekday: style, month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-const monthDay = (isoDate: string) =>
+export const monthDay = (isoDate: string) =>
   new Date(`${isoDate}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 // "Dec 27 – Jan 2"

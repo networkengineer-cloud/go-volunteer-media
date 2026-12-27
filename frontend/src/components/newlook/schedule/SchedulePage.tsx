@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { scheduleApi } from '../../../api/client';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
-import ScheduleTab from '../../../pages/group/ScheduleTab';
 import { resolveScheduleTab, scheduleTabPath } from '../../../utils/groupView';
 import type { ScheduleTabName } from '../../../utils/groupView';
 import { addDays, todayInZone, weekStartOfIso } from '../../../utils/shelterTime';
 import { BackIcon, ForwardIcon } from '../icons';
 import MyShifts from './MyShifts';
 import NeedsCover from './NeedsCover';
+import RegularHours from './RegularHours';
 import WhosOn from './WhosOn';
 import { isIsoDate, requestedShifts, shiftBlocks, weekRange } from './shifts';
 import { useIsOver } from './useIsOver';
@@ -73,11 +73,28 @@ const SchedulePage: React.FC<SchedulePageProps> = ({ groupId, userId, canManage,
       to={scheduleTabPath(groupId, name)}
       replace={tab === name}
       className="nl-segments__item"
-      aria-current={tab === name || (tab === 'hours' && name === 'mine') ? 'page' : undefined}
+      aria-current={tab === name ? 'page' : undefined}
     >
       {label}
     </Link>
   );
+
+  // A page of its own under My shifts, where the shell's Back leads.
+  if (tab === 'hours') {
+    return (
+      <div className="nl-page nl-schedule">
+        {viewingAs}
+        <div className="nl-hours__top">
+          <h1 className="nl-schedule__title">{TITLES.hours}</h1>
+          <p className="nl-hours__intro">
+            Click the first hour, then the last, and the hours between fill in. Click an hour you have to take it off.
+          </p>
+          <Link to={scheduleTabPath(groupId, 'mine')} className="nl-text-button">‹ My shifts</Link>
+        </div>
+        <RegularHours groupId={groupId} userId={userId} canManage={canManage} today={today} version={version} onChanged={refresh} />
+      </div>
+    );
+  }
 
   return (
     <div className="nl-page nl-schedule">
@@ -129,12 +146,6 @@ const SchedulePage: React.FC<SchedulePageProps> = ({ groupId, userId, canManage,
           version={version}
           onChanged={refresh}
         />
-      )}
-      {tab === 'hours' && (
-        <>
-          <Link to={scheduleTabPath(groupId, 'mine')} className="nl-text-button">‹ My shifts</Link>
-          <ScheduleTab groupId={groupId} currentUserId={userId} canManageMembers={canManage} regularHoursOnly />
-        </>
       )}
     </div>
   );
