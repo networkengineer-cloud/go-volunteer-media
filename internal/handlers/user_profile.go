@@ -67,7 +67,10 @@ type UserCommentActivity struct {
 	GroupName  string `json:"group_name"`
 	Content    string `json:"content"`
 	ImageURL   string `json:"image_url"`
-	CreatedAt  string `json:"created_at"`
+	// All images, when there are several
+	ImageURLs models.ImageList        `json:"image_urls,omitempty"`
+	Metadata  *models.SessionMetadata `json:"metadata,omitempty"`
+	CreatedAt string                  `json:"created_at"`
 }
 
 // UserAnnouncementActivity represents a user's announcement activity
@@ -75,6 +78,7 @@ type UserAnnouncementActivity struct {
 	ID        uint   `json:"id"`
 	GroupID   uint   `json:"group_id"`
 	GroupName string `json:"group_name"`
+	Title     string `json:"title"`
 	Content   string `json:"content"`
 	CreatedAt string `json:"created_at"`
 }
@@ -302,12 +306,17 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			Count(&announcementCount)
 		stats.TotalAnnouncements = announcementCount
 
+		// What the lists below are made of: the user's comments, without those on
+		// animals or in groups that were deleted, which nobody can open.
+		activity := func() *gorm.DB {
+			return models.NonDeletedAnimalCommentsQuery(db).
+				Joins("JOIN groups ON groups.id = animals.group_id AND groups.deleted_at IS NULL").
+				Where("animal_comments.user_id = ?", targetUserID)
+		}
+
 		// Animals interacted with
 		var animalCount int64
-		db.Model(&models.AnimalComment{}).
-			Select("DISTINCT animal_id").
-			Where("user_id = ?", targetUserID).
-			Count(&animalCount)
+		activity().Distinct("animal_comments.animal_id").Count(&animalCount)
 		stats.AnimalsInteracted = animalCount
 
 		// Last active date (most recent comment or announcement)
@@ -327,17 +336,17 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			CommentCount int64
 		}
 		var groupActivity GroupActivity
-		err = db.
-			Model(&models.AnimalComment{}).
+		// Not First: it also orders by the comment's id, which Postgres refuses here.
+		err = activity().
 			Select("groups.id as group_id, groups.name as group_name, COUNT(*) as comment_count").
-			Joins("JOIN animals ON animals.id = animal_comments.animal_id").
-			Joins("JOIN groups ON groups.id = animals.group_id").
-			Where("animal_comments.user_id = ?", targetUserID).
 			Group("groups.id, groups.name").
-			Order("comment_count DESC").
-			First(&groupActivity).Error
+			Order("comment_count DESC, groups.id").
+			Limit(1).
+			Scan(&groupActivity).Error
 
-		if err == nil {
+		if err != nil {
+			middleware.GetLogger(c).Error("Failed to find the most active group", err)
+		} else if groupActivity.GroupID != 0 {
 			stats.MostActiveGroup = &GroupActivityInfo{
 				GroupID:      groupActivity.GroupID,
 				GroupName:    groupActivity.GroupName,
@@ -356,12 +365,13 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			GroupName  string
 			Content    string
 			ImageURL   string
+			ImageURLs  models.ImageList        `gorm:"type:jsonb"`
+			Metadata   *models.SessionMetadata `gorm:"type:jsonb"`
 			CreatedAt  string
 		}
 
 		var commentDetails []CommentWithDetails
-		db.
-			Model(&models.AnimalComment{}).
+		activity().
 			Select(`
 				animal_comments.id as comment_id,
 				animals.id as animal_id,
@@ -370,11 +380,10 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 				groups.name as group_name,
 				animal_comments.content,
 				animal_comments.image_url,
+				animal_comments.image_urls,
+				animal_comments.metadata,
 				animal_comments.created_at
 			`).
-			Joins("JOIN animals ON animals.id = animal_comments.animal_id").
-			Joins("JOIN groups ON groups.id = animals.group_id").
-			Where("animal_comments.user_id = ?", targetUserID).
 			Order("animal_comments.created_at DESC").
 			Limit(10).
 			Scan(&commentDetails)
@@ -389,6 +398,8 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 				GroupName:  cd.GroupName,
 				Content:    cd.Content,
 				ImageURL:   cd.ImageURL,
+				ImageURLs:  cd.ImageURLs,
+				Metadata:   cd.Metadata,
 				CreatedAt:  cd.CreatedAt,
 			}
 		}
@@ -410,6 +421,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 					ID:        announcement.ID,
 					GroupID:   0, // Announcements are site-wide
 					GroupName: "Site-wide",
+					Title:     announcement.Title,
 					Content:   announcement.Content,
 					CreatedAt: announcement.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 				}
@@ -419,7 +431,12 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			profile.RecentAnnouncements = []UserAnnouncementActivity{}
 		}
 
-		// Animals interacted with (showing comment count per animal)
+		// Animals interacted with (showing comment count per animal): the first 20,
+		// or every one with ?animals=all
+		maxAnimals := 20
+		if c.Query("animals") == "all" {
+			maxAnimals = -1
+		}
 		type AnimalInteractionQuery struct {
 			AnimalID      uint
 			AnimalName    string
@@ -431,8 +448,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		var animalInteractions []AnimalInteractionQuery
-		db.
-			Model(&models.AnimalComment{}).
+		activity().
 			Select(`
 				animals.id as animal_id,
 				animals.name as animal_name,
@@ -442,12 +458,9 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 				COUNT(*) as comment_count,
 				MAX(animal_comments.created_at) as last_comment_at
 			`).
-			Joins("JOIN animals ON animals.id = animal_comments.animal_id").
-			Joins("JOIN groups ON groups.id = animals.group_id").
-			Where("animal_comments.user_id = ?", targetUserID).
 			Group("animals.id, animals.name, groups.id, groups.name, animals.image_url").
 			Order("comment_count DESC, last_comment_at DESC").
-			Limit(20).
+			Limit(maxAnimals).
 			Scan(&animalInteractions)
 
 		animalsInteracted := make([]AnimalInteraction, len(animalInteractions))
