@@ -23,6 +23,8 @@ export interface SessionFormOptions {
   // without a word, like on Back, when sending it fails, and when a quick note
   // is sent instead of it. There are no drafts before an animal is picked.
   keepUnsent?: boolean;
+  // Whether there are photos to send along, which the form's user looks after.
+  hasPhotos?: boolean;
 }
 
 export interface SessionFields {
@@ -60,7 +62,7 @@ export const getCurrentTime = (): string => {
 // it. A form that uses it needs a key with the person's public_id, so that
 // nobody goes on with someone else's notes.
 export function useSessionForm({
-  animalId, availableTags, onSubmit, editingComment, initialMode = 'structured', opening, keepUnsent = false,
+  animalId, availableTags, onSubmit, editingComment, initialMode = 'structured', opening, keepUnsent = false, hasPhotos = false,
 }: SessionFormOptions) {
   const publicId = useAuth().user?.public_id;
   const isEditMode = !!editingComment;
@@ -471,7 +473,7 @@ export function useSessionForm({
       }
     }
     
-    if (!content && !commentImage) {
+    if (!content && !commentImage && !hasPhotos) {
       return; // Nothing to submit
     }
     

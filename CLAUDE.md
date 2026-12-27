@@ -131,7 +131,16 @@ before touching authorization.
   `animal/AnimalPage` is an animal's page there; `AnimalDetailPage` picks between
   the two looks. Both looks' forms for a note share `hooks/useSessionForm`
   (fields, drafts, automatic tags): the new one is `notes/SessionForm`, always in
-  `notes/NoteSheet`. A list that loads in pages uses `usePagedList`, which brings
+  `notes/NoteSheet`.
+  `photos/PhotosView` is that page's Photos tab, at the address of today's
+  `PhotoGallery`, which picks between the two looks. Every new photo goes through
+  `photos/picture.ts`, which turns it upright and shrinks it in the browser: the
+  server ignores the EXIF orientation. `photos/uploads.ts` uploads outside the
+  pages, and `photos/keptPhotos.ts` keeps what isn't uploaded yet in IndexedDB.
+  A photo opens in `photos/PhotoViewer`. A note has all its photos in
+  `image_urls` and the first in `image_url`, which is the only one today's look
+  shows: read them with `noteImages`.
+  A list that loads in pages uses `usePagedList`, which brings
   Back to the same place.
   Colors are the `--nl-*` tokens in `src/newLook.css`.
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),
@@ -241,8 +250,8 @@ flag the frontend needs through an API response. The flags:
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
-  group's Home, its schedule, its animals, an animal's page and announcements; the
-  other pages are today's.
+  group's Home, its schedule, its animals, an animal's page and photos, and
+  announcements; the other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

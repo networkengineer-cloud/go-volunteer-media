@@ -1,0 +1,397 @@
+/*
+ * An animal's photos page. It is an .nl-animal page too, so what they share is
+ * in ../animal/Animal.css.
+ */
+.nl-photos {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nl-photos__who {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: center;
+}
+
+.nl-photos__avatar {
+  position: relative;
+  grid-row: span 2;
+}
+
+.nl-animal.nl-photos .nl-photos__avatar img {
+  object-fit: cover;
+}
+
+.nl-animal .nl-photos__badge {
+  position: absolute;
+  right: -12px;
+  bottom: -12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 0;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--nl-button-text);
+}
+
+/* 44px to tap, 32px to see. */
+.nl-animal .nl-photos__badge svg {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding: 7px;
+  background: var(--nl-button);
+  border: 3px solid var(--nl-page);
+  border-radius: 14px;
+}
+
+.nl-photos__status {
+  align-self: start;
+}
+
+.nl-animal .nl-photos__add .nl-button {
+  width: 100%;
+  min-height: 48px;
+  font-size: 15px;
+}
+
+.nl-animal .nl-photos__hint {
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.nl-animal .nl-photos__hint--end {
+  margin-top: 4px;
+  text-align: center;
+}
+
+/* --- How the uploads are going --- */
+
+.nl-uploads:empty {
+  display: none;
+}
+
+.nl-uploads__active:not(.nl-visually-hidden) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 40px;
+  padding: 4px 12px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 12px;
+  color: var(--nl-heading);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nl-uploads__active svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--nl-link);
+}
+
+.nl-uploads__failed:not(.nl-visually-hidden) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--nl-danger-bg);
+  border: 1px solid var(--nl-danger-border);
+  border-radius: 12px;
+  color: var(--nl-poor-text);
+  font-size: 12px;
+}
+
+.nl-uploads__problem {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nl-uploads__problem svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.nl-uploads__buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.nl-animal .nl-uploads__buttons .nl-button:not(.nl-button--main) {
+  border-color: var(--nl-danger-border);
+  color: inherit;
+}
+
+.nl-animal .nl-uploads__main {
+  flex: none;
+  margin-left: auto;
+  color: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+}
+
+.nl-animal .nl-uploads__main + .nl-saved__close {
+  margin-left: 0;
+}
+
+.nl-photos .nl-saved__message {
+  font-size: 13px;
+}
+
+/* --- Photos: squares on phones --- */
+
+.nl-animal .nl-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-animal .nl-tile {
+  position: relative;
+  aspect-ratio: 1;
+  background: var(--nl-line);
+  border-radius: 8px;
+}
+
+.nl-animal .nl-tile__open {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: inherit;
+}
+
+.nl-animal .nl-tile__open:focus-visible {
+  outline: 3px solid var(--nl-link);
+  outline-offset: 1px;
+}
+
+.nl-animal .nl-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.nl-animal .nl-tile--new {
+  outline: 3px solid var(--nl-button);
+  outline-offset: -1px;
+}
+
+.nl-tile .nl-tile__top {
+  top: 6px;
+  bottom: auto;
+}
+
+.nl-tile__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  padding: 9px;
+  background: var(--nl-on-photo-bg);
+  border-radius: 50%;
+  color: var(--nl-on-photo-text);
+  transform: translate(-50%, -50%);
+}
+
+.nl-animal :is(.nl-tile--uploading, .nl-tile--failed) img {
+  opacity: 0.45;
+}
+
+.nl-animal .nl-tile__progress {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  width: calc(100% - 16px);
+  height: 6px;
+  background: var(--nl-on-photo-dim);
+  border: none;
+  border-radius: 3px;
+  appearance: none;
+  overflow: hidden;
+}
+
+.nl-animal .nl-tile__progress::-webkit-progress-bar {
+  background: var(--nl-on-photo-dim);
+}
+
+.nl-animal .nl-tile__progress::-webkit-progress-value {
+  background: var(--nl-button);
+  border-radius: 3px;
+}
+
+.nl-animal .nl-tile__progress::-moz-progress-bar {
+  background: var(--nl-button);
+  border-radius: 3px;
+}
+
+.nl-tile__failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  background: var(--nl-on-photo-dim);
+  border-radius: inherit;
+  color: var(--nl-on-photo-text);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* --- Desktop: columns of photos in their own shape --- */
+
+@media (min-width: 900px) {
+  .nl-photos {
+    gap: 16px;
+  }
+
+  .nl-photos__who {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+    gap: 0 16px;
+  }
+
+  .nl-animal .nl-photos__avatar .nl-animal__photo {
+    width: 64px;
+    height: 64px;
+    font-size: 28px;
+  }
+
+  /* The tiles say it here, and this is for screen readers. Without a gap. */
+  .nl-uploads {
+    position: absolute;
+  }
+
+  /* The drop zone takes a new one here. */
+  .nl-animal .nl-photos__badge {
+    display: none;
+  }
+
+  .nl-photos .nl-animal__name {
+    align-self: end;
+    font-size: 24px;
+  }
+
+  .nl-photos .nl-animal__facts {
+    grid-row: 2;
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .nl-photos__status {
+    grid-row: 1 / span 2;
+    grid-column: 3;
+    align-self: center;
+  }
+
+  .nl-animal.nl-photos .nl-animal__tabs {
+    display: flex;
+    justify-content: flex-start;
+    gap: 0;
+  }
+
+  .nl-animal .nl-photos__add {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 18px 20px;
+    border: 2px dashed var(--nl-saved-border);
+    border-radius: 14px;
+  }
+
+  .nl-animal .nl-photos__add--over {
+    background: var(--nl-saved-bg);
+    border-style: solid;
+  }
+
+  .nl-photos__add > svg {
+    flex: none;
+    color: var(--nl-link);
+  }
+
+  .nl-animal .nl-photos__add p {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--nl-text-secondary);
+    font-size: 13px;
+  }
+
+  .nl-photos__add strong {
+    color: var(--nl-heading);
+    font-size: 15px;
+  }
+
+  .nl-animal .nl-photos__add .nl-button {
+    flex: none;
+    width: auto;
+    min-height: 44px;
+    padding: 0 18px;
+  }
+
+  .nl-tiles-columns {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+
+  .nl-animal .nl-tiles-column {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nl-animal .nl-tile {
+    aspect-ratio: auto;
+    border-radius: 10px;
+  }
+
+  .nl-animal .nl-tile img {
+    height: auto;
+  }
+
+  /* Room for its buttons, however flat the photo is. */
+  .nl-animal .nl-tile--failed img {
+    min-height: 168px;
+  }
+
+  .nl-tile__failed {
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .nl-animal .nl-tile__failed .nl-text-button {
+    color: inherit;
+  }
+}

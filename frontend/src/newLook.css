@@ -32,6 +32,11 @@
   --nl-danger-border: #dc2626;
   --nl-danger-text: #b91c1c;
   --nl-scrim: rgba(0, 0, 0, 0.55);
+  /* On and around photos, the same in both themes. */
+  --nl-photo-backdrop: #000000;
+  --nl-on-photo-bg: rgba(13, 17, 23, 0.8);
+  --nl-on-photo-text: #ffffff;
+  --nl-on-photo-dim: rgba(13, 17, 23, 0.6);
 }
 
 [data-theme='dark'] {

@@ -1,6 +1,5 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import axios from 'axios';
 import { useParams } from 'react-router-dom';
 import { animalsApi, groupsApi, updatesApi } from '../../../api/client';
 import { ShellHeaderContext } from '../../../contexts/ShellHeaderContext';
@@ -8,6 +7,8 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
 import { groupViewPath } from '../../../utils/groupView';
 import { CameraIcon } from '../icons';
+import { problemOf } from '../problemOf';
+import Switch from '../Switch';
 import { useGoBack } from '../useGoBack';
 import { useLoad } from '../useLoad';
 import { EMPTY_DRAFT, isEmpty, readDraft, storeDraft } from './draft';
@@ -20,27 +21,6 @@ const MAX_TITLE = 200;
 const MIN_TITLE = 2;
 const MIN_MESSAGE = 10;
 const MAX_PHOTO_MB = 10;
-
-const problemOf = (error: unknown, otherwise: string): string =>
-  (axios.isAxiosError(error) && error.response?.data?.error) || otherwise;
-
-interface SwitchProps {
-  label: string;
-  hint: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}
-
-const Switch: React.FC<SwitchProps> = ({ label, hint, checked, disabled, onChange }) => (
-  <label className="nl-switch">
-    <span className="nl-switch__text">
-      <strong>{label}</strong>
-      <span className="nl-field__hint">{hint}</span>
-    </span>
-    <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-  </label>
-);
 
 const AnnouncementForm: React.FC<{ groupId: number; publicId: string }> = ({ groupId, publicId }) => {
   const toast = useToast();

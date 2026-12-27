@@ -97,3 +97,35 @@ export const CameraIcon = () => (
     <circle cx="12" cy="13" r="3.5" />
   </Icon>
 );
+
+export const UploadIcon = () => (
+  <Icon>
+    <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+  </Icon>
+);
+
+export const AlertIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 8v5M12 16v.01" />
+  </Icon>
+);
+
+export const RotateIcon = () => (
+  <Icon>
+    <path d="M3 12a9 9 0 1 0 3-6.7" />
+    <path d="M3 4v5h5" />
+  </Icon>
+);
+
+export const FlipIcon = () => (
+  <Icon>
+    <path d="M12 3v18M5 8l-3 4 3 4M19 8l3 4-3 4" />
+  </Icon>
+);
+
+export const PlayIcon = () => (
+  <Icon>
+    <path d="M8 5l11 7-11 7z" fill="currentColor" />
+  </Icon>
+);

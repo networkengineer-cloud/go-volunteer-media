@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
 import { animalCommentsApi, commentTagsApi } from '../../../api/client';
 import type { ActivityItem, Animal, AnimalComment, CommentTag, SessionMetadata } from '../../../api/client';
 import { useAuth } from '../../../hooks/useAuth';
@@ -12,8 +11,14 @@ import AnimalPicker from '../AnimalPicker';
 import BottomSheet from '../BottomSheet';
 import ConfirmFooter from '../ConfirmFooter';
 import { shortDate } from '../noteTime';
+import { makePicture } from '../photos/picture';
+import { addFailedUploads } from '../photos/uploads';
+import { problemOf } from '../problemOf';
 import { forgetDeleted, rememberEdited, rememberSaved } from './justSaved';
 import { lastSessionDay } from './lastSessionDay';
+import { isUnsent, MAX_NOTE_PHOTOS, noteImages, uploadNotePhotos } from './notePhotos';
+import type { NotePhoto } from './notePhotos';
+import PhotoField from './PhotoField';
 import SessionForm from './SessionForm';
 import type { SessionFormHandle } from './SessionForm';
 
@@ -39,9 +44,6 @@ interface NoteSheetProps {
   onDeleted: (noteId: number) => void;
   onClose: () => void;
 }
-
-const problemOf = (error: unknown, otherwise: string): string =>
-  (axios.isAxiosError(error) && error.response?.data?.error) || otherwise;
 
 const ordinal = (n: number) => {
   const suffix = { one: 'st', two: 'nd', few: 'rd', other: 'th' } as Record<string, string>;
@@ -70,6 +72,11 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
     mode: task.kind === 'quick' || (note && !note.metadata) ? 'quick' : 'structured',
     date: today,
   });
+  const [photos, setPhotos] = useState<NotePhoto[]>(() => (note ? noteImages(note) : []).map((url) => ({ key: url, url })));
+  const [alsoAdd, setAlsoAdd] = useState(true);
+  const [progress, setProgress] = useState('');
+  const uploaded = useRef<Awaited<ReturnType<typeof uploadNotePhotos>>>({ urls: [], failed: [], problem: '' });
+  const uploadedBefore = useRef(new Map<string, string>());
   const onShown = useCallback((mode: FormMode, date: string) => setShown({ mode, date }), []);
 
   const isOpen = useRef(true);
@@ -106,17 +113,81 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   );
   const chosen = fixedAnimal ?? (picking ? undefined : animals?.find((a) => a.id === animalId));
 
+  const animalName = task.kind === 'edit' ? task.note.animal?.name : chosen?.name;
+
   const lastDay = chosen && !note ? lastSessionDay(chosen) : undefined;
   // It follows on from the last session, unless this animal was in quarantine by then.
   const nextDay = after?.from?.date ?? today;
   const isEarlier = lastDay !== undefined && lastDay < nextDay;
   const opening = isEarlier ? { date: lastDay } : { date: nextDay, startTime: after?.from?.endTime };
 
-  const save = async (content: string, imageUrl: string, tagIds: number[], metadata?: SessionMetadata) => {
+  // --- Photos ---
+
+  const photoUrls = useRef<string[]>([]);
+  useEffect(() => {
+    const made = photoUrls.current;
+    return () => made.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  const [reading, setReading] = useState(false);
+  const addPhotos = async (files: File[]) => {
+    setReading(true); // a note sent now would go without them
+    const room = MAX_NOTE_PHOTOS - photos.length;
+    if (files.length > room) toast.showWarning(`A note can have ${MAX_NOTE_PHOTOS} photos at most.`);
+    for (const file of files.slice(0, room)) {
+      try {
+        const picture = await makePicture(file);
+        const url = URL.createObjectURL(picture.blob);
+        photoUrls.current.push(url);
+        setPhotos((before) => (before.length < MAX_NOTE_PHOTOS ? [...before, { key: url, url, picture }] : before));
+      } catch (error) {
+        console.error('Failed to read the photo:', error);
+        toast.showError("That photo can't be opened here. Try saving it as a JPEG first.");
+      }
+    }
+    setReading(false);
+  };
+
+  const photosBefore = note ? noteImages(note) : [];
+  const photosChanged = photos.length !== photosBefore.length || photos.some(({ url }, i) => url !== photosBefore[i]);
+
+  // Before the note, so that this can take long without losing what was typed.
+  const uploadPhotos = async () => {
     if (animalId === undefined) return;
-    const args = [content, imageUrl, tagIds.length > 0 ? tagIds : undefined, metadata] as const;
+    const count = photos.filter(isUnsent).length;
+    setBusy(true);
+    uploaded.current = await uploadNotePhotos(
+      photos, alsoAdd ? { groupId, animalId } : null, uploadedBefore.current,
+      (nth) => setProgress(count === 1 ? 'Uploading the photo…' : `Uploading photo ${nth} of ${count}…`),
+    );
+    setProgress('');
+    setBusy(false);
+  };
+
+  // The note is saved, but without these.
+  const tellFailedPhotos = (about: string) => {
+    const { failed, problem } = uploaded.current;
+    if (failed.length === 0 || animalId === undefined) return;
+    const it = failed.length === 1 ? 'the photo' : `${failed.length} photos`;
+    if (alsoAdd && user) {
+      addFailedUploads(
+        { publicId: user.public_id, groupId, animalId, animalName: about },
+        failed.map(({ picture }) => ({ picture: picture!, caption: '', asMain: false })),
+        problem,
+      );
+      toast.showWarning(`Saved, but ${it} didn't upload. Try again on ${about}'s photos page.`);
+    } else {
+      toast.showWarning(`Saved, but ${it} didn't upload. To try again, edit the note and add ${failed.length === 1 ? 'it' : 'them'} once more.`);
+    }
+  };
+
+  const save = async (content: string, _: string, tagIds: number[], metadata?: SessionMetadata) => {
+    if (animalId === undefined) return;
+    const { urls, problem } = uploaded.current;
+    const args = [content, urls[0] ?? '', tagIds.length > 0 ? tagIds : undefined, metadata, urls] as const;
     setBusy(true);
     try {
+      if (!content && urls.length === 0) throw new Error(`The photo didn't upload. ${problem}`);
       const { data } = note
         ? await animalCommentsApi.update(groupId, animalId, note.id, ...args)
         : await animalCommentsApi.create(groupId, animalId, ...args);
@@ -124,13 +195,17 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
         if (note) rememberEdited(user.public_id, data);
         else rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured', isEarlier);
       }
+      tellFailedPhotos(animalName ?? 'the animal');
       if (isOpen.current) onSaved(data, mode);
       // They went to another page meanwhile, and stay there.
       else toast.showSuccess(note ? 'Changes saved' : mode === 'quick' ? 'Note saved' : 'Session saved');
     } catch (error) {
       console.error('Failed to save the note:', error);
-      if (isOpen.current) toast.showError(problemOf(error, "Couldn't save the note. Please try again."));
-      else {
+      if (isOpen.current) {
+        toast.showError(!content && uploaded.current.urls.length === 0
+          ? `The photo didn't upload. ${uploaded.current.problem}`
+          : problemOf(error, "Couldn't save the note. Please try again."));
+      } else {
         const what = note ? 'Your changes' : mode === 'quick' ? 'Your note' : 'Your session';
         const about = chosen ? ` for ${chosen.name}` : '';
         toast.showError(`${what}${about} couldn't be saved.${!note && mode === 'structured' ? ' Log a session again to restore it.' : ''}`);
@@ -166,7 +241,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
 
   const close = () => {
     if (busy) return;
-    if (formRef.current?.isDirty()) setAsking('close');
+    if (formRef.current?.isDirty() || photosChanged) setAsking('close');
     else onClose();
   };
 
@@ -174,10 +249,12 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
 
   let footer = (
     <>
-      <button type="submit" form={formId} className="nl-button nl-button--main" disabled={busy || !tags}>
-        {busy ? 'Saving…' : saveLabel}
+      <button type="submit" form={formId} className="nl-button nl-button--main" disabled={busy || reading || !tags}>
+        {progress || (busy ? 'Saving…' : saveLabel)}
       </button>
-      {hint && <p className="nl-note-form__hint">{hint}</p>}
+      {photos.some(isUnsent)
+        ? <p className="nl-note-form__hint">Photos upload with the {mode === 'quick' ? 'note' : 'session'}. If one fails, the {mode === 'quick' ? 'note' : 'session'} still saves.</p>
+        : hint && <p className="nl-note-form__hint">{hint}</p>}
     </>
   );
   if (asking === 'close') {
@@ -212,7 +289,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
       onClose={close}
       title={note ? 'Edit note' : mode === 'quick' ? 'Quick note' : 'Log a session'}
       subtitle={[
-        task.kind === 'edit' ? task.note.animal?.name : chosen?.name,
+        animalName,
         mode === 'structured' && date && (after && date === today
           ? `your ${ordinal(after.nth)} animal today`
           : shortDate(date, today.slice(0, 4))),
@@ -242,6 +319,19 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
           quarantined={lastDay && chosen ? { name: chosen.name, since: lastDay } : undefined}
           startHint={opening.startTime && after?.from && `When ${after.from.name}'s ended`}
           onShown={onShown}
+          hasPhotos={photos.length > 0}
+          beforeSubmit={uploadPhotos}
+          photoField={
+            <PhotoField
+              photos={photos}
+              animalName={animalName}
+              alsoAdd={alsoAdd}
+              disabled={busy || reading}
+              onAdd={addPhotos}
+              onRemove={(key) => setPhotos((before) => before.filter((photo) => photo.key !== key))}
+              onAlsoAdd={setAlsoAdd}
+            />
+          }
           animalError={picking ? 'Pick an animal first.' : undefined}
           animalField={
             fixedAnimal ? (

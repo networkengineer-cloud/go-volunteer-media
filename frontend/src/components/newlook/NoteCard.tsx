@@ -3,13 +3,15 @@ import { Link } from 'react-router-dom';
 import type { AnimalComment, SessionMetadata } from '../../api/client';
 import { useShelterTimeZone } from '../../hooks/useShelterTimeZone';
 import { formatDisplayName } from '../../utils/formatName';
+import { noteImages } from './notes/notePhotos';
 import { noteTime } from './noteTime';
+import PhotoViewer from './photos/PhotoViewer';
 import { RATINGS } from './ratings';
 import './NoteCard.css';
 
 interface NoteCardProps {
   // A comment, or a comment from the activity feed.
-  note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user' | 'tags'> & { image_url?: string; is_edited?: boolean };
+  note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user' | 'tags' | 'image_urls'> & { image_url?: string; is_edited?: boolean };
   // In the feed, whose note it is: the card is headed by the animal, and a long
   // note is cut. Left out on the animal's own page, where the author heads it.
   animal?: { name: string; image_url?: string; href: string };
@@ -91,6 +93,9 @@ const NoteCard: React.FC<NoteCardProps> = ({
   note, animal, isOwn = false, onEdit, id, highlight, authorHref, onHistory, onDelete,
 }) => {
   const timeZone = useShelterTimeZone();
+  const [missing, setMissing] = useState<string[]>([]);
+  const [openImage, setOpenImage] = useState<string | null>(null);
+  const images = noteImages(note).filter((url) => !missing.includes(url));
   const session = note.metadata && hasSessionFields(note.metadata) ? note.metadata : null;
   const rating = session?.session_rating ? RATINGS[session.session_rating] : undefined;
   const author = isOwn ? 'You' : note.user ? formatDisplayName(note.user) : 'Unknown';
@@ -134,7 +139,32 @@ const NoteCard: React.FC<NoteCardProps> = ({
       ) : (
         note.content && <p className="nl-note__text">{note.content}</p>
       )}
-      {note.image_url && <img className="nl-note__image" src={note.image_url} alt="" loading="lazy" />}
+      {images.length > 0 && (
+        <div className={`nl-note__images ${images.length > 1 ? 'nl-note__images--several' : ''}`}>
+          {images.map((url, i) => (
+            <button key={url} type="button" className="nl-note__open-image" onClick={() => setOpenImage(url)}>
+              {/* One that was deleted from the animal's photos is gone here too. */}
+              <img
+                className="nl-note__image"
+                src={url}
+                alt={images.length > 1 ? `Photo ${i + 1} of this note` : 'Photo of this note'}
+                loading="lazy"
+                onError={() => setMissing((urls) => [...urls, url])}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+      {openImage && (
+        <PhotoViewer
+          items={images.map((url, i) => ({
+            key: url, url, alt: `Photo ${i + 1} of this note`, meta: [animal?.name, author, time].filter(Boolean).join(' · '),
+          }))}
+          current={openImage}
+          onShow={setOpenImage}
+          onClose={() => setOpenImage(null)}
+        />
+      )}
       {tags.length > 0 && (
         <ul className="nl-note__tags" aria-label="Tags">
           {tags.map((tag) => <li key={tag.id}>{tag.name}</li>)}

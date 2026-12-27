@@ -9,7 +9,7 @@ interface Loaded<T> {
 // Loads something, again for another fetch function (which the caller memoizes)
 // and for another version. A new version keeps what is shown until the new
 // answer is there, and also when that fails.
-export function useLoad<T>(fetch: (signal: AbortSignal) => Promise<T>, version: number) {
+export function useLoad<T>(fetch: (signal: AbortSignal) => Promise<T>, version: number | string) {
   const [loaded, setLoaded] = useState<Loaded<T> | null>(null);
 
   useEffect(() => {
