@@ -9,6 +9,7 @@ import { useSiteSettings } from '../hooks/useSiteSettings';
 import { useTheme } from '../hooks/useTheme';
 import type { ThemePreference } from '../contexts/ThemeContext';
 import { getPasswordStrength } from '../utils/passwordStrength';
+import { isPhoneNumber } from '../utils/phoneNumber';
 import { newLookChosen, saveNewLookChoice } from '../utils/newLook';
 import './Settings.css';
 
@@ -76,9 +77,7 @@ const TodaysSettings: React.FC<{ justSwitched: boolean }> = ({ justSwitched }) =
       return true; // Phone is optional
     }
     
-    // Accept various US phone formats: (123) 456-7890, 123-456-7890, 1234567890, +1-123-456-7890, etc.
-    const phoneRegex = /^(\+?1[-.]?)?(\([0-9]{3}\)|[0-9]{3})[-.]?[0-9]{3}[-.]?[0-9]{4}$/;
-    if (!phoneRegex.test(phone)) {
+    if (!isPhoneNumber(phone)) {
       setPhoneError('Phone number must be in format (123) 456-7890 or similar');
       return false;
     }

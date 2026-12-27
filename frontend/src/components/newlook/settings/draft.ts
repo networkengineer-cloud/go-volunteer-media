@@ -1,4 +1,5 @@
 import type { User } from '../../../api/client';
+import { isPhoneNumber } from '../../../utils/phoneNumber';
 
 export interface SettingsDraft {
   first_name: string;
@@ -30,9 +31,6 @@ export const hasChanged = (draft: SettingsDraft, saved: SettingsDraft, fields: r
   fields.some((field) => draft[field] !== saved[field]);
 
 export type Problems = Partial<Record<'email' | 'phone_number', string>>;
-
-// A US number, however its digits are set apart.
-const isPhoneNumber = (phone: string) => /^(\+?1)?\d{10}$/.test(phone.replace(/[\s().-]/g, ''));
 
 export function problemsOf(draft: SettingsDraft, saved: SettingsDraft): Problems {
   const problems: Problems = {};

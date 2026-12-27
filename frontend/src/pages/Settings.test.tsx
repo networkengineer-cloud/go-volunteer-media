@@ -241,6 +241,16 @@ describe('Settings', () => {
     });
   });
 
+  it('saves a phone number written like the hint, with a space', async () => {
+    vi.mocked(authApi.updateCurrentUserProfile).mockResolvedValue({ data: {} } as never);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.type(await screen.findByLabelText('Phone Number'), '(123) 456-7890');
+    expect(screen.queryByText(/must be in format/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save Profile' }));
+    expect(authApi.updateCurrentUserProfile).toHaveBeenCalledWith(expect.objectContaining({ phone_number: '(123) 456-7890' }));
+  });
+
   describe('Changing the password', () => {
     it('says why it was refused and keeps what was typed', async () => {
       vi.mocked(authApi.changePassword).mockRejectedValue({
