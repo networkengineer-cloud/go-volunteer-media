@@ -173,7 +173,7 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
       let text = whyNot(error);
       if (error instanceof Unanswered) unanswered.current = error;
       if (error instanceof NameTaken) {
-        title = `Another animal called ${name} was added meanwhile.`;
+        title = `Another animal called ${error.animal} was added meanwhile.`;
         text = 'Look at the animals list first. If this is a different one, try again to add it too.';
       } else if (unanswered.current) {
         title = `It isn't clear whether ${name} was ${verb}.`;

@@ -45,13 +45,25 @@ const sameName = async (groupId: number, name: string) => (await animalsApi.chec
 
 // Another animal got the name of the one that was being added. It must not be
 // taken for that one, or this form would write over it.
-export class NameTaken extends Error {}
+export class NameTaken extends Error {
+  readonly animal: string;
 
-const isSent = (animal: Animal, sent: AnimalDraft) => {
-  const { species, breed, description, trainerNotes, status, biteDate } = draftOf(animal);
-  return species === sent.species.trim() && breed === sent.breed.trim() && description === sent.description && trainerNotes === sent.trainerNotes
-    && status === sent.status && (!inQuarantine(sent) || biteDate === sent.biteDate);
-};
+  constructor(animal: string) {
+    super('Another animal has this name');
+    this.animal = animal;
+  }
+}
+
+const isSameBite = (now: AnimalDraft, sent: AnimalDraft) =>
+  inQuarantine(now) && now.biteDate === sent.biteDate && now.whatHappened === sent.whatHappened;
+
+// Leaves out the permission and the age, which the server can store differently.
+function isSent(animal: Animal, sent: AnimalDraft): boolean {
+  const now = draftOf(animal);
+  const fields = ['description', 'trainerNotes', 'status', 'imageUrl', 'returned', 'birthDate', 'arrival'] as const;
+  return now.species === sent.species.trim() && now.breed === sent.breed.trim() && fields.every((field) => now[field] === sent[field])
+    && (!inQuarantine(sent) || isSameBite(now, sent));
+}
 
 // What became of an animal that was sent without an answer. Its id is undefined
 // when it wasn't added. The parts with requests of their own weren't sent yet.
@@ -62,7 +74,7 @@ export async function findOut({ sent, before }: Unanswered, saved: AnimalDraft, 
     id = others.find((animal) => isSent(animal, sent))?.id;
     if (id === undefined && others.length > 0) {
       before.push(...others.map((animal) => animal.id)); // the next try adds this one too
-      throw new NameTaken();
+      throw new NameTaken(sent.name.trim());
     }
   }
   if (id === undefined) return { animalId: id, saved, noteDue: false };
@@ -70,7 +82,7 @@ export async function findOut({ sent, before }: Unanswered, saved: AnimalDraft, 
   if (now.imageUrl && now.imageUrl !== saved.imageUrl) await markMainPhoto(groupId, id, now.imageUrl);
   const { tagIds, scriptIds, protocol } = saved;
   // Someone else may have started the quarantine, with a note of their own.
-  const noteDue = entersQuarantine(sent, saved) && inQuarantine(now) && now.biteDate === sent.biteDate;
+  const noteDue = entersQuarantine(sent, saved) && isSameBite(now, sent);
   return { animalId: id, saved: { ...now, tagIds, scriptIds, protocol }, noteDue };
 }
 
@@ -136,7 +148,7 @@ export async function saveAnimal(draft: AnimalDraft, saved: AnimalDraft, { group
   let savedId = animalId ?? 0;
   if (animalId === undefined) {
     const before = (await sameName(groupId, draft.name)).map(({ id }) => id);
-    savedId = (await send(() => animalsApi.create(groupId, request), draft, before)).data.id;
+    savedId = (await send(() => animalsApi.create(groupId, request), { ...draft, arrival: draft.arrival || today }, before)).data.id;
   } else if (isChanged) {
     await send(() => animalsApi.update(groupId, animalId, request), draft);
   }

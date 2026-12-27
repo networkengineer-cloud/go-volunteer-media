@@ -262,8 +262,9 @@ describe('AnimalFormPage: adding', () => {
 
   it('does not add the animal again when only the answer was lost', async () => {
     vi.mocked(animalsApi.create).mockImplementation(() => {
-      stored = inQuarantine(TODAY, '2026-12-28', { id: 31, species: '', breed: '', arrival_date: TODAY });
-      vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8 }), stored] }));
+      stored = inQuarantine(TODAY, '2026-12-28', {
+        id: 31, species: '', breed: '', age: 0, estimated_birth_date: undefined, arrival_date: TODAY,
+      });
       return dropConnection();
     });
     vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8 })] }));
@@ -277,9 +278,11 @@ describe('AnimalFormPage: adding', () => {
     await click('Add animal');
     expect(await screen.findByText("It isn't clear whether Juniper was added.")).toBeInTheDocument();
     // Still no connection.
-    vi.mocked(animalsApi.checkDuplicates).mockImplementationOnce(dropConnection);
+    vi.mocked(animalsApi.checkDuplicates).mockClear().mockImplementation(dropConnection);
     await click('Try again');
+    expect(animalsApi.checkDuplicates).toHaveBeenCalled();
     expect(await screen.findByText("It isn't clear whether Juniper was added.")).toBeInTheDocument();
+    vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8 }), stored] }));
     await click('Try again');
     await waitFor(() => expect(address()).toBe('/groups/7?view=animals'));
     expect(animalsApi.create).toHaveBeenCalledTimes(1);
@@ -289,7 +292,7 @@ describe('AnimalFormPage: adding', () => {
 
   it('does not write over an animal that someone else added with that name', async () => {
     vi.mocked(animalsApi.create).mockImplementationOnce(() => {
-      vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8, description: 'Theirs.' })] }));
+      vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8, species: '', breed: '', estimated_birth_date: undefined, arrival_date: TODAY, image_url: '/theirs.jpg' })] }));
       return dropConnection();
     });
     await renderForm();
