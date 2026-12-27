@@ -24,13 +24,17 @@ var validTables = map[string]bool{
 }
 
 // orphanedImages picks the images uploaded before a date that belong to no animal,
-// apart from those of an announcement, a group or a protocol, and the site's hero image
+// apart from those of an announcement, a note, a group or a protocol, and the site's hero image
 const orphanedImages = `
 		WHERE animal_id IS NULL
 		  AND created_at < ?
 		  AND NOT EXISTS (
 		    SELECT 1 FROM updates
 		    WHERE updates.image_url = animal_images.image_url AND updates.deleted_at IS NULL
+		  )
+		  AND NOT EXISTS (
+		    SELECT 1 FROM animal_comments
+		    WHERE animal_comments.image_url = animal_images.image_url AND animal_comments.deleted_at IS NULL
 		  )
 		  AND NOT EXISTS (
 		    SELECT 1 FROM groups

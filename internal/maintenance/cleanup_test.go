@@ -18,7 +18,7 @@ func TestCleanupOrphanedImages(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1) // each connection has a database of its own
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&models.AnimalImage{}, &models.Update{}, &models.Group{}, &models.Protocol{}, &models.SiteSetting{}))
+	require.NoError(t, db.AutoMigrate(&models.AnimalImage{}, &models.Update{}, &models.AnimalComment{}, &models.Group{}, &models.Protocol{}, &models.SiteSetting{}))
 
 	animalID := uint(1)
 	old := time.Now().AddDate(0, 0, -30)
@@ -27,6 +27,7 @@ func TestCleanupOrphanedImages(t *testing.T) {
 		{ImageURL: "announcement", CreatedAt: old},
 		{ImageURL: "deleted announcement", CreatedAt: old},
 		{ImageURL: "hero", CreatedAt: old},
+		{ImageURL: "note", CreatedAt: old},
 		{ImageURL: "group card", CreatedAt: old},
 		{ImageURL: "group banner", CreatedAt: old},
 		{ImageURL: "protocol", CreatedAt: old},
@@ -37,6 +38,7 @@ func TestCleanupOrphanedImages(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&models.Update{Title: "a", ImageURL: "announcement"}).Error)
 	require.NoError(t, db.Create(&models.SiteSetting{Key: "hero_image_url", Value: "hero"}).Error)
+	require.NoError(t, db.Create(&models.AnimalComment{Content: "n", ImageURL: "note"}).Error)
 	require.NoError(t, db.Create(&models.Group{Name: "g", ImageURL: "group card", HeroImageURL: "group banner"}).Error)
 	require.NoError(t, db.Create(&models.Protocol{Title: "p", ImageURL: "protocol"}).Error)
 	deleted := models.Update{Title: "b", ImageURL: "deleted announcement"}
@@ -49,5 +51,5 @@ func TestCleanupOrphanedImages(t *testing.T) {
 
 	var left []string
 	require.NoError(t, db.Model(&models.AnimalImage{}).Order("id").Pluck("image_url", &left).Error)
-	assert.Equal(t, []string{"animal", "announcement", "hero", "group card", "group banner", "protocol", "unused, new"}, left)
+	assert.Equal(t, []string{"animal", "announcement", "hero", "note", "group card", "group banner", "protocol", "unused, new"}, left)
 }

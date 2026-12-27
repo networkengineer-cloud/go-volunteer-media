@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -18,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
+	"github.com/nfnt/resize"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -117,4 +119,33 @@ func TestProcessImage_TransparentBecomesWhite(t *testing.T) {
 	r, _, b, _ = picture.At(4, 8).RGBA()
 	assert.Less(t, r>>8, uint32(30), "the blue half")
 	assert.Greater(t, b>>8, uint32(220), "the blue half")
+}
+
+// Resizing a light outline on a transparent background must not leave dark specks.
+func TestProcessImage_TransparentEdgesStayLight(t *testing.T) {
+	const size, center = 2400, 1200.0
+	picture := image.NewNRGBA(image.Rect(0, 0, size, size))
+	for y := range size {
+		for x := range size {
+			switch d := math.Hypot(float64(x)-center, float64(y)-center); {
+			case d < 900:
+				picture.SetNRGBA(x, y, color.NRGBA{A: 255})
+			case d < 902:
+				picture.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+			}
+		}
+	}
+	resized := resize.Resize(maxImageDimension, 0, picture, resize.Lanczos3)
+	flat := onWhite(resized)
+	scale := float64(size) / maxImageDimension
+	dark := 0
+	for y := range maxImageDimension {
+		for x := range maxImageDimension {
+			r, _, _, _ := flat.At(x, y).RGBA()
+			if math.Hypot(float64(x)*scale-center, float64(y)*scale-center) > 904 && r>>8 < 128 {
+				dark++
+			}
+		}
+	}
+	assert.Zero(t, dark)
 }
