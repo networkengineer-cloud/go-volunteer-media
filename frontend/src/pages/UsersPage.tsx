@@ -659,6 +659,8 @@ const TodaysUsers: React.FC = () => {
       if (currentUser && editUser.id === currentUser.id) {
         await authApi.updateCurrentUserProfile({
           ...editData,
+          // The server keeps the one there is, which can be newer than this page.
+          username: isOwnUsernameFixed ? undefined : editData.username,
           hide_email: editUser.hide_email ?? false,
           hide_phone_number: editUser.hide_phone_number ?? false,
         });
@@ -1670,7 +1672,7 @@ const TodaysUsers: React.FC = () => {
                   required
                 />
                 {isOwnUsernameFixed && (
-                  <span id="edit-username-hint" className="field-hint">Another admin can change your username.</span>
+                  <span id="edit-username-hint" className="field-hint">A site admin can change your username.</span>
                 )}
               </div>
 

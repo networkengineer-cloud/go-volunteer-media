@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import type { AxiosResponse } from 'axios';
 import UsersPage from './UsersPage';
-import { usersApi, groupsApi, statisticsApi } from '../api/client';
+import { authApi, usersApi, groupsApi, statisticsApi } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
 // Mock the API client
 vi.mock('../api/client', () => ({
+  authApi: { updateCurrentUserProfile: vi.fn() },
   usersApi: {
     getAll: vi.fn(),
     create: vi.fn(),
@@ -707,5 +708,13 @@ describe('UsersPage', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     }
     expect(fixed).toEqual({ john_doe: true, jane_smith: false });
+
+    // Not sent either, or a save is refused after an admin changed it meanwhile.
+    vi.mocked(authApi.updateCurrentUserProfile).mockResolvedValue({ data: {} } as never);
+    await userEvent.click(edit[Object.keys(fixed).indexOf('john_doe')]);
+    await userEvent.type(screen.getByLabelText('First Name'), 'Jo');
+    await userEvent.click(screen.getByRole('button', { name: /^(save|update)/i }));
+    await waitFor(() => expect(authApi.updateCurrentUserProfile).toHaveBeenCalledWith(expect.objectContaining({ first_name: 'Jo' })));
+    expect(vi.mocked(authApi.updateCurrentUserProfile).mock.calls[0][0].username).toBeUndefined();
   });
 });
