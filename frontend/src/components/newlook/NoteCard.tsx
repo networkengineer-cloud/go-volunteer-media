@@ -14,7 +14,8 @@ interface NoteCardProps {
   note: Pick<AnimalComment, 'content' | 'created_at' | 'metadata' | 'user' | 'tags' | 'image_urls'> & { image_url?: string; is_edited?: boolean };
   // In the feed, whose note it is: the card is headed by the animal, and a long
   // note is cut. Left out on the animal's own page, where the author heads it.
-  animal?: { name: string; image_url?: string; href: string };
+  // Without an href it is no link.
+  animal?: { name: string; image_url?: string; href?: string };
   // Written by the person looking at it.
   isOwn?: boolean;
   onEdit?: () => void;

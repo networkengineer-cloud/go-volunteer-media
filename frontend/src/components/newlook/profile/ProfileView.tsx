@@ -12,7 +12,7 @@ import Notice from '../Notice';
 import { dayWritten } from '../noteTime';
 import { useIsDesktop } from '../useIsDesktop';
 
-const FIRST_ANIMALS = { phone: 4, desktop: 7 }; // a row
+const FIRST_ANIMALS = { phone: 4, desktop: 7 }; // a row at most widths
 
 const Contact: React.FC<{ label: string; scheme: string; value?: string; without: string }> = ({ label, scheme, value, without }) => (
   <div className="nl-profile__contact">
@@ -49,8 +49,10 @@ const ProfileView: React.FC<{ profile: UserProfile }> = ({ profile }) => {
   const groups = [...(profile.groups ?? [])].sort(
     (a, b) => Number(b.id === mostActive?.group_id) - Number(a.id === mostActive?.group_id) || a.name.localeCompare(b.name),
   );
-  // The person can be in groups that whoever looks at them isn't.
-  const canOpen = (groupId: number) => Boolean(user?.is_admin || user?.groups?.some(({ id }) => id === groupId));
+  // The person can be in groups that whoever looks at them isn't, and have left
+  // some. Their own groups are fresher here than those from the login.
+  const viewersGroups = (isMe ? profile.groups : user?.groups) ?? [];
+  const canOpen = (groupId: number) => Boolean(user?.is_admin) || viewersGroups.some(({ id }) => id === groupId);
 
   const tags = [...(profile.skill_tags ?? [])].sort((a, b) => a.group_name.localeCompare(b.group_name) || a.name.localeCompare(b.name));
   const tagGroups = [...new Map(tags.map((tag) => [tag.group_id, tag.group_name]))];
@@ -159,14 +161,21 @@ const ProfileView: React.FC<{ profile: UserProfile }> = ({ profile }) => {
             <span className="nl-card__meta">{animals.length}</span>
           </div>
           <ul className="nl-profile__animals">
-            {(showAll ? animals : animals.slice(0, firstAnimals)).map((animal) => (
-              <li key={animal.animal_id}>
-                <Link to={`/groups/${animal.group_id}/animals/${animal.animal_id}/view`} className="nl-profile__animal">
+            {(showAll ? animals : animals.slice(0, firstAnimals)).map((animal) => {
+              const content = (
+                <>
                   <AnimalPhoto animal={{ name: animal.animal_name, image_url: animal.image_url }} />
                   {animal.animal_name}
-                </Link>
-              </li>
-            ))}
+                </>
+              );
+              return (
+                <li key={animal.animal_id}>
+                  {canOpen(animal.group_id)
+                    ? <Link to={`/groups/${animal.group_id}/animals/${animal.animal_id}/view`} className="nl-profile__animal">{content}</Link>
+                    : <span className="nl-profile__animal">{content}</span>}
+                </li>
+              );
+            })}
           </ul>
           {animals.length > firstAnimals && (
             <button
@@ -187,7 +196,11 @@ const ProfileView: React.FC<{ profile: UserProfile }> = ({ profile }) => {
             <NoteCard
               key={note.id}
               note={{ ...note, user: author }}
-              animal={{ name: note.animal_name, image_url: photoOf(note.animal_id), href: `/groups/${note.group_id}/animals/${note.animal_id}/view?comment=${note.id}` }}
+              animal={{
+                name: note.animal_name,
+                image_url: photoOf(note.animal_id),
+                href: canOpen(note.group_id) ? `/groups/${note.group_id}/animals/${note.animal_id}/view?comment=${note.id}` : undefined,
+              }}
               isOwn={isMe}
             />
           ))}

@@ -319,7 +319,7 @@
   text-decoration: none;
 }
 
-.nl-profile .nl-profile__animal:hover {
+.nl-profile a.nl-profile__animal:hover {
   color: var(--nl-heading);
 }
 

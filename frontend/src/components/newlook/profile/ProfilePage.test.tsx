@@ -109,15 +109,28 @@ describe('ProfilePage', () => {
   });
 
   it('links to the groups that the viewer can open', async () => {
-    viewer.user = { id: 4, is_admin: false, groups: [dogs] };
+    viewer.user = { id: 5, is_admin: false, groups: [dogs] };
     renderPage();
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Lee W. (you)');
+    await screen.findByRole('heading', { level: 1 });
     const groups = section('Groups');
     expect(groups.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/groups/7']);
     expect(groups.getAllByRole('listitem').map((li) => li.querySelector('strong')!.textContent)).toEqual(['Dogs', 'Birds', 'Cats']);
     expect(groups.getByText('Most notes here: 1,210')).toBeInTheDocument();
     expect(groups.getByText('The cat rooms')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: "Animals you've worked with" })).toBeInTheDocument();
+  });
+
+  it('links on one\'s own profile go by the groups one is in now', async () => {
+    viewer.user = { id: 4, is_admin: false, groups: [dogs] };
+    answers({ ...whole, groups: [cats] });
+    renderPage();
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Lee W. (you)');
+    expect(section('Groups').getByRole('link')).toHaveAttribute('href', '/groups/8');
+    const animals = section("Animals you've worked with");
+    expect(animals.getByText('Juniper')).toBeInTheDocument();
+    expect(animals.queryByRole('link')).not.toBeInTheDocument();
+    const notes = section('Recent notes');
+    expect(notes.getByRole('heading', { name: 'Juniper' })).toBeInTheDocument();
+    expect(notes.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('names the group of tags only when there are several', async () => {

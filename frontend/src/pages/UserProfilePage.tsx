@@ -327,8 +327,8 @@ const TodaysProfile: React.FC = () => {
           </div>
         )}
 
-        {/* Empty State - only for full profiles with no activity */}
-        {hasFullProfile && (!profile.recent_comments || profile.recent_comments.length === 0) && (!profile.animals_interacted_with || profile.animals_interacted_with.length === 0) && (
+        {/* Empty State - only for full profiles with no activity (comments on deleted animals count but are not listed) */}
+        {profile.statistics?.total_comments === 0 && (!profile.recent_comments || profile.recent_comments.length === 0) && (!profile.animals_interacted_with || profile.animals_interacted_with.length === 0) && (
           <div className="empty-state">
             <svg width="64" height="64" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2"/>
