@@ -295,8 +295,7 @@
   padding-right: 64px;
 }
 
-/* Not :read-only, which is also any select. */
-:is(.nl-page, .nl-sheet) .nl-field__input[readonly] {
+:is(.nl-page, .nl-sheet) .nl-password .nl-field__input:read-only {
   opacity: 0.6;
 }
 

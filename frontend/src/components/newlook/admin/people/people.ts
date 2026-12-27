@@ -154,3 +154,7 @@ export function toggleGroup(chosen: number[], groupId: number, groups: Group[]):
   const comes = groupId === modSquad && dogs !== undefined ? [groupId, dogs] : [groupId];
   return [...new Set([...chosen, ...comes])];
 }
+
+// What was ticked and unticked, on top of the groups someone is in now.
+export const withTicks = (now: number[], ticks: Record<number, boolean>, groups: Group[]) =>
+  groups.reduce((chosen, { id }) => ((ticks[id] ?? chosen.includes(id)) === chosen.includes(id) ? chosen : toggleGroup(chosen, id, groups)), now);

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { groupsApi, statisticsApi, usersApi } from '../../../../api/client';
 import type { Group, GroupMember, User, UserStatistics } from '../../../../api/client';
 import { NO_FILTERS, parsePeopleFilters, peopleFilterParams, showPeople } from './filters';
-import { isLocked, loadPeople, permissions, toggleGroup } from './people';
+import { isLocked, loadPeople, permissions, toggleGroup, withTicks } from './people';
 import type { Person } from './people';
 
 vi.mock('../../../../api/client', async (importOriginal) => {
@@ -106,6 +106,16 @@ it('keeps the Mod Squad and Dogs together', () => {
   expect(toggleGroup([dogs.id, modSquad.id, cats.id], dogs.id, groups)).toEqual([cats.id]);
   expect(toggleGroup([dogs.id, modSquad.id], modSquad.id, groups)).toEqual([dogs.id]);
   expect(toggleGroup([], dogs.id, groups)).toEqual([dogs.id]);
+});
+
+it('puts ticks on top of groups that changed meanwhile, and still keeps those two together', () => {
+  // Dogs was unticked before the list knew about the Mod Squad.
+  expect(withTicks([dogs.id, modSquad.id], { [dogs.id]: false }, groups)).toEqual([]);
+  expect(withTicks([], { [dogs.id]: true, [modSquad.id]: true }, groups)).toEqual([dogs.id, modSquad.id]);
+  expect(withTicks([cats.id], {}, groups)).toEqual([cats.id]);
+  expect(withTicks([dogs.id], { [cats.id]: true, [dogs.id]: false }, groups)).toEqual([cats.id]);
+  // Some accounts have the Mod Squad without Dogs, which nobody asked to change.
+  expect(withTicks([modSquad.id], { [cats.id]: true }, groups)).toEqual([modSquad.id, cats.id]);
 });
 
 it('knows a lock that has run out', () => {

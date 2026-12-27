@@ -51,13 +51,14 @@ const PersonView: React.FC<PersonViewProps> = ({ person, viewer, managed, isDesk
     if (navigationType === 'POP') return;
     // On phones it takes the place of the list, which may be scrolled down.
     if (!isDesktop) window.scrollTo(0, 0);
-    headingRef.current?.focus({ preventScroll: true });
+    // On desktop this scrolls the panel up, which may still be down from someone else.
+    headingRef.current?.focus({ preventScroll: !isDesktop });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only on opening
 
   // Deleting, restoring and unlocking take away the button that had the focus.
   const locked = isLocked(person);
   useEffect(() => {
-    if (document.activeElement === document.body && hasOpened.current) headingRef.current?.focus({ preventScroll: true });
+    if (document.activeElement === document.body && hasOpened.current) headingRef.current?.focus();
     hasOpened.current = true;
   }, [person.isDeleted, locked]);
 

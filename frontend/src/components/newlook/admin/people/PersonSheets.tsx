@@ -10,7 +10,7 @@ import PasswordInput from '../../PasswordInput';
 import AccountSheet from './AccountSheet';
 import { emailProblem, passwordProblem, usernameProblem } from './accountFields';
 import { groupNames } from './filters';
-import { toggleGroup } from './people';
+import { toggleGroup, withTicks } from './people';
 import type { Person } from './people';
 import { useChange } from './useChange';
 
@@ -78,7 +78,7 @@ export const EditSheet: React.FC<PersonSheetProps & { maySignIn: boolean }> = ({
 
   return (
     <AccountSheet title="Edit details" subtitle={name} save={['Save', 'Saving…']} change={change} onSave={save} onClose={onClose}>
-      <div ref={fieldsRef} className="nl-fields">
+      <div ref={fieldsRef} className="nl-fields nl-accounts__edit">
         {!maySignIn && (
           <Notice tone="info">
             <p>{shortName} is also in a group you don't manage, so only a site admin can change the username and email.</p>
@@ -179,7 +179,7 @@ export const GroupsSheet: React.FC<PersonSheetProps & { managed: Group[]; onGone
   const [done, setDone] = useState<Record<number, boolean>>({});
   const ids = managed.map(({ id }) => id);
   const now = ids.filter((id) => done[id] ?? person.groups.some((group) => group.id === id));
-  const chosen = ids.filter((id) => ticks[id] ?? now.includes(id));
+  const chosen = withTicks(now, ticks, managed);
   const added = chosen.filter((id) => !now.includes(id));
   const removed = now.filter((id) => !chosen.includes(id));
 

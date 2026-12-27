@@ -101,6 +101,8 @@
 
 .nl-accounts .nl-one-account__name {
   margin: 0;
+  /* It gets the focus, and must not end up under the header then. */
+  scroll-margin-top: 84px;
   color: var(--nl-heading);
   font-size: 20px;
   letter-spacing: normal;
@@ -283,6 +285,11 @@
     outline: 2px solid var(--nl-link);
     outline-offset: 2px;
   }
+}
+
+/* While it saves, and what the viewer can't change. */
+.nl-sheet .nl-accounts__edit .nl-field__input[readonly] {
+  opacity: 0.6;
 }
 
 /* --- Adding someone --- */
