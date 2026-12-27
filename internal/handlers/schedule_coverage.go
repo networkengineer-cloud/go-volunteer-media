@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2055,6 +2056,8 @@ func SendCoverageReminder(db *gorm.DB, emailService *email.Service, groupMeServi
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
 		}
+		// A deleted account's requests stay open, but nobody has those shifts any more.
+		openRequests = slices.DeleteFunc(openRequests, func(r models.ShiftCoverageRequest) bool { return r.RequestedByUser.ID == 0 })
 
 		if len(openRequests) == 0 {
 			c.JSON(http.StatusOK, sendCoverageReminderResponse{Message: "No open coverage requests to remind about."})

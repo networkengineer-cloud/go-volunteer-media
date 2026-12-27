@@ -2422,6 +2422,28 @@ func TestSendCoverageReminder(t *testing.T) {
 		}
 	})
 
+	t.Run("leaves out the requests of deleted accounts", func(t *testing.T) {
+		db := SetupTestDB(t)
+		requester, other, group := setupCoverageTestGroup(t, db)
+		siteAdmin := CreateTestUser(t, db, "admin", "admin@example.com", "password123", true)
+		date, _ := time.Parse("2006-01-02", nextWeekday(time.Tuesday))
+		createOpenCoverageRequest(t, db, group.ID, requester.ID, 2, 10, date)
+		createOpenCoverageRequest(t, db, group.ID, other.ID, 2, 11, date)
+		if err := db.Delete(other).Error; err != nil {
+			t.Fatalf("Failed to delete the requester: %v", err)
+		}
+
+		w := performSendCoverageReminder(db, nil, siteAdmin.ID, true, group.ID)
+
+		var resp sendCoverageReminderResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("Failed to unmarshal response: %v", err)
+		}
+		if w.Code != http.StatusOK || resp.RequestCount != 1 {
+			t.Fatalf("Expected 200 about 1 request, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+
 	t.Run("site admin can also trigger a reminder", func(t *testing.T) {
 		t.Setenv("SCHEDULE_EMAIL_NOTIFICATIONS_ENABLED", "true")
 		db := SetupTestDB(t)

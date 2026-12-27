@@ -143,7 +143,7 @@ Routes accepting large bodies raise the per-route body limit in
 | `internal/handlers/animal_document.go` | Per-animal protocol documents |
 | `internal/handlers/animal_image.go` | Gallery images: resize, upload, delete, profile picture (see inconsistency above) |
 | `internal/handlers/animal_video.go` | Videos + thumbnails (Azure only) |
-| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo`; `serveBlob` streams a blob with Range support |
+| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo`; `serveBlob` streams a blob with Range support. `UploadAnimalImageSimple` is for any signed-in user, and its images belong to no animal yet: `maintenance.CleanupOrphanedImages` deletes those, except the photo of an announcement. Another use needs an exception there |
 | `internal/handlers/settings.go` | Site hero image |
 
 ## Key files

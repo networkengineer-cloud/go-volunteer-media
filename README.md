@@ -136,6 +136,7 @@ The application creates three default groups on first run:
 
 ### Updates
 - `GET /api/groups/:groupId/updates` - Get all updates for a group
+- `GET /api/groups/:groupId/updates/:updateId` - Get one update
 - `POST /api/groups/:groupId/updates` - Create new update
 
 ### Schedule (groups with scheduling enabled)

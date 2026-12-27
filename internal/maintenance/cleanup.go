@@ -24,7 +24,8 @@ var validTables = map[string]bool{
 }
 
 // CleanupOrphanedImages deletes orphaned animal images that are older than the specified number of days
-// Orphaned images are those with animal_id IS NULL (uploaded but never linked to an animal)
+// Orphaned images are those with animal_id IS NULL (uploaded but never linked to an animal),
+// apart from the photo of an announcement
 func CleanupOrphanedImages(db *gorm.DB, olderThanDays int) (int64, error) {
 	if olderThanDays < 1 {
 		olderThanDays = 7 // Default to 7 days if invalid value provided
@@ -44,6 +45,10 @@ func CleanupOrphanedImages(db *gorm.DB, olderThanDays int) (int64, error) {
 		FROM animal_images 
 		WHERE animal_id IS NULL 
 		  AND created_at < ?
+		  AND NOT EXISTS (
+		    SELECT 1 FROM updates
+		    WHERE updates.image_url = animal_images.image_url AND updates.deleted_at IS NULL
+		  )
 	`, cutoffDate).Scan(&count)
 
 	if countResult.Error != nil {
@@ -64,6 +69,10 @@ func CleanupOrphanedImages(db *gorm.DB, olderThanDays int) (int64, error) {
 		DELETE FROM animal_images 
 		WHERE animal_id IS NULL 
 		  AND created_at < ?
+		  AND NOT EXISTS (
+		    SELECT 1 FROM updates
+		    WHERE updates.image_url = animal_images.image_url AND updates.deleted_at IS NULL
+		  )
 	`, cutoffDate)
 
 	if result.Error != nil {
