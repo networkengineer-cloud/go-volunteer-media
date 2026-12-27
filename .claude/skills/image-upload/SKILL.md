@@ -69,11 +69,9 @@ A new model that stores a file needs the same column set:
 `<X>Data []byte \`gorm:"type:bytea" json:"-"\``. Never expose the bytes in
 JSON.
 
-> **Known inconsistency:** `animal_image.go` (`UploadAnimalImage`) sets
-> `ImageData = nil` whenever the provider call succeeds — including with the
-> `postgres` provider, which never fails — so gallery images uploaded under
-> `STORAGE_PROVIDER=postgres` are served as 404 by `ServeImage`. Don't copy
-> that branch; follow `group_document.go`.
+For images, `storeImage` (`animal_upload.go`) does all of this and returns the
+`AnimalImage` to save. Without that row `ServeImage` answers 404, even though the
+upload itself succeeded.
 
 ## Serving files
 
@@ -111,6 +109,12 @@ if err := db.Delete(&doc).Error; err != nil { ... }
 
 For Postgres-stored files, deleting (or soft-deleting) the row is the delete.
 
+## Accepting an image's URL
+
+When a member's request names an image, as an announcement or a note does, refuse
+any that `isUploadedImage` doesn't recognize: a picture on another site tells that
+site who opened the page.
+
 ## Validation (`internal/upload/validation.go`)
 
 Always use the shared validators — never hand-roll MIME or size checks:
@@ -141,9 +145,9 @@ Routes accepting large bodies raise the per-route body limit in
 | `internal/handlers/group_document.go` | Group documents — **reference pattern** |
 | `internal/handlers/script.go` | Script files (same column set as group documents) |
 | `internal/handlers/animal_document.go` | Per-animal protocol documents |
-| `internal/handlers/animal_image.go` | Gallery images: resize, upload, delete, profile picture (see inconsistency above) |
+| `internal/handlers/animal_image.go` | Gallery images: resize, upload, delete, profile picture |
 | `internal/handlers/animal_video.go` | Videos + thumbnails (Azure only) |
-| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo`; `serveBlob` streams a blob with Range support. `UploadAnimalImageSimple` is for any signed-in user, and its images belong to no animal yet: `maintenance.CleanupOrphanedImages` deletes those, except the photo of an announcement and the site's hero image. Another use needs an exception there |
+| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo`; `serveBlob` streams a blob with Range support. `UploadAnimalImageSimple` is for any signed-in user, `UploadGroupImage` (`group.go`) for site admins and `UploadProtocolImage` (`protocol.go`) for group admins. All three use `uploadUnlinkedImage`, whose images belong to no animal: `maintenance.CleanupOrphanedImages` deletes those, except the ones of an announcement, a note, a group or a protocol and the site's hero image. Another use needs an exception there |
 | `internal/handlers/settings.go` | Site hero image |
 
 ## Key files

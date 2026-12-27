@@ -13,6 +13,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"gorm.io/driver/sqlite"
@@ -343,7 +344,7 @@ func TestCreateAnimalComment(t *testing.T) {
 			},
 			requestBody: AnimalCommentRequest{
 				Content:  "This is a test comment",
-				ImageURL: "http://example.com/image.jpg",
+				ImageURL: "/api/images/6f1c2b7e-3d2a-4a56-9c1e-0b8f5a1d2c3e",
 			},
 			expectedStatus: http.StatusCreated,
 		},
@@ -374,7 +375,7 @@ func TestCreateAnimalComment(t *testing.T) {
 				}
 			},
 			requestBody: AnimalCommentRequest{
-				ImageURL: "http://example.com/image.jpg",
+				ImageURL: "/api/images/6f1c2b7e-3d2a-4a56-9c1e-0b8f5a1d2c3e",
 			},
 			expectedStatus: http.StatusBadRequest,
 		},
@@ -591,4 +592,37 @@ func TestCreateAnimalComment_IncrementsCommentsCreatedCounter(t *testing.T) {
 	if total := metricSum(t, reader, "comments.created"); total != 1 {
 		t.Fatalf("comments.created = %d, want 1", total)
 	}
+}
+
+// A note's image has to be one uploaded here, but an older note may keep its own.
+func TestAnimalCommentImage(t *testing.T) {
+	const uploaded = "/api/images/6f1c2b7e-3d2a-4a56-9c1e-0b8f5a1d2c3e"
+	const old, other = "https://example.com/old.jpg", "https://example.com/other.jpg"
+	db := setupAnimalCommentTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.CommentHistory{}))
+	note := models.AnimalComment{AnimalID: 1, UserID: 1, Content: "An older note", ImageURL: old}
+	require.NoError(t, db.Create(&note).Error)
+
+	send := func(handler gin.HandlerFunc, imageURL string) int {
+		body, err := json.Marshal(AnimalCommentRequest{Content: "A note", ImageURL: imageURL})
+		require.NoError(t, err)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("user_id", uint(1))
+		c.Set("is_admin", false)
+		c.Params = gin.Params{{Key: "id", Value: "1"}, {Key: "animalId", Value: "1"}, {Key: "commentId", Value: fmt.Sprint(note.ID)}}
+		handler(c)
+		return w.Code
+	}
+	create := CreateAnimalComment(db, &embedding.StubEmbedder{})
+	update := UpdateAnimalComment(db, &embedding.StubEmbedder{})
+
+	assert.Equal(t, http.StatusBadRequest, send(create, other))
+	assert.Equal(t, http.StatusCreated, send(create, uploaded))
+	assert.Equal(t, http.StatusOK, send(update, old))
+	assert.Equal(t, http.StatusBadRequest, send(update, other))
+	assert.Equal(t, http.StatusOK, send(update, uploaded))
+	assert.Equal(t, http.StatusOK, send(update, ""))
 }

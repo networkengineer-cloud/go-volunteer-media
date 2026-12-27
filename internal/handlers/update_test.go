@@ -197,9 +197,24 @@ func TestCreateUpdate(t *testing.T) {
 			requestBody: UpdateRequest{
 				Title:    "New Update",
 				Content:  "New update content",
-				ImageURL: "http://example.com/new.jpg",
+				ImageURL: "/api/images/6f1c2b7e-3d2a-4a56-9c1e-0b8f5a1d2c3e",
 			},
 			expectedStatus: http.StatusCreated,
+		},
+		{
+			name: "bad request when the image is from another site",
+			setupContext: func(c *gin.Context) {
+				c.Set("user_id", uint(1))
+				c.Set("is_admin", false)
+				c.Params = gin.Params{{Key: "id", Value: "1"}}
+			},
+			requestBody: UpdateRequest{
+				Title:    "New Update",
+				Content:  "New update content",
+				ImageURL: "https://example.com/new.jpg",
+			},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  errImageNotUploaded,
 		},
 		{
 			name: "forbidden when no group access",

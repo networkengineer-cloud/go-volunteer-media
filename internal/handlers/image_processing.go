@@ -97,11 +97,35 @@ func processImage(ctx context.Context, src io.ReadSeeker) (*processedImage, erro
 			img = resize.Resize(0, maxImageDimension, img, resize.Lanczos3)
 		}
 	}
+	if o, ok := img.(interface{ Opaque() bool }); !ok || !o.Opaque() {
+		img = onWhite(img) // a JPEG can't be transparent, and would show black there
+	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
 		return nil, fmt.Errorf("failed to encode image: %w", err)
 	}
 	return &processedImage{data: buf.Bytes(), width: img.Bounds().Dx(), height: img.Bounds().Dy()}, nil
+}
+
+// onWhite puts a picture with transparent parts on a white background. It isn't
+// draw.Over because resizing can leave a color above its alpha at an edge, which
+// draw.Over would let overflow into a dark pixel.
+func onWhite(img image.Image) image.Image {
+	bounds := img.Bounds()
+	result := image.NewRGBA(bounds)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, a := img.At(x, y).RGBA()
+			white := 0xFFFF - a
+			result.SetRGBA(x, y, color.RGBA{
+				R: uint8(min(r+white, 0xFFFF) >> 8), //nolint:gosec // at most 0xFF
+				G: uint8(min(g+white, 0xFFFF) >> 8), //nolint:gosec // as above
+				B: uint8(min(b+white, 0xFFFF) >> 8), //nolint:gosec // as above
+				A: 0xFF,
+			})
+		}
+	}
+	return result
 }
 
 // checkJPEG refuses src if it is a JPEG that would take more than
