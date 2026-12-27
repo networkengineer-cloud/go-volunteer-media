@@ -27,15 +27,24 @@ const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, name
   const isOpen = useIsOpen();
   const [before] = useState(() => member.skill_tags.map(({ id }) => id));
   const [ticked, setTicked] = useState(before);
+  // Those that were ticked or unticked here, which the others leave to someone else.
+  const [touched, setTouched] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [failure, setFailure] = useState<{ title: string; reason: string } | null>(null);
-  const isChanged = ticked.length !== before.length || ticked.some((id) => !before.includes(id));
+  const [mayBeSaved, setMayBeSaved] = useState(false);
+  const isChanged = mayBeSaved || ticked.length !== before.length || ticked.some((id) => !before.includes(id));
 
   const close = () => {
     if (saving) return;
     if (isChanged) setLeaving(true);
     else onClose();
+  };
+
+  const toggle = (id: number) => {
+    if (saving) return;
+    setTicked(ticked.includes(id) ? ticked.filter((other) => other !== id) : [...ticked, id]);
+    if (!touched.includes(id)) setTouched([...touched, id]);
   };
 
   const save = async () => {
@@ -50,10 +59,10 @@ const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, name
         groupsApi.getUserSkillTags(groupId),
       ]);
       const now = members.find(({ user_id }) => user_id === member.user_id)?.skill_tags.map(({ id }) => id) ?? before;
-      const kept = now.filter((id) => ticked.includes(id) || !before.includes(id));
-      const added = ticked.filter((id) => !before.includes(id) && !now.includes(id));
+      const kept = now.filter((id) => !touched.includes(id));
+      const chosen = ticked.filter((id) => touched.includes(id));
       const exists = (id: number) => (tagsNow ?? []).some((tag) => tag.id === id);
-      await groupsApi.assignUserSkillTags(groupId, member.user_id, [...kept, ...added].filter(exists));
+      await groupsApi.assignUserSkillTags(groupId, member.user_id, [...kept, ...chosen].filter(exists));
       toast.showSuccess(`${name}'s tags are saved`);
       onSaved();
       if (isOpen.current) onClose();
@@ -68,6 +77,7 @@ const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, name
         return;
       }
       setSaving(false);
+      if (isUnknown) setMayBeSaved(true);
       setFailure({ title, reason });
     }
   };
@@ -102,7 +112,7 @@ const MemberTagsSheet: React.FC<MemberTagsSheetProps> = ({ groupId, member, name
             <input
               type="checkbox"
               checked={ticked.includes(id)}
-              onChange={() => !saving && setTicked(ticked.includes(id) ? ticked.filter((other) => other !== id) : [...ticked, id])}
+              onChange={() => toggle(id)}
             />
             <span className="nl-members__dot" style={{ background: color }} />
             {tag}

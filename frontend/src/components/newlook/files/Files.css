@@ -141,6 +141,25 @@
   text-align: initial;
   -webkit-text-size-adjust: none;
   text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+
+.nl-pdf-page__text[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.nl-pdf-page__text[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.nl-pdf-page__text[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+/* pdf.js measures text with it, at the end of the body. */
+.hiddenCanvasElement {
+  display: none;
 }
 
 .nl-pdf-page__text :is(span, br) {

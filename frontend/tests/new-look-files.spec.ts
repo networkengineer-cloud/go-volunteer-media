@@ -130,7 +130,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
       await expect(page.getByText(/^\d+ scripts$/)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add a script' })).toHaveCount(0);
       const last = page.getByRole('link', { name: `Zz ten ${device} ${RUN}` });
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await last.evaluate((row) => row.scrollIntoView({ block: 'center' }));
       const place = await page.evaluate(() => window.scrollY);
       expect(place).toBeGreaterThan(0);
       await last.click();

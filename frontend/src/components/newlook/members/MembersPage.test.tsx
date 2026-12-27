@@ -163,6 +163,27 @@ describe('the tags of a member', () => {
     expect(screen.getByRole('checkbox', { name: 'Rides' })).toBeChecked();
   });
 
+  it('takes back a change whose answer got lost', async () => {
+    const user = await openSheet();
+    const press = async (name: string) => user.click(screen.getByRole('checkbox', { name }));
+    assign.mockImplementationOnce(() => {
+      getMembers.mockImplementation(() => answer([member(4, 'Lee', { skill_tags: [walker, rides] })]));
+      return Promise.reject(Object.assign(new Error('Network Error'), { isAxiosError: true })) as never;
+    });
+    await press('Beginner');
+    await press('Rides');
+    await user.click(screen.getByRole('button', { name: 'Save tags' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The tags may not be saved.');
+    await press('Beginner');
+    await press('Rides');
+    // They look like before, but the server has the others.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await user.click(screen.getByRole('button', { name: 'Save tags' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(2));
+    expect([...assign.mock.lastCall![2]].sort()).toEqual([beginner.id, walker.id]);
+  });
+
   it('leaves out a tag that was deleted meanwhile', async () => {
     const user = await openSheet();
     getTags.mockImplementation(() => answer([beginner, walker]));

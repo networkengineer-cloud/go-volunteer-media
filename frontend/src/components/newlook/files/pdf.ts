@@ -39,18 +39,19 @@ async function linksOf(page: PDFPageProxy, viewport: PageViewport) {
   return annotations.flatMap(({ subtype, url, rect }) => {
     if (subtype !== 'Link' || !url) return [];
     const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
+    // Within the page: the file could put it over everything else.
+    const left = Math.max(0, Math.min(x1, x2));
+    const top = Math.max(0, Math.min(y1, y2));
+    const width = Math.min(viewport.width, Math.max(x1, x2)) - left;
+    const height = Math.min(viewport.height, Math.max(y1, y2)) - top;
+    if (!(width > 0 && height > 0)) return [];
     const link = document.createElement('a');
     link.className = 'nl-pdf-page__link';
     link.href = url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.setAttribute('aria-label', url);
-    Object.assign(link.style, {
-      left: `${Math.min(x1, x2)}px`,
-      top: `${Math.min(y1, y2)}px`,
-      width: `${Math.abs(x2 - x1)}px`,
-      height: `${Math.abs(y2 - y1)}px`,
-    });
+    Object.assign(link.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
     return [link];
   });
 }
@@ -74,9 +75,9 @@ export async function drawPage(pdf: PDFDocumentProxy, number: number, { width, i
   const canvas = document.createElement('canvas');
   canvas.width = Math.floor(sharp.width);
   canvas.height = Math.floor(sharp.height);
-  const task = page.render({ canvasContext: canvas.getContext('2d')!, viewport: sharp });
-  signal.addEventListener('abort', () => task.cancel());
   try {
+    const task = page.render({ canvasContext: canvas.getContext('2d')!, viewport: sharp });
+    signal.addEventListener('abort', () => task.cancel());
     await task.promise;
     const extras = isReadable
       ? await Promise.all([textOf(page, viewport), linksOf(page, viewport)]).catch((error) => {

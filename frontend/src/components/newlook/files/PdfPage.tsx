@@ -31,7 +31,9 @@ const PdfPage: React.FC<PdfPageProps> = ({ pdf, number, width, reader }) => {
 
   useEffect(() => {
     const holder = ref.current!;
-    const observer = new IntersectionObserver(([entry]) => setIsNear(entry.isIntersecting), {
+    // Before the width is known no page has a height, so all are near. That can
+    // come in the same call as the news that this one isn't: the last one counts.
+    const observer = new IntersectionObserver((entries) => setIsNear(entries.at(-1)!.isIntersecting), {
       root: reader,
       rootMargin: '100% 0px',
     });

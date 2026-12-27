@@ -30,7 +30,9 @@ const FullScreenFile: React.FC<FullScreenFileProps> = ({ title, content, onClose
     if (!scroller || pages === 0) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        const middle = entries.find((entry) => entry.isIntersecting);
+        // The last entry of each page, as one can be in the list twice.
+        const latest = new Map(entries.map((entry) => [entry.target, entry]));
+        const middle = [...latest.values()].find((entry) => entry.isIntersecting);
         if (middle) setPage(Number((middle.target as HTMLElement).dataset.page));
       },
       { root: scroller, rootMargin: '-50% 0px -50% 0px' },
