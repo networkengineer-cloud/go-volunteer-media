@@ -213,6 +213,75 @@ func TestGroupAdminCannotControlMemberOfForeignGroup(t *testing.T) {
 	}
 }
 
+func TestOnlySiteAdminsChangeTheirOwnUsername(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := SetupTestDB(t)
+	dogs := CreateTestGroup(t, db, "Dogs", "")
+	member := CreateTestUser(t, db, "member", "m@example.com", "password123", false)
+	groupAdmin := CreateTestUser(t, db, "groupadmin", "ga@example.com", "password123", false)
+	siteAdmin := CreateTestUser(t, db, "siteadmin", "sa@example.com", "password123", true)
+	AddUserToGroupWithAdmin(t, db, member.ID, dogs.ID, false)
+	AddUserToGroupWithAdmin(t, db, groupAdmin.ID, dogs.ID, true)
+
+	own, update := UpdateCurrentUserProfile(db), GroupAdminUpdateUser(db)
+	for _, tc := range []struct {
+		name     string
+		caller   *models.User
+		claims   bool // to be a site admin
+		target   *models.User
+		handler  gin.HandlerFunc
+		username string
+		want     int
+		wantName string
+	}{
+		{"member, own profile", member, false, member, own, "renamed", http.StatusForbidden, "member"},
+		{"member, a taken name isn't given away", member, false, member, own, "siteadmin", http.StatusForbidden, "member"},
+		{"group admin, own profile", groupAdmin, false, groupAdmin, own, "renamed", http.StatusForbidden, "groupadmin"},
+		{"group admin, own account as a team member", groupAdmin, false, groupAdmin, update, "renamed", http.StatusForbidden, "groupadmin"},
+		{"demoted site admin", member, true, member, own, "renamed", http.StatusForbidden, "member"},
+		{"the same name in another case", member, false, member, own, " Member ", http.StatusBadRequest, "member"},
+		{"the same name", member, false, member, own, "Member", http.StatusOK, "member"},
+		{"no name", member, false, member, own, "", http.StatusOK, "member"},
+		{"group admin, the same name as a team member", groupAdmin, false, groupAdmin, update, "groupadmin", http.StatusOK, "groupadmin"},
+		{"group admin, someone else", groupAdmin, false, member, update, "renamed", http.StatusOK, "renamed"},
+		{"site admin, own profile", siteAdmin, true, siteAdmin, own, "Boss", http.StatusOK, "boss"},
+		{"site admin, own account on the Users page", siteAdmin, true, siteAdmin, update, "bigboss", http.StatusOK, "bigboss"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := json.Marshal(map[string]string{"email": tc.target.Email, "username": tc.username, "first_name": "New"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("user_id", tc.caller.ID)
+			c.Set("is_admin", tc.claims)
+			c.Params = gin.Params{{Key: "userId", Value: itoa(tc.target.ID)}}
+			c.Request = httptest.NewRequest(http.MethodPut, "/", bytes.NewReader(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			before := models.User{}
+			if err := db.First(&before, tc.target.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			tc.handler(c)
+
+			if w.Code != tc.want {
+				t.Fatalf("expected %d, got %d: %s", tc.want, w.Code, w.Body.String())
+			}
+			after := models.User{}
+			if err := db.First(&after, tc.target.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if after.Username != tc.wantName {
+				t.Errorf("username is %q, want %q", after.Username, tc.wantName)
+			}
+			if tc.want == http.StatusForbidden && after.FirstName != before.FirstName {
+				t.Error("the rest was saved despite the 403")
+			}
+		})
+	}
+}
+
 func TestDeleteAnimalImage_GroupAdminCannotDeleteOthersImage(t *testing.T) {
 	// ModerateMedia is site-admin only (unchanged from before the central
 	// policy): group admins moderate comments, not photos.

@@ -683,4 +683,29 @@ describe('UsersPage', () => {
       });
     });
   });
+
+  it("lets a group admin change someone else's username, but not their own", async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      ...mockRegularAuth,
+      isGroupAdmin: true,
+      user: { ...mockRegularAuth.user, is_group_admin: true, groups: [{ ...mockGroups[0], scheduling_enabled: false }] },
+    });
+    vi.mocked(groupsApi.getAll).mockResolvedValue({ data: [mockGroups[0]] } as AxiosResponse);
+    vi.mocked(groupsApi.getMembers).mockResolvedValue({
+      data: [
+        { user_id: 2, username: 'john_doe', email: 'john@example.com', is_group_admin: true, is_site_admin: false },
+        { user_id: 3, username: 'jane_smith', email: 'jane@example.com', is_group_admin: false, is_site_admin: false },
+      ],
+    } as AxiosResponse);
+    render(<BrowserRouter><UsersPage /></BrowserRouter>);
+    const edit = await screen.findAllByRole('button', { name: /^edit/i });
+    const fixed: Record<string, boolean> = {};
+    for (const button of edit) {
+      await userEvent.click(button);
+      const input = await screen.findByLabelText<HTMLInputElement>(/^Username/);
+      fixed[input.value] = input.readOnly;
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    }
+    expect(fixed).toEqual({ john_doe: true, jane_smith: false });
+  });
 });

@@ -137,6 +137,10 @@ the caller must administer **every** group the target belongs to, because
 the account opens all of them. Otherwise the denial is
 `authz.DenyTargetInOtherGroup`.
 
+Nobody but a site admin may change their **own** username, which
+`authz.CallerMayChangeOwnUsername` decides. An admin does it for them, under
+`CheckControlUser`.
+
 Adding an existing user to a group needs `ManageMembers` in that group
 **and** `authz.CallerManagesGroupOf`: the user must already be in a group
 the caller administers. Anyone else has to be added by a site admin.
@@ -181,7 +185,7 @@ the caller administers. Anyone else has to be added by a site admin.
 
 - `internal/authz/authz.go` — roles, actions, policy, `CallerCan`,
   `CallerRole`, `GroupsWhere`, `CheckManageUser`, `CheckControlUser`,
-  `CallerManagesGroupOf`
+  `CallerMayChangeOwnUsername`, `CallerManagesGroupOf`
 - `internal/authz/authz_test.go` — the policy matrix and resolution tests
 - `internal/handlers/authz.go` — `callerCan`, `callerCanManageUser`,
   `callerCanControlUser`

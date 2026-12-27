@@ -859,8 +859,16 @@ func isTargetSiteAdmin(user *models.User) bool {
 
 // changesSignIn reports whether req would change user's email or username.
 func changesSignIn(user *models.User, req UpdateUserRequest) bool {
-	return req.Email != user.Email ||
-		(req.Username != "" && !strings.EqualFold(strings.TrimSpace(req.Username), user.Username))
+	return req.Email != user.Email || changesUsername(user, req.Username)
+}
+
+// ownUsernameDenied is the answer when authz.CallerMayChangeOwnUsername says no.
+const ownUsernameDenied = "Only an admin can change your username"
+
+// changesUsername reports whether username is another one than user has. A
+// request without one leaves it as it is, and case doesn't count.
+func changesUsername(user *models.User, username string) bool {
+	return username != "" && !strings.EqualFold(strings.TrimSpace(username), user.Username)
 }
 
 // GroupAdminUpdateUser allows a group admin to update a user's information for users in their groups
@@ -898,6 +906,12 @@ func GroupAdminUpdateUser(db *gorm.DB) gin.HandlerFunc {
 			} else {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch user"})
 			}
+			return
+		}
+
+		callerID, _ := middleware.GetUserID(c)
+		if user.ID == callerID && changesUsername(&user, req.Username) && !authz.CallerMayChangeOwnUsername(c, db) {
+			c.JSON(http.StatusForbidden, gin.H{"error": ownUsernameDenied})
 			return
 		}
 

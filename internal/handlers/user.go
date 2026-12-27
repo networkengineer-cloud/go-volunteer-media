@@ -208,6 +208,11 @@ func UpdateCurrentUserProfile(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		if changesUsername(&user, req.Username) && !authz.CallerMayChangeOwnUsername(c, db) {
+			c.JSON(http.StatusForbidden, gin.H{"error": ownUsernameDenied})
+			return
+		}
+
 		// Check if email is being changed to an already-taken email
 		if req.Email != user.Email {
 			if err := validateEmailUniqueness(ctx, db, req.Email, userIDUint); err != nil {

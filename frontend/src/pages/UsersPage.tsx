@@ -641,6 +641,9 @@ const TodaysUsers: React.FC = () => {
     setEditSuccess(null);
   };
 
+  // The server refuses it too.
+  const isOwnUsernameFixed = !isAdmin && !!currentUser && editUser?.id === currentUser.id;
+
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editUser) return;
@@ -1656,6 +1659,8 @@ const TodaysUsers: React.FC = () => {
                 <input
                   id="edit-username"
                   type="text"
+                  readOnly={isOwnUsernameFixed}
+                  aria-describedby={isOwnUsernameFixed ? 'edit-username-hint' : undefined}
                   className="form-input"
                   value={editData.username}
                   onChange={(e) => setEditData({ ...editData, username: e.target.value.toLowerCase() })}
@@ -1664,6 +1669,9 @@ const TodaysUsers: React.FC = () => {
                   maxLength={50}
                   required
                 />
+                {isOwnUsernameFixed && (
+                  <span id="edit-username-hint" className="field-hint">Another admin can change your username.</span>
+                )}
               </div>
 
               <div className="form-field">
