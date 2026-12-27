@@ -75,7 +75,8 @@ const settled = (saved: DayHours, change: DayChange): DayChange => {
   return {
     cleared: false,
     off: new Set([...change.off].filter((hour) => !saved.hours.has(hour))),
-    on: new Map([...change.on].filter(([hour]) => saved.hours.has(hour))),
+    // Not those that were put back.
+    on: new Map([...change.on].filter(([hour]) => saved.hours.has(hour) && !change.cleared && !change.off.has(hour))),
     repeats: change.repeats && saved.hours.size === 0 ? { way: change.repeats.way, all: false } : undefined,
   };
 };
@@ -108,10 +109,13 @@ export function takeOff(saved: DayHours, change: DayChange, hour: number): DayCh
 export const clearDay = (saved: DayHours, { repeats }: DayChange) => settled(saved, { ...NO_CHANGE, cleared: true, repeats });
 
 export function chooseRepeats(saved: DayHours, change: DayChange, way: ScheduleCadence): DayChange {
-  const chosen = { ...change, repeats: { way, all: applyChange(saved, change).hours.size > 0 } };
+  const all = applyChange(saved, change).hours.size > 0;
+  // Hours that were added after an earlier choice have its way.
+  const on = all && change.repeats ? new Map([...change.on.keys()].map((hour) => [hour, way])) : change.on;
+  const chosen = { ...change, on, repeats: { way, all } };
   // Back to how the hours repeat without a choice.
-  const without = { ...change, repeats: undefined };
-  const isBack = chosen.repeats.all && isSameDay(applyChange(saved, chosen), applyChange(saved, without));
+  const without = { ...change, on, repeats: undefined };
+  const isBack = all && isSameDay(applyChange(saved, chosen), applyChange(saved, without));
   return settled(saved, isBack ? without : chosen);
 }
 

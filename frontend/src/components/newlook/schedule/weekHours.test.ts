@@ -130,9 +130,15 @@ describe('a change on top of other hours', () => {
 
   it('leaves out a way to repeat that was changed back', () => {
     const planned = day(...slots(1, 'weekly', 10), ...slots(1, 'biweekly_a', 13));
-    expect(list(applyChange(planned, steps(ten, add(9), way('biweekly_a'), way('weekly'))))).toEqual([
-      '9 Every week', '10 Every week', '13 Week A',
-    ]);
+    for (const all of [[add(9), way('biweekly_a')], [way('biweekly_a'), add(9)]]) {
+      expect(list(applyChange(planned, steps(ten, ...all, way('weekly'))))).toEqual(['9 Every week', '10 Every week', '13 Week A']);
+    }
+  });
+
+  it('has nothing left of a day that was cleared and filled in again', () => {
+    const saved = day(...slots(1, 'weekly', 10, 11));
+    expect(steps(saved, clearDay, add(10, 11))).toEqual(NO_CHANGE);
+    expect(list(applyChange(empty, steps(saved, clearDay, add(10, 11))))).toEqual([]);
   });
 
   it('keeps a way that was chosen after the hours were taken off to new hours', () => {
