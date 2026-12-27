@@ -415,6 +415,11 @@
   font-size: 16px;
 }
 
+/* There before it has a message, for screen readers. */
+.nl-regular__save > :empty {
+  position: absolute;
+}
+
 .nl-regular [aria-disabled='true'] {
   cursor: default;
   opacity: 0.6;

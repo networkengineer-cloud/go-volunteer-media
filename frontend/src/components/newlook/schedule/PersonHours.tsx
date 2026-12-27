@@ -17,8 +17,8 @@ import PickMessage from './PickMessage';
 import type { Pick } from './PickMessage';
 import { DAY_NAMES, dayLabel, monthDay } from './shifts';
 import {
-  addRange, changeLines, changeOnTopOf, clearDay, daySummary, isSameDay, repeatsOf, setRepeats, slotsOf, spokenTime,
-  startTime, takeOff, weekOf,
+  NO_CHANGE, addRange, applyChange, changeLines, chooseRepeats, clearDay, daySummary, isSameDay, repeatsOf, slotsOf,
+  spokenTime, startTime, takeOff, weekOf,
 } from './weekHours';
 import type { DayChange, DayHours } from './weekHours';
 
@@ -36,6 +36,8 @@ interface Editing {
   starts: 'now' | 'date';
   date: string;
   problem: string;
+  // Save was pressed before it could.
+  waiting?: boolean;
 }
 
 const NOTHING: Editing = { saved: null, changed: {}, pick: null, starts: 'now', date: '', problem: '' };
@@ -65,7 +67,7 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
   const isMine = memberId === undefined;
 
   const [editing, setEditing] = useState(NOTHING);
-  const edit = (change: Partial<Editing>) => setEditing((shown) => ({ ...shown, problem: '', ...change }));
+  const edit = (change: Partial<Editing>) => setEditing((shown) => ({ ...shown, problem: '', waiting: false, ...change }));
   const [saving, setSaving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelled, setCancelled] = useState<number[]>([]);
@@ -87,7 +89,7 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
   );
   const { data: loaded, failed, isLatest, missed } = useLoad(fetchHours, version);
   useLayoutEffect(() => {
-    if (loaded) setEditing((shown) => ({ ...shown, saved: loaded }));
+    if (loaded) setEditing((shown) => ({ ...shown, saved: loaded, waiting: false }));
   }, [loaded]);
   const fetchChanges = useCallback(
     (signal: AbortSignal) => {
@@ -121,7 +123,7 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
     return () => document.removeEventListener('keydown', onKey);
   }, [pick]);
 
-  const week = saved?.map((day, index) => (changed[index] ? changeOnTopOf(day, changed[index]) : day));
+  const week = saved?.map((day, index) => applyChange(day, changed[index] ?? NO_CHANGE));
   const isChanged = (day: number) => Boolean(saved && week && !isSameDay(week[day], saved[day]));
   const anyChanged = DAY_NAMES.some((_, day) => isChanged(day));
   const editState = saving ? 'saving' : anyChanged || pick ? 'unsaved' : 'none';
@@ -142,18 +144,19 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
   // A range that was started on desktop goes on in its own day.
   const open = pick?.day ?? (editing.open === undefined ? (firstWithHours >= 0 ? firstWithHours : null) : editing.open);
 
-  const changeDay = (day: number, to: DayHours, more?: Partial<Editing>) => {
-    if (!saving) edit({ changed: { ...changed, [day]: { from: saved[day], to } }, pick: null, open: day, ...more });
+  const changeDay = (day: number, to: (saved: DayHours, change: DayChange) => DayChange, more?: Partial<Editing>) => {
+    if (saving) return;
+    edit({ changed: { ...changed, [day]: to(saved[day], changed[day] ?? NO_CHANGE) }, pick: null, open: day, ...more });
   };
 
   const tap = (day: number, hour: number) => {
     if (saving) return;
     const dayName = DAY_NAMES[day];
     if (pick?.day === day) {
-      changeDay(day, addRange(week[day], pick.hour, hour));
+      changeDay(day, (shown, change) => addRange(shown, change, pick.hour, hour));
       setSaid(`${dayName} ${spokenTime(day, pick.hour, hour)} added.`);
     } else if (week[day].hours.has(hour)) {
-      changeDay(day, takeOff(week[day], hour));
+      changeDay(day, (shown, change) => takeOff(shown, change, hour));
       setSaid(`${dayName} ${spokenTime(day, hour)} taken off.`);
     } else {
       edit({ pick: { day, hour }, open: day });
@@ -174,9 +177,13 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
   // Until the hours of that day are there, as they are now, saving could bring
   // back what was cancelled or changed meanwhile.
   const canSave = !saving && !cancelling && isLatest;
+  const isLoading = !isLatest && !failed && !missed;
 
   const save = async () => {
-    if (!canSave) return;
+    if (!canSave) {
+      if (isLoading) edit({ waiting: true });
+      return;
+    }
     const unfit =
       pick ? `You started on ${DAY_NAMES[pick.day]} at ${startTime(pick.hour)}. Choose the last hour too, or cancel that.`
       : !anyChanged ? 'Nothing to save yet: these are the hours that are saved already.'
@@ -249,7 +256,8 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
   };
   const mixedDays = DAY_NAMES.map((_, day) => day).filter((day) => repeatsOf(week[day]) === null);
   // The way is for the whole day, so a range that was started goes on.
-  const chooseRepeats = (day: number, cadence: DayHours['repeats']) => changeDay(day, setRepeats(week[day], cadence), { pick });
+  const onRepeats = (day: number, way: DayHours['repeats']) =>
+    changeDay(day, (shown, change) => chooseRepeats(shown, change, way), { pick });
 
   const startsCard = (
     <section className="nl-card nl-regular__card">
@@ -304,6 +312,7 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
           </button>
         </div>
       )}
+      <p className="nl-regular__hint" role="status">{editing.waiting && isLoading && 'Loading the latest hours. Then you can save.'}</p>
       {/* Not disabled, which would take the focus away. */}
       <button type="button" className="nl-button nl-button--main" aria-disabled={!canSave} onClick={save}>
         {saving ? 'Saving…' : 'Save regular hours'}
@@ -352,7 +361,7 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
             {isMine && <span className="nl-regular__summary">your hours</span>}
           </div>
           <PickMessage pick={pick} onCancel={cancelPick}>{mixedDays.length > 0 && mixedNote(mixedDays)}</PickMessage>
-          <HoursGrid week={week} whose={whose} pick={pick} onTap={tap} onRepeats={chooseRepeats} />
+          <HoursGrid week={week} whose={whose} pick={pick} onTap={tap} onRepeats={onRepeats} />
           <p className="nl-regular__hint">
             Weekdays end at 6:30 PM and weekends at 4:30 PM, so the last hour of each day runs 90 minutes. Shaded hours are closed.
           </p>
@@ -380,11 +389,11 @@ const PersonHours: React.FC<PersonHoursProps> = ({ groupId, memberId, name, whos
           pick={pick}
           onTap={tap}
           onCancelPick={cancelPick}
-          onRepeats={chooseRepeats}
+          onRepeats={onRepeats}
           onClear={(day) => {
             if (saving) return;
             focusNext.current = '#nl-regular-day';
-            changeDay(day, clearDay(week[day]));
+            changeDay(day, clearDay);
             setSaid(`${DAY_NAMES[day]} cleared.`);
           }}
           onDone={() => {

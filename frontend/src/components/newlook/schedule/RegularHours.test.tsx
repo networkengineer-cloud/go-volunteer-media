@@ -60,7 +60,7 @@ const chooseDate = async (date: string) => {
 };
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const click = (name: string | RegExp) => userEvent.click(button(name));
-const said = () => screen.getByRole('status').textContent;
+const said = () => screen.getAllByRole('status')[0].textContent;
 const had = () =>
   [...document.querySelectorAll('.nl-regular [aria-pressed="true"]')].map((hour) => hour.getAttribute('aria-label'));
 const save = () => click('Save regular hours');
@@ -278,9 +278,11 @@ describe('regular hours, a day at a time', () => {
     const again = waiting();
     api.getMine.mockImplementation(() => again.promise);
     await act(async () => cancel.resolve({}));
+    expect(screen.getByRole('heading', { name: 'When it starts' })).toHaveFocus();
     // Those shown still have the hours of the cancelled change.
     expect(canSave()).toBe(false);
     await save();
+    expect(screen.getByText('Loading the latest hours. Then you can save.')).toBeInTheDocument();
     await act(async () => again.reject(new Error('offline')));
     expect(screen.getByText("Couldn't load the hours for that day, so you can't save yet.")).toBeInTheDocument();
     await save();
@@ -304,6 +306,17 @@ describe('regular hours, a day at a time', () => {
     // The change is still about the first hours when the date goes back.
     await userEvent.click(screen.getByRole('radio', { name: 'Right away' }));
     await waitFor(() => expect(had()).toEqual(['9 to 10 AM', '10 to 11 AM']));
+  });
+
+  it('keeps what is planned for a day when its only hour is tapped off', async () => {
+    mine = slots(1, 'weekly', 10);
+    later = slots(1, 'weekly', 10, 13, 14);
+    await show();
+    await click('10 to 11 AM');
+    await chooseDate('2027-01-10');
+    await waitFor(() => expect(had()).toEqual(['1 to 2 PM', '2 to 3 PM']));
+    await save();
+    expect(api.updateMine).toHaveBeenCalledWith(7, slots(1, 'weekly', 13, 14), '2027-01-10');
   });
 
   it('does not count a day that is back to what it was as a change', async () => {

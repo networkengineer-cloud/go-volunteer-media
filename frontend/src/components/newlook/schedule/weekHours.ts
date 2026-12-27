@@ -38,26 +38,71 @@ export function repeatsOf({ hours, repeats }: DayHours): ScheduleCadence | null 
 export const isSameDay = (a: DayHours, b: DayHours) =>
   a.hours.size === b.hours.size && [...a.hours].every(([hour, cadence]) => b.hours.get(hour) === cadence);
 
-const withHours = (day: DayHours, hours: DayHours['hours']): DayHours => ({ hours, repeats: repeatsOf(day) ?? 'weekly' });
-
-// Adds every hour from one to the other, in either direction. Those the day has stay as they are.
-export function addRange(day: DayHours, from: number, to: number): DayHours {
-  const hours = new Map(day.hours);
-  for (let hour = Math.min(from, to); hour <= Math.max(from, to); hour++) {
-    if (!hours.has(hour)) hours.set(hour, repeatsOf(day) ?? 'weekly');
-  }
-  return withHours(day, hours);
+// What someone did to a day. It is kept apart from the saved hours, so that it
+// can go on top of others: those of another start date, or those someone else
+// just saved. That way it doesn't undo what it isn't about.
+export interface DayChange {
+  // All hours were taken off at once, also those that are planned.
+  cleared: boolean;
+  off: ReadonlySet<number>;
+  // With how they repeat. 'as the day' are those of a day that had no hours and no choice.
+  on: ReadonlyMap<number, ScheduleCadence | 'as the day'>;
+  // The way that was chosen: for all hours, or while there were none for new ones.
+  repeats?: { way: ScheduleCadence; all: boolean };
 }
 
-export const takeOff = (day: DayHours, hour: number) =>
-  withHours(day, new Map([...day.hours].filter(([other]) => other !== hour)));
+export const NO_CHANGE: DayChange = { cleared: false, off: new Set(), on: new Map() };
 
-export const clearDay = (day: DayHours) => withHours(day, new Map());
+const usualWay = (day: DayHours) => repeatsOf(day) ?? 'weekly';
 
-export const setRepeats = (day: DayHours, repeats: ScheduleCadence): DayHours => ({
-  hours: new Map([...day.hours.keys()].map((hour) => [hour, repeats])),
-  repeats,
-});
+const savedLeft = (saved: DayHours, { cleared, off }: DayChange) =>
+  new Map(cleared ? [] : [...saved.hours].filter(([hour]) => !off.has(hour)));
+
+export function applyChange(saved: DayHours, change: DayChange): DayHours {
+  const hours = savedLeft(saved, change);
+  const way = usualWay(hours.size > 0 ? { hours, repeats: 'weekly' } : saved);
+  for (const [hour, repeats] of change.on) {
+    if (!hours.has(hour)) hours.set(hour, repeats === 'as the day' ? way : repeats);
+  }
+  if (change.repeats?.all) for (const hour of hours.keys()) hours.set(hour, change.repeats.way);
+  return { hours, repeats: change.repeats?.way ?? usualWay(saved) };
+}
+
+// A day that is back to what is saved has no change. An empty one keeps the way
+// chosen for its new hours.
+const settled = (saved: DayHours, change: DayChange): DayChange => {
+  if (!isSameDay(applyChange(saved, change), saved)) return change;
+  return { ...NO_CHANGE, repeats: change.repeats && saved.hours.size === 0 ? { way: change.repeats.way, all: false } : undefined };
+};
+
+// Adds every hour from one to the other, in either direction. Those the day has stay as they are.
+export function addRange(saved: DayHours, change: DayChange, from: number, to: number): DayChange {
+  const day = applyChange(saved, change);
+  const repeats = change.repeats?.way ?? (savedLeft(saved, change).size > 0 ? usualWay(day) : 'as the day');
+  const off = new Set(change.off);
+  const on = new Map(change.on);
+  for (let hour = Math.min(from, to); hour <= Math.max(from, to); hour++) {
+    if (day.hours.has(hour)) continue;
+    // One that was taken off comes back as it was, if it would repeat the same.
+    const isBack = !change.cleared && saved.hours.get(hour) === (repeats === 'as the day' ? usualWay(saved) : repeats);
+    if (isBack) off.delete(hour);
+    else on.set(hour, repeats);
+  }
+  return settled(saved, { ...change, off, on });
+}
+
+export function takeOff(saved: DayHours, change: DayChange, hour: number): DayChange {
+  const on = new Map(change.on);
+  on.delete(hour);
+  const off = new Set(change.off);
+  if (!change.cleared && saved.hours.has(hour)) off.add(hour);
+  return settled(saved, { ...change, off, on });
+}
+
+export const clearDay = (saved: DayHours, { repeats }: DayChange) => settled(saved, { ...NO_CHANGE, cleared: true, repeats });
+
+export const chooseRepeats = (saved: DayHours, change: DayChange, way: ScheduleCadence) =>
+  settled(saved, { ...change, repeats: { way, all: applyChange(saved, change).hours.size > 0 } });
 
 // "1 – 4 PM", from the first hour to the last.
 export const rangeTime = (day: number, from: number, to = from) =>
@@ -90,25 +135,3 @@ export const changeLines = ({ added, removed, slots }: PendingScheduleChange): s
     if (lines.length === 0) return [`No ${DAY_NAMES[day]} hours`];
     return lines.map((line) => `${line.day} ${line.time}, ${line.weeks}`);
   });
-
-// A change of a day: from what was saved, to what someone made of it.
-export interface DayChange {
-  from: DayHours;
-  to: DayHours;
-}
-
-// The same change on top of other saved hours, as those of another start date or
-// those someone else just saved. Only what was added and taken off moves along,
-// so it doesn't undo the rest. Clearing the day or choosing how it repeats is
-// about the whole day.
-export function changeOnTopOf(saved: DayHours, { from, to }: DayChange): DayHours {
-  if (isSameDay(from, to)) return { hours: saved.hours, repeats: to.repeats };
-  if (to.hours.size === 0) return to;
-  const hours = new Map(saved.hours);
-  for (const hour of from.hours.keys()) if (!to.hours.has(hour)) hours.delete(hour);
-  for (const [hour, cadence] of to.hours) if (!from.hours.has(hour) && !hours.has(hour)) hours.set(hour, cadence);
-  const day = withHours(to, hours);
-  const repeats = repeatsOf(to);
-  const choseRepeats = [...to.hours].some(([hour, cadence]) => from.hours.has(hour) && from.hours.get(hour) !== cadence);
-  return repeats && choseRepeats ? setRepeats(day, repeats) : day;
-}
