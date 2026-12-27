@@ -92,6 +92,11 @@ func setNoteImages(note *models.AnimalComment, req AnimalCommentRequest) string 
 		return "content is required"
 	}
 
+	storeNoteImages(note, images)
+	return ""
+}
+
+func storeNoteImages(note *models.AnimalComment, images []string) {
 	note.ImageURL, note.ImageURLs = "", nil
 	if len(images) > 0 {
 		note.ImageURL = images[0]
@@ -99,7 +104,32 @@ func setNoteImages(note *models.AnimalComment, req AnimalCommentRequest) string 
 	if len(images) > 1 {
 		note.ImageURLs = images
 	}
-	return ""
+}
+
+// removeImageFromNotes takes a deleted image out of the animal's notes, which
+// would show a broken one. A note that had nothing else is deleted with it.
+func removeImageFromNotes(db *gorm.DB, animalID uint, url string) error {
+	var notes []models.AnimalComment
+	if err := db.Where("animal_id = ?", animalID).
+		Where("image_url = ? OR CAST(image_urls AS TEXT) LIKE ?", url, `%"`+url+`"%`).
+		Find(&notes).Error; err != nil {
+		return err
+	}
+	for _, note := range notes {
+		images := slices.DeleteFunc(slices.Clone(noteImages(note)), func(u string) bool { return u == url })
+		if len(images) == 0 && embedding.IsBlank(note.Content) {
+			if err := db.Delete(&note).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		storeNoteImages(&note, images)
+		// It isn't an edit by its author, and its text stays the same.
+		if err := db.Model(&note).UpdateColumns(map[string]any{"image_url": note.ImageURL, "image_urls": note.ImageURLs}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateSessionMetadata validates the structured session metadata field lengths

@@ -77,8 +77,10 @@ describe('UploadNotices', () => {
     renderAt('/groups/7');
     await add(2);
     await answer('succeed', 0);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(screen.queryByText(/added to Juniper/)).not.toBeInTheDocument();
     await answer('succeed', 1);
-    expect(await screen.findAllByText('Photo added to Juniper')).toHaveLength(2);
+    expect(await screen.findByText('2 photos added to Juniper')).toBeInTheDocument();
     expect(list()).toEqual([]);
   });
 

@@ -189,8 +189,14 @@ func DeleteAnimalImage(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			}
 		}
 
-		// Delete from database (soft delete)
-		if err := db.Delete(&animalImage).Error; err != nil {
+		// Delete from database (soft delete), and from the notes that show it
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Delete(&animalImage).Error; err != nil {
+				return err
+			}
+			return removeImageFromNotes(tx, *animalImage.AnimalID, animalImage.ImageURL)
+		})
+		if err != nil {
 			logger.Error("Failed to delete image record", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete image"})
 			return

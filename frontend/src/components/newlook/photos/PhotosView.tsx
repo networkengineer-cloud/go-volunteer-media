@@ -147,7 +147,15 @@ const PhotosView: React.FC<PhotosViewProps> = ({ groupId, animal, group, onAnima
     setAsking(null);
     setSearchParams(addressWith(key), { replace: true, state });
   };
+  // Going back takes a moment, and may not happen twice.
+  const openKey = useRef<string | null>(null);
+  const shownKey = openTile?.key ?? null;
+  useEffect(() => {
+    openKey.current = shownKey;
+  }, [shownKey]);
   const close = () => {
+    if (openKey.current === null) return;
+    openKey.current = null;
     setAsking(null);
     if (openedHere) navigate(-1);
     else setSearchParams(addressWith(null), { replace: true, state });
@@ -213,6 +221,7 @@ const PhotosView: React.FC<PhotosViewProps> = ({ groupId, animal, group, onAnima
       const response = await fetch(photo.image_url);
       if (!response.ok) throw new Error(`The photo gave ${response.status}`);
       const file = await response.blob();
+      if (openKey.current !== photoKey(photo.id)) return; // they closed it, or went to another
       close();
       setPicked({ files: [file], asMain: photo.is_profile_picture, copyOf: { caption: photo.caption } });
     } catch (error) {
@@ -236,7 +245,7 @@ const PhotosView: React.FC<PhotosViewProps> = ({ groupId, animal, group, onAnima
       setDeletedKey(tile.key);
       setChanges((n) => n + 1);
       toast.showSuccess(tile.kind === 'photo' ? 'Photo deleted' : 'Video deleted');
-      close();
+      if (openKey.current === tile.key) close();
     } catch (error) {
       console.error('Failed to delete it:', error);
       toast.showError(problemOf(error, `Couldn't delete the ${tile.kind}. Please try again.`));
@@ -407,7 +416,8 @@ const PhotosView: React.FC<PhotosViewProps> = ({ groupId, animal, group, onAnima
       {openTile && openTile.kind !== 'upload' && (
         <PhotoViewer items={viewerItems} current={openTile.key} onShow={showAnother} onClose={close} actions={actionsFor(openTile)} />
       )}
-      {picked && (
+      {/* Not before the other one is gone, which gives the focus back to the page. */}
+      {picked && !openTile && (
         <NewPhotoSheet animalName={animal.name} {...picked} onUpload={upload} onClose={() => setPicked(null)} />
       )}
       {video && (

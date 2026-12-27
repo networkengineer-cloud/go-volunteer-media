@@ -267,6 +267,7 @@ type note struct {
 	Session *models.SessionMetadata `json:"session,omitempty" jsonschema:"the structured part of a session report; session_rating is 1 (poor) to 5 (great)"`
 	Edited  bool                    `json:"edited,omitempty"`
 	Photo   string                  `json:"photo,omitempty"`
+	More    []string                `json:"more_photos,omitempty"`
 }
 
 type media struct {
@@ -490,6 +491,11 @@ func (c *call) note(r models.AnimalComment, max int) (note, bool) {
 	n := note{
 		At: c.moment(r.CreatedAt), By: person(r.User), Text: text,
 		Edited: r.IsEdited, Photo: c.link(r.ImageURL),
+	}
+	if len(r.ImageURLs) > 1 {
+		for _, url := range r.ImageURLs[1:] {
+			n.More = append(n.More, c.link(url))
+		}
 	}
 	for _, t := range r.Tags {
 		n.Tags = append(n.Tags, t.Name)

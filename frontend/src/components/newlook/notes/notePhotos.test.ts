@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { animalsApi } from '../../../api/client';
-import { noteImages, uploadNotePhotos } from './notePhotos';
+import { noteImages } from '../../../utils/noteImages';
+import { uploadNotePhotos } from './notePhotos';
 import type { NotePhoto } from './notePhotos';
 
 vi.mock('../../../api/client', async (importOriginal) => {
@@ -33,7 +34,7 @@ describe('uploadNotePhotos', () => {
       .mockImplementationOnce(() => answer({ image_url: '/one' }))
       .mockImplementationOnce(() => answer({ image_url: '/two' }));
     const onNext = vi.fn();
-    const result = await uploadNotePhotos([added('a'), kept('/old'), added('b')], to, new Map(), onNext);
+    const result = await uploadNotePhotos([added('a'), kept('/old'), added('b')], to, new Map(), () => true, onNext);
     expect(result).toEqual({ urls: ['/one', '/old', '/two'], failed: [], problem: '' });
     expect(onNext.mock.calls).toEqual([[1], [2]]);
     expect(animalsApi.uploadImageToGallery).toHaveBeenCalledWith(7, 5, expect.any(File), undefined, expect.anything());
@@ -42,7 +43,7 @@ describe('uploadNotePhotos', () => {
 
   it('uses the plain upload without an animal', async () => {
     vi.mocked(animalsApi.uploadImage).mockImplementation(() => answer({ url: '/plain' }));
-    const result = await uploadNotePhotos([added('a')], null, new Map(), () => {});
+    const result = await uploadNotePhotos([added('a')], null, new Map(), () => true, () => {});
     expect(result.urls).toEqual(['/plain']);
     expect(animalsApi.uploadImageToGallery).not.toHaveBeenCalled();
   });
@@ -56,13 +57,19 @@ describe('uploadNotePhotos', () => {
     const photos = [added('a'), added('b'), added('c')];
     const there = new Map<string, string>();
 
-    const first = await uploadNotePhotos(photos, to, there, () => {});
+    const first = await uploadNotePhotos(photos, to, there, () => true, () => {});
     expect(first).toEqual({ urls: ['/one', '/three'], failed: [photos[1]], problem: 'Something went wrong.' });
 
     upload.mockClear();
     upload.mockImplementationOnce(() => answer({ image_url: '/two' }));
-    const second = await uploadNotePhotos(photos, to, there, () => {});
+    const second = await uploadNotePhotos(photos, to, there, () => true, () => {});
     expect(second).toEqual({ urls: ['/one', '/two', '/three'], failed: [], problem: '' });
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('stops when someone else is signed in by then', async () => {
+    const upload = vi.mocked(animalsApi.uploadImageToGallery).mockImplementation(() => answer({ image_url: '/one' }));
+    await expect(uploadNotePhotos([added('a'), added('b')], to, new Map(), () => upload.mock.calls.length < 1, () => {})).rejects.toThrow();
     expect(upload).toHaveBeenCalledOnce();
   });
 });

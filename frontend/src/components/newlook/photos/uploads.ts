@@ -97,6 +97,7 @@ async function send(upload: Upload) {
   let mainFailed = false;
   if (asMain) {
     try {
+      if (!isSamePerson(tokens.get(id) ?? null, localStorage.getItem('token'))) throw new Error('Someone else is signed in now');
       image = (await animalsApi.setProfilePicture(groupId, animalId, image.id)).data;
     } catch (error) {
       console.error('Failed to set the main photo:', error);

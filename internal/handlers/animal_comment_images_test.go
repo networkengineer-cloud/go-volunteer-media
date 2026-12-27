@@ -207,3 +207,45 @@ func TestGetGroupActivityFeed_NoteImages(t *testing.T) {
 	}
 	assert.Equal(t, []models.ImageList{images}, got)
 }
+
+func TestDeleteAnimalImage_TakesItOutOfNotes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupAnimalCommentTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.AnimalImage{}))
+	animalID := uint(1)
+	image := models.AnimalImage{AnimalID: &animalID, UserID: 1, ImageURL: noteImage(1)}
+	require.NoError(t, db.Create(&image).Error)
+
+	add := func(content string, images ...string) uint {
+		note := models.AnimalComment{AnimalID: animalID, UserID: 1, Content: content}
+		storeNoteImages(&note, images)
+		require.NoError(t, db.Create(&note).Error)
+		return note.ID
+	}
+	first := add("", noteImage(1), noteImage(2), noteImage(3))
+	later := add("", noteImage(2), noteImage(1))
+	withText := add("A walk", noteImage(1))
+	only := add("", noteImage(1))
+	other := add("", noteImage(2))
+	var before models.AnimalComment
+	require.NoError(t, db.First(&before, withText).Error)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
+	c.Set("user_id", uint(1))
+	c.Params = gin.Params{{Key: "id", Value: "1"}, {Key: "animalId", Value: "1"}, {Key: "imageId", Value: fmt.Sprint(image.ID)}}
+	DeleteAnimalImage(db, &mockStorageProvider{ProviderName: "postgres"})(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	assertStoredImages(t, db, first, noteImage(2), noteImage(3))
+	assertStoredImages(t, db, later, noteImage(2))
+	assertStoredImages(t, db, withText)
+	assertStoredImages(t, db, other, noteImage(2))
+	assert.ErrorIs(t, db.First(&models.AnimalComment{}, only).Error, gorm.ErrRecordNotFound, "nothing is left of a note with only that image")
+
+	var after models.AnimalComment
+	require.NoError(t, db.First(&after, withText).Error)
+	assert.False(t, after.IsEdited)
+	assert.Equal(t, before.UpdatedAt, after.UpdatedAt)
+}

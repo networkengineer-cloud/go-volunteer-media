@@ -75,11 +75,12 @@ const NewPhotoSheet: React.FC<NewPhotoSheetProps> = ({ animalName, files, asMain
   }, [photos.length]);
 
   // Makes the picture that is shown and sent, again after it was edited.
-  const stale = photo && !isEditing && photo.made?.edits !== photo.edits ? photo : undefined;
+  const isStale = photo !== undefined && !isEditing && photo.made?.edits !== photo.edits;
+  const { id: staleId, file: staleFile, edits: staleEdits } = isStale ? photo : {};
   useEffect(() => {
-    if (!stale) return;
+    if (staleId === undefined || !staleFile || !staleEdits) return;
     let current = true;
-    const { id, file, edits } = stale;
+    const [id, file, edits] = [staleId, staleFile, staleEdits];
     makePicture(file, edits).then(
       (picture) => {
         if (!current) return;
@@ -97,7 +98,7 @@ const NewPhotoSheet: React.FC<NewPhotoSheetProps> = ({ animalName, files, asMain
     return () => {
       current = false;
     };
-  }, [stale, change, drop, toast]);
+  }, [staleId, staleFile, staleEdits, change, drop, toast]);
 
   const shownId = photo?.id; // not always currentId, which may be a dropped one
   const onArea = useCallback((area: Area) => {

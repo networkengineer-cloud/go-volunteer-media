@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '../../../hooks/useToast';
 import { markTold, removeUploads, restoreUploads, useUploads } from './uploads';
+import type { Upload } from './uploads';
 
 // Tells how the uploads went to people who are on another page by then. The
 // animal's photos page tells it itself.
@@ -15,10 +16,11 @@ const UploadNotices: React.FC<{ publicId: string }> = ({ publicId }) => {
   }, [publicId]);
 
   useEffect(() => {
-    const isHere = ({ groupId, animalId }: { groupId: number; animalId: number }) =>
-      pathname === `/groups/${groupId}/animals/${animalId}/photos`;
+    const isHere = ({ groupId, animalId }: Upload) => pathname === `/groups/${groupId}/animals/${animalId}/photos`;
     const ended = uploads.filter(({ status }) => status === 'done' || status === 'failed');
-    const untold = ended.filter(({ told }) => !told);
+    // Elsewhere, once all of that animal's are through: one message, not one each.
+    const busyWith = new Set(uploads.filter((upload) => !ended.includes(upload)).map(({ animalId }) => animalId));
+    const untold = ended.filter((upload) => !upload.told && (isHere(upload) || !busyWith.has(upload.animalId)));
 
     for (const status of ['done', 'failed'] as const) {
       const elsewhere = untold.filter((upload) => upload.status === status && !isHere(upload));
@@ -33,7 +35,7 @@ const UploadNotices: React.FC<{ publicId: string }> = ({ publicId }) => {
     }
     if (untold.length > 0) markTold(untold.map(({ id }) => id));
     // Nobody needs these any more once their page is left.
-    const over = ended.filter((upload) => upload.status === 'done' && !isHere(upload));
+    const over = ended.filter((upload) => upload.status === 'done' && !isHere(upload) && (upload.told || untold.includes(upload)));
     if (over.length > 0) removeUploads(over.map(({ id }) => id));
   }, [uploads, pathname, toast]);
 

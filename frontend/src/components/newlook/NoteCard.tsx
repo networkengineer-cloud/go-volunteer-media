@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { AnimalComment, SessionMetadata } from '../../api/client';
 import { useShelterTimeZone } from '../../hooks/useShelterTimeZone';
 import { formatDisplayName } from '../../utils/formatName';
-import { noteImages } from './notes/notePhotos';
+import { noteImages } from '../../utils/noteImages';
 import { noteTime } from './noteTime';
 import PhotoViewer from './photos/PhotoViewer';
 import { RATINGS } from './ratings';
@@ -93,9 +93,8 @@ const NoteCard: React.FC<NoteCardProps> = ({
   note, animal, isOwn = false, onEdit, id, highlight, authorHref, onHistory, onDelete,
 }) => {
   const timeZone = useShelterTimeZone();
-  const [missing, setMissing] = useState<string[]>([]);
   const [openImage, setOpenImage] = useState<string | null>(null);
-  const images = noteImages(note).filter((url) => !missing.includes(url));
+  const images = noteImages(note);
   const session = note.metadata && hasSessionFields(note.metadata) ? note.metadata : null;
   const rating = session?.session_rating ? RATINGS[session.session_rating] : undefined;
   const author = isOwn ? 'You' : note.user ? formatDisplayName(note.user) : 'Unknown';
@@ -143,13 +142,11 @@ const NoteCard: React.FC<NoteCardProps> = ({
         <div className={`nl-note__images ${images.length > 1 ? 'nl-note__images--several' : ''}`}>
           {images.map((url, i) => (
             <button key={url} type="button" className="nl-note__open-image" onClick={() => setOpenImage(url)}>
-              {/* One that was deleted from the animal's photos is gone here too. */}
               <img
                 className="nl-note__image"
                 src={url}
                 alt={images.length > 1 ? `Photo ${i + 1} of this note` : 'Photo of this note'}
                 loading="lazy"
-                onError={() => setMissing((urls) => [...urls, url])}
               />
             </button>
           ))}

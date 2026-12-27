@@ -46,6 +46,7 @@ const Address = () => {
     <>
       <output data-testid="address">{pathname + search}</output>
       <button onClick={() => navigate(-1)}>Browser back</button>
+      <button onClick={() => navigate('?here')}>Elsewhere on the page</button>
     </>
   );
 };
@@ -127,6 +128,7 @@ afterEach(async () => {
   // Nothing may be left on its way for the next test.
   await act(async () => sent.forEach((upload) => upload.fail()));
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -175,6 +177,47 @@ describe('PhotosView: what there is', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Photo 2/ }));
     fireEvent.click(screen.getByText('Browser back'));
     expect(address()).toBe('/groups/7/animals/5/photos');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('goes back only once when it is closed twice', async () => {
+    renderView();
+    await click('Elsewhere on the page');
+    await userEvent.click(await screen.findByRole('button', { name: /Photo 2/ }));
+    act(() => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    expect(address()).toBe('/groups/7/animals/5/photos?here');
+  });
+
+  it('opens the editor in place of it, with the focus', async () => {
+    let loaded = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
+      loaded = () => resolve({ ok: true, blob: async () => new Blob(['x']) });
+    })));
+    renderView();
+    await userEvent.click(await screen.findByRole('button', { name: /Photo 2/ }));
+    await click('Edit');
+    await act(async () => loaded());
+    const editor = await screen.findByRole('dialog', { name: /Edit photo/ });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(editor.contains(document.activeElement)).toBe(true);
+    expect(document.body.style.overflow).toBe('hidden');
+  });
+
+  it('opens no editor when it was closed before the photo had loaded', async () => {
+    let loaded = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
+      loaded = () => resolve({ ok: true, blob: async () => new Blob(['x']) });
+    })));
+    renderView();
+    await click('Elsewhere on the page');
+    await userEvent.click(await screen.findByRole('button', { name: /Photo 2/ }));
+    await click('Edit');
+    await click('Close');
+    await act(async () => loaded());
+    expect(address()).toBe('/groups/7/animals/5/photos?here');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 

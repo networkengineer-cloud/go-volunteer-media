@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { animalCommentsApi, animalsApi, commentTagsApi } from '../../../api/client';
@@ -104,6 +104,23 @@ describe('NoteSheet: photos of a new note', () => {
     expect(vi.mocked(animalsApi.uploadImageToGallery).mock.invocationCallOrder[1])
       .toBeLessThan(vi.mocked(animalCommentsApi.create).mock.invocationCallOrder[0]);
     expect(animalsApi.uploadImage).not.toHaveBeenCalled();
+  });
+
+  it('is not saved in the name of someone who signed in while its photo was uploading', async () => {
+    const token = (id: number) => `x.${btoa(JSON.stringify({ user_id: id }))}.x`;
+    localStorage.setItem('token', token(1));
+    let uploaded = () => {};
+    vi.mocked(animalsApi.uploadImageToGallery).mockImplementation(() =>
+      new Promise((resolve) => { uploaded = () => resolve({ data: { image_url: '/api/images/1' } } as never); }));
+    await openSheet();
+    await userEvent.type(screen.getByLabelText('Note'), 'Ate well');
+    await addPhotos(1);
+    await save();
+    localStorage.setItem('token', token(2));
+    await act(async () => uploaded());
+
+    expect(animalCommentsApi.create).not.toHaveBeenCalled();
+    expect(addFailedUploads).not.toHaveBeenCalled();
   });
 
   it("uses the plain upload when they aren't to go to the animal's photos", async () => {

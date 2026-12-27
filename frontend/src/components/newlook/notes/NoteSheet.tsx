@@ -5,6 +5,8 @@ import { useAuth } from '../../../hooks/useAuth';
 import type { FormMode } from '../../../hooks/useSessionForm';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { useToast } from '../../../hooks/useToast';
+import { noteImages } from '../../../utils/noteImages';
+import { isSamePerson } from '../../../utils/sessionToken';
 import { todayInZone } from '../../../utils/shelterTime';
 import AnimalPhoto from '../AnimalPhoto';
 import AnimalPicker from '../AnimalPicker';
@@ -16,7 +18,7 @@ import { addFailedUploads } from '../photos/uploads';
 import { problemOf } from '../problemOf';
 import { forgetDeleted, rememberEdited, rememberSaved } from './justSaved';
 import { lastSessionDay } from './lastSessionDay';
-import { isUnsent, MAX_NOTE_PHOTOS, noteImages, uploadNotePhotos } from './notePhotos';
+import { isUnsent, MAX_NOTE_PHOTOS, uploadNotePhotos } from './notePhotos';
 import type { NotePhoto } from './notePhotos';
 import PhotoField from './PhotoField';
 import SessionForm from './SessionForm';
@@ -151,17 +153,26 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   const photosBefore = note ? noteImages(note) : [];
   const photosChanged = photos.length !== photosBefore.length || photos.some(({ url }, i) => url !== photosBefore[i]);
 
+  // Uploading takes a while, and goes on when they leave the page. Someone else
+  // may have signed in by then, and nothing may be sent in their name.
+  const sender = useRef<string | null>(null);
+  const isStillThem = () => isSamePerson(sender.current, localStorage.getItem('token'));
+
   // Before the note, so that this can take long without losing what was typed.
   const uploadPhotos = async () => {
     if (animalId === undefined) return;
     const count = photos.filter(isUnsent).length;
+    sender.current = localStorage.getItem('token');
     setBusy(true);
-    uploaded.current = await uploadNotePhotos(
-      photos, alsoAdd ? { groupId, animalId } : null, uploadedBefore.current,
-      (nth) => setProgress(count === 1 ? 'Uploading the photo…' : `Uploading photo ${nth} of ${count}…`),
-    );
-    setProgress('');
-    setBusy(false);
+    try {
+      uploaded.current = await uploadNotePhotos(
+        photos, alsoAdd ? { groupId, animalId } : null, uploadedBefore.current, isStillThem,
+        (nth) => setProgress(count === 1 ? 'Uploading the photo…' : `Uploading photo ${nth} of ${count}…`),
+      );
+    } finally {
+      setProgress('');
+      setBusy(false);
+    }
   };
 
   // The note is saved, but without these.
@@ -183,6 +194,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
 
   const save = async (content: string, _: string, tagIds: number[], metadata?: SessionMetadata) => {
     if (animalId === undefined) return;
+    if (!isStillThem()) throw new Error('Someone else is signed in now');
     const { urls, problem } = uploaded.current;
     const args = [content, urls[0] ?? '', tagIds.length > 0 ? tagIds : undefined, metadata, urls] as const;
     setBusy(true);

@@ -1,4 +1,3 @@
-import type { AnimalComment } from '../../../api/client';
 import { animalsApi } from '../../../api/client';
 import { whyNot } from '../photos/uploads';
 import type { Picture } from '../photos/picture';
@@ -16,10 +15,6 @@ export interface NotePhoto {
 
 export const isUnsent = (photo: NotePhoto) => photo.picture !== undefined;
 
-// All photos of a note. The API lists them only when there are several.
-export const noteImages = ({ image_url, image_urls }: Pick<AnimalComment, 'image_urls'> & { image_url?: string }): string[] =>
-  image_urls ?? (image_url ? [image_url] : []);
-
 interface Uploaded {
   // The photos that are there, in their order.
   urls: string[];
@@ -28,11 +23,13 @@ interface Uploaded {
 }
 
 // Uploads the new ones, one after the other. `there` remembers them by where
-// they went, for when saving the note itself fails and is tried again.
+// they went, for when saving the note itself fails and is tried again. It throws
+// once `mayGoOn` says no, before the next one is sent.
 export async function uploadNotePhotos(
   photos: NotePhoto[],
   to: { groupId: number; animalId: number } | null, // the animal's photos page, or only the note
   there: Map<string, string>,
+  mayGoOn: () => boolean,
   onNext: (nth: number) => void,
 ): Promise<Uploaded> {
   const result: Uploaded = { urls: [], failed: [], problem: '' };
@@ -46,6 +43,7 @@ export async function uploadNotePhotos(
     const place = `${photo.key} ${to ? to.animalId : 'note'}`;
     let url = there.get(place);
     if (!url) {
+      if (!mayGoOn()) throw new Error('Stopped uploading the photos of the note');
       onNext(nth);
       const file = new File([photo.picture.blob], 'photo.jpg', { type: 'image/jpeg' });
       try {

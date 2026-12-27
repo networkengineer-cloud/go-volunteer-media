@@ -98,4 +98,6 @@ When an edit sends no `image_urls`, `image_url` changes only the first image: th
 
 **Response** `201 Created` or `200 OK` with the note. `image_url` is always the first image (or `""`). `image_urls` lists them all, and is present only when there is more than one. The activity feed and the edit history (`.../comments/:commentId/history`) return the same two fields.
 
+Deleting one of the animal's images also takes it out of the animal's notes. A note that had nothing else is deleted with it.
+
 **Errors:** `400` no text and no image, too many images, an empty or external address · `403` access denied · `404` animal or note not found

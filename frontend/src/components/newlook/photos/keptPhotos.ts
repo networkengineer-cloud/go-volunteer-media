@@ -61,10 +61,16 @@ export async function forgetPhoto(id: string): Promise<void> {
   }
 }
 
+// How long a photo waits on a shared device for someone who doesn't come back.
+const OTHERS_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
 export async function keptPhotos(publicId: string): Promise<KeptPhoto[]> {
   try {
     const all = await inStore<KeptPhoto[]>('readonly', (store) => store.getAll());
-    return all.filter((photo) => photo.publicId === publicId);
+    const mine = all.filter((photo) => photo.publicId === publicId);
+    const old = all.filter((photo) => !mine.includes(photo) && photo.addedAt < Date.now() - OTHERS_KEPT_MS);
+    await Promise.all(old.map(({ id }) => forgetPhoto(id)));
+    return mine;
   } catch (error) {
     console.error("Couldn't look for photos on this device:", error);
     return [];

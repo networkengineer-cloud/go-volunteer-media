@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
@@ -157,14 +157,6 @@ describe('NoteCard', () => {
     renderCard({ note: several });
     expect(screen.getByRole('img', { name: 'Photo 1 of this note' })).toHaveAttribute('src', '/api/images/a');
     expect(screen.getByRole('img', { name: 'Photo 2 of this note' })).toHaveAttribute('src', '/api/images/b');
-  });
-
-  it('drops a photo that does not load', () => {
-    renderCard({ note: several });
-    fireEvent.error(screen.getByRole('img', { name: 'Photo 1 of this note' }));
-    expect(screen.getByRole('img', { name: 'Photo of this note' })).toHaveAttribute('src', '/api/images/b');
-    fireEvent.error(screen.getByRole('img', { name: 'Photo of this note' }));
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
   it('opens a photo in full on a click', async () => {

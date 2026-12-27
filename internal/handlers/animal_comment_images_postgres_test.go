@@ -2,9 +2,13 @@ package handlers
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/embedding"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/maintenance"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -68,6 +72,16 @@ func TestNoteImagesPostgres(t *testing.T) {
 	}
 	assert.False(t, embedded(photos.ID))
 	require.True(t, embedded(plain.ID))
-	require.NoError(t, embedding.ClearEmbedding(tx, "animal_comments", plain.ID))
+	require.NoError(t, tx.Create(&models.UserGroup{UserID: user.ID, GroupID: group.ID}).Error)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(fmt.Sprintf(`{"content":"","image_urls":[%q]}`, noteImage(1))))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("user_id", user.ID)
+	c.Params = gin.Params{
+		{Key: "id", Value: fmt.Sprint(group.ID)}, {Key: "animalId", Value: fmt.Sprint(animal.ID)}, {Key: "commentId", Value: fmt.Sprint(plain.ID)},
+	}
+	UpdateAnimalComment(tx, &embedding.StubEmbedder{})(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.False(t, embedded(plain.ID))
 }
