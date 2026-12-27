@@ -1,0 +1,371 @@
+/*
+ * Someone's profile. .nl-profile outranks index.css, which styles all buttons,
+ * links and headings.
+ */
+.nl-profile,
+.nl-profile__columns > div {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.nl-profile {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-profile .nl-profile__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-profile .nl-profile__message p {
+  margin: 0;
+}
+
+.nl-profile .nl-profile__card {
+  gap: 12px;
+  padding: 14px;
+}
+
+.nl-profile__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* --- Who it is --- */
+
+.nl-profile__who {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.nl-profile__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  background: var(--nl-header);
+  border-radius: 50%;
+  color: var(--nl-header-text);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.nl-profile__names {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nl-profile .nl-profile__name {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 21px;
+  letter-spacing: normal;
+  line-height: 1.2;
+}
+
+.nl-profile__username {
+  color: var(--nl-text-secondary);
+}
+
+.nl-profile__names .nl-pill {
+  margin-top: 4px;
+}
+
+/* The links have room to tap, without the space it would take around them. */
+.nl-profile__contacts {
+  margin: 0;
+}
+
+.nl-profile__contact:first-child:has(a) {
+  margin-top: -9px;
+}
+
+.nl-profile__contact:last-child:has(a) {
+  margin-bottom: -9px;
+}
+
+.nl-profile__contact {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+}
+
+.nl-profile__contact:has(a) {
+  min-height: 44px;
+}
+
+.nl-profile__contact dt {
+  flex: none;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-profile__contact dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--nl-text-secondary);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.nl-profile .nl-profile__contact a {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 6px 0; /* for an address on several lines */
+  color: var(--nl-link);
+  text-decoration: underline;
+}
+
+/* --- Activity --- */
+
+.nl-profile__tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+/* With announcements, which is a long word. */
+.nl-profile__tiles--admin {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.nl-profile__tile {
+  display: flex;
+  flex-direction: column-reverse; /* the label comes first in the code */
+  justify-content: flex-end;
+  padding: 10px;
+  background: var(--nl-page);
+  border-radius: 12px;
+}
+
+.nl-profile__tile dt {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-profile__tile dd {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* --- Groups and tags --- */
+
+.nl-profile .nl-profile__groups {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  list-style: none;
+}
+
+.nl-profile__groups li + li {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-profile .nl-profile__group {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: 8px 14px;
+  color: var(--nl-heading);
+  text-decoration: none;
+}
+
+.nl-profile a.nl-profile__group:hover {
+  background: var(--nl-page);
+}
+
+.nl-profile a.nl-profile__group:focus-visible {
+  border-radius: 12px;
+  outline: 2px solid var(--nl-link);
+  outline-offset: -3px;
+}
+
+.nl-profile__group svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--nl-text-secondary);
+}
+
+.nl-profile__group-photo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: var(--nl-line);
+  border-radius: 10px;
+  color: var(--nl-text-secondary);
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.nl-profile__group-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nl-profile__group-text strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nl-profile__tag-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nl-profile .nl-profile__tag-group h3 {
+  margin: 0;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.nl-profile .nl-profile__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-profile__tags li {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 999px;
+  color: var(--nl-heading);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* An outline, as admins pick any color for a tag, also the card's. */
+.nl-profile__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--nl-line);
+}
+
+/* --- What they did --- */
+
+.nl-profile__heading {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.nl-profile .nl-profile__animals {
+  display: grid;
+  /* A little wider than the photos, for the names. */
+  grid-template-columns: repeat(auto-fill, 72px);
+  gap: 14px 6px;
+  margin: 0 -4px;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-profile .nl-profile__animal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-decoration: none;
+}
+
+.nl-profile .nl-profile__animal:hover {
+  color: var(--nl-heading);
+}
+
+.nl-profile .nl-profile__animal:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--nl-link);
+  outline-offset: 3px;
+}
+
+.nl-profile .nl-animal-photo {
+  width: 64px;
+  height: 64px;
+  font-size: 20px;
+}
+
+.nl-profile .nl-profile__all {
+  align-self: flex-start;
+}
+
+.nl-profile .nl-profile__announcement {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (min-width: 900px) {
+  .nl-profile {
+    padding: 24px 32px;
+  }
+
+  .nl-profile:has(.nl-profile__columns) {
+    max-width: 1100px;
+  }
+
+  .nl-profile__columns {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+}
+
+@media (min-width: 1100px) {
+  .nl-profile__tiles--admin {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+}

@@ -67,7 +67,10 @@ type UserCommentActivity struct {
 	GroupName  string `json:"group_name"`
 	Content    string `json:"content"`
 	ImageURL   string `json:"image_url"`
-	CreatedAt  string `json:"created_at"`
+	// All images, when there are several
+	ImageURLs models.ImageList        `json:"image_urls,omitempty"`
+	Metadata  *models.SessionMetadata `json:"metadata,omitempty"`
+	CreatedAt string                  `json:"created_at"`
 }
 
 // UserAnnouncementActivity represents a user's announcement activity
@@ -75,6 +78,7 @@ type UserAnnouncementActivity struct {
 	ID        uint   `json:"id"`
 	GroupID   uint   `json:"group_id"`
 	GroupName string `json:"group_name"`
+	Title     string `json:"title"`
 	Content   string `json:"content"`
 	CreatedAt string `json:"created_at"`
 }
@@ -361,6 +365,8 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			GroupName  string
 			Content    string
 			ImageURL   string
+			ImageURLs  models.ImageList        `gorm:"type:jsonb"`
+			Metadata   *models.SessionMetadata `gorm:"type:jsonb"`
 			CreatedAt  string
 		}
 
@@ -374,6 +380,8 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 				groups.name as group_name,
 				animal_comments.content,
 				animal_comments.image_url,
+				animal_comments.image_urls,
+				animal_comments.metadata,
 				animal_comments.created_at
 			`).
 			Order("animal_comments.created_at DESC").
@@ -390,6 +398,8 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 				GroupName:  cd.GroupName,
 				Content:    cd.Content,
 				ImageURL:   cd.ImageURL,
+				ImageURLs:  cd.ImageURLs,
+				Metadata:   cd.Metadata,
 				CreatedAt:  cd.CreatedAt,
 			}
 		}
@@ -411,6 +421,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 					ID:        announcement.ID,
 					GroupID:   0, // Announcements are site-wide
 					GroupName: "Site-wide",
+					Title:     announcement.Title,
 					Content:   announcement.Content,
 					CreatedAt: announcement.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 				}
@@ -420,7 +431,12 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			profile.RecentAnnouncements = []UserAnnouncementActivity{}
 		}
 
-		// Animals interacted with (showing comment count per animal)
+		// Animals interacted with (showing comment count per animal): the first 20,
+		// or every one with ?animals=all
+		maxAnimals := 20
+		if c.Query("animals") == "all" {
+			maxAnimals = -1
+		}
 		type AnimalInteractionQuery struct {
 			AnimalID      uint
 			AnimalName    string
@@ -444,7 +460,7 @@ func GetUserProfile(db *gorm.DB) gin.HandlerFunc {
 			`).
 			Group("animals.id, animals.name, groups.id, groups.name, animals.image_url").
 			Order("comment_count DESC, last_comment_at DESC").
-			Limit(20).
+			Limit(maxAnimals).
 			Scan(&animalInteractions)
 
 		animalsInteracted := make([]AnimalInteraction, len(animalInteractions))

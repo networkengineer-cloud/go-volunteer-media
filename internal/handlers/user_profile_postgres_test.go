@@ -39,23 +39,30 @@ func TestGetUserProfileActivityPostgres(t *testing.T) {
 	dogs, cats, closed := addGroup("Dogs"), addGroup("Cats"), addGroup("Closed")
 	addAnimal(dogs, "Juniper", 3)
 	addAnimal(dogs, "Mochi", 1)
-	addAnimal(cats, "Tater", 2)
+	tater := addAnimal(cats, "Tater", 1)
+	require.NoError(t, tx.Create(&models.AnimalComment{
+		AnimalID: tater.ID, UserID: user.ID, CreatedAt: time.Now().Add(time.Minute),
+		ImageURL: "/a", ImageURLs: models.ImageList{"/a", "/b"}, Metadata: &models.SessionMetadata{SessionGoal: "Walk"},
+	}).Error)
 	gone := addAnimal(cats, "Gone", 9)
 	addAnimal(closed, "Elsewhere", 9)
 	require.NoError(t, tx.Delete(&gone).Error)
 	require.NoError(t, tx.Delete(&closed).Error)
 
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-	c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(user.ID)}}
-	c.Set("user_id", user.ID)
-	c.Set("is_admin", false)
-	GetUserProfile(tx)(c)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	get := func(address string) (profile UserProfileResponse) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, address, nil)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(user.ID)}}
+		c.Set("user_id", user.ID)
+		c.Set("is_admin", false)
+		GetUserProfile(tx)(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &profile))
+		return profile
+	}
 
-	var profile UserProfileResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &profile))
+	profile := get("/")
 	assert.Equal(t, int64(24), profile.Statistics.TotalComments)
 	assert.Equal(t, int64(3), profile.Statistics.AnimalsInteracted)
 	assert.Equal(t, &GroupActivityInfo{GroupID: dogs.ID, GroupName: dogs.Name, CommentCount: 4}, profile.Statistics.MostActiveGroup)
@@ -64,5 +71,15 @@ func TestGetUserProfileActivityPostgres(t *testing.T) {
 		names = append(names, animal.AnimalName)
 	}
 	assert.Equal(t, []string{"Juniper", "Tater", "Mochi"}, names)
-	assert.Len(t, profile.RecentComments, 6)
+	require.Len(t, profile.RecentComments, 6)
+	assert.Equal(t, models.ImageList{"/a", "/b"}, profile.RecentComments[0].ImageURLs)
+	require.NotNil(t, profile.RecentComments[0].Metadata)
+	assert.Equal(t, "Walk", profile.RecentComments[0].Metadata.SessionGoal)
+	assert.Nil(t, profile.RecentComments[1].Metadata)
+
+	for i := range 20 {
+		addAnimal(dogs, fmt.Sprintf("Dog %d", i), 1)
+	}
+	assert.Len(t, get("/").AnimalsInteractedWith, 20)
+	assert.Len(t, get("/?animals=all").AnimalsInteractedWith, 23)
 }

@@ -4,10 +4,12 @@ import { userProfileApi } from '../api/client';
 import type { UserProfile, ProfileSkillTag } from '../api/client';
 import { useToast } from '../hooks/useToast';
 import { formatDateLong, formatRelativeTime } from '../utils/dateUtils';
+import ProfilePage from '../components/newlook/profile/ProfilePage';
 import SkeletonLoader from '../components/SkeletonLoader';
+import { useNewLook } from '../hooks/useNewLook';
 import './UserProfilePage.css';
 
-const UserProfilePage: React.FC = () => {
+const TodaysProfile: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -339,6 +341,11 @@ const UserProfilePage: React.FC = () => {
       </div>
     </div>
   );
+};
+
+const UserProfilePage: React.FC = () => {
+  const { id = '' } = useParams<{ id: string }>();
+  return useNewLook() ? <ProfilePage key={id} userId={id} /> : <TodaysProfile />;
 };
 
 export default UserProfilePage;

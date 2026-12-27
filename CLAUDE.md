@@ -158,6 +158,9 @@ before touching authorization.
   `settings/SettingsPage` is My settings there; `pages/Settings` picks between the two
   looks. After a save it calls `updateUser` from `useAuth()`, or the rest of the app keeps
   the old name and choices until a reload.
+  `profile/ProfilePage` is someone's profile there; `pages/UserProfilePage` picks between
+  the two looks. How much it shows follows from which of `GetUserProfile`'s three answers
+  came: only the person and site admins get statistics, and group admins get tags.
   A field with its label, hint and problem is `Field`, a colored message on the page is
   `Notice`, and an on/off choice is `Switch`.
   A list that loads in pages uses `usePagedList`, which brings
@@ -272,7 +275,7 @@ flag the frontend needs through an API response. The flags:
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
   group's Home, its schedule, its animals, an animal's page and photos,
   adding and editing an animal, announcements, a group's scripts, members and
-  documents, and My settings; the other pages are today's.
+  documents, My settings, and people's profiles; the other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

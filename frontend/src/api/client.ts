@@ -522,7 +522,9 @@ export interface UserCommentActivity {
   group_id: number;
   group_name: string;
   content: string;
-  image_url: string;
+  image_url: string; // The first one
+  image_urls?: string[]; // All of them, when there are several
+  metadata?: SessionMetadata;
   created_at: string;
 }
 
@@ -530,6 +532,7 @@ export interface UserAnnouncementActivity {
   id: number;
   group_id: number;
   group_name: string;
+  title: string;
   content: string;
   created_at: string;
 }
@@ -1204,6 +1207,9 @@ export const statisticsApi = {
 // User Profile API
 export const userProfileApi = {
   getProfile: (userId: number) => api.get<UserProfile>(`/users/${userId}/profile`),
+  // With every animal, where the other has the first 20.
+  getWithAllAnimals: (userId: string, signal: AbortSignal) =>
+    api.get<UserProfile>(`/users/${encodeURIComponent(userId)}/profile`, { params: { animals: 'all' }, signal }),
 };
 
 // Admin Dashboard interfaces
