@@ -181,6 +181,7 @@ export const addFailedUploads = (target: PhotoTarget, photos: NewPhoto[], proble
 
 // Those of notes that are being sent.
 const ofNotes = new Set<string>();
+const isNeeded = (id: string) => ofNotes.has(id) || files.has(id);
 // Some browsers' storage doesn't answer at times. The note is sent all the same.
 const KEEPING_MS = 2000;
 
@@ -192,16 +193,15 @@ export async function keepWhileSending(target: PhotoTarget, photos: (NewPhoto & 
   photos.forEach(({ id }) => ofNotes.add(id));
   const keepAll = async () => {
     for (const { id, picture, caption, asMain } of photos) {
-      const isNeeded = () => ofNotes.has(id) || files.has(id);
       try {
-        if (!isNeeded()) continue; // sent before its turn came
+        if (!isNeeded(id)) continue; // sent before its turn came
         await hold(id);
         const { blob, width, height } = picture;
         await keepPhoto({ ...target, id, caption, asMain, width, height, addedAt: Date.now(), data: await blob.arrayBuffer() });
       } catch (error) {
         console.error("Couldn't keep the photo on this device:", error);
       }
-      if (!isNeeded()) await forgetSent([id]);
+      if (!isNeeded(id)) await forgetSent([id]);
     }
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -212,8 +212,9 @@ export async function keepWhileSending(target: PhotoTarget, photos: (NewPhoto & 
 export async function forgetSent(ids: string[]) {
   ids.forEach((id) => ofNotes.delete(id));
   for (const id of ids) {
+    if (isNeeded(id)) continue; // tried again meanwhile
     await forgetPhoto(id);
-    letGo(id);
+    if (!isNeeded(id)) letGo(id);
   }
 }
 

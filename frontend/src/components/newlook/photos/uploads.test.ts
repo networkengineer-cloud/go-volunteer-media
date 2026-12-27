@@ -239,6 +239,19 @@ describe('the photos of a note being sent', () => {
     expect(release).not.toHaveBeenCalled();
   });
 
+  it('stay kept when they are needed again while an earlier try is being forgotten', async () => {
+    const both = [photo('a'), photo('b')];
+    await uploads.keepWhileSending(target, both);
+    let answer = () => {};
+    kept.forgetPhoto.mockImplementationOnce(() => new Promise<void>((resolve) => { answer = resolve; }));
+    const forgetting = uploads.forgetSent(['a', 'b']);
+    await uploads.keepWhileSending(target, [photo('b')]);
+    await act(() => uploads.addFailedUploads(target, [photo('b')], 'The connection dropped.'));
+    answer();
+    await forgetting;
+    expect(kept.forgetPhoto.mock.calls).toEqual([['a']]);
+  });
+
   it('do not hold up the note when the storage does not answer, and leave no copy later', async () => {
     let answer = () => {};
     kept.keepPhoto.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(true); }));
