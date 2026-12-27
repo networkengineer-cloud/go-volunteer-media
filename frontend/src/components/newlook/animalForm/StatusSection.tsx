@@ -22,7 +22,7 @@ const StatusSection: React.FC<SectionProps> = ({ draft, saved, problems, today, 
 
   const pick = (next: string) => {
     if (saved.status === 'archived' && status === 'archived' && next !== 'archived') setUnarchiveTo(next);
-    else change(withStatus(draft, next, today));
+    else change(withStatus(draft, next, saved, today));
   };
 
   return (
@@ -108,7 +108,7 @@ const StatusSection: React.FC<SectionProps> = ({ draft, saved, problems, today, 
               type="button"
               className="nl-button nl-button--main"
               onClick={() => {
-                change(withStatus(draft, unarchiveTo!, today));
+                change(withStatus(draft, unarchiveTo!, saved, today));
                 setUnarchiveTo(null);
               }}
             >

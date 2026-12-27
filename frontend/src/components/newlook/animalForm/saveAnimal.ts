@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { animalCommentsApi, animalsApi, animalTagsApi, commentTagsApi, scriptsApi } from '../../../api/client';
+import type { Animal } from '../../../api/client';
 import { calculateQuarantineEndDateISO, formatCalendarDate } from '../../../utils/dateUtils';
 import { whyNot } from '../photos/uploads';
 import { draftOf, entersQuarantine, inQuarantine, requestOf, withoutQuarantine } from './draft';
@@ -20,37 +21,57 @@ export interface SaveResult {
 // before the answer. Look with findOut before sending it again, as adding it twice
 // would also email the group about a quarantine twice.
 export class Unanswered extends Error {
-  readonly why: string;
-  // For a new one, the name and the animals that had it before.
-  readonly added?: { name: string; before: number[] };
+  readonly sent: AnimalDraft;
+  // For a new one, the animals that had its name before.
+  readonly before?: number[];
 
-  constructor(error: unknown, added?: Unanswered['added']) {
+  constructor(error: unknown, sent: AnimalDraft, before?: number[]) {
     super('The animal may have been saved', { cause: error });
-    this.why = whyNot(error);
-    this.added = added;
+    this.sent = sent;
+    this.before = before;
   }
 }
 
-async function send<T>(request: () => Promise<T>, added?: Unanswered['added']): Promise<T> {
+async function send<T>(request: () => Promise<T>, sent: AnimalDraft, before?: number[]): Promise<T> {
   try {
     return await request();
   } catch (error) {
     const isUnanswered = axios.isAxiosError(error) && (!error.response || error.response.status >= 500);
-    throw isUnanswered ? new Unanswered(error, added) : error;
+    throw isUnanswered ? new Unanswered(error, sent, before) : error;
   }
 }
 
-const sameName = async (groupId: number, name: string) => (await animalsApi.checkDuplicates(groupId, name)).data.animals.map(({ id }) => id);
+const sameName = async (groupId: number, name: string) => (await animalsApi.checkDuplicates(groupId, name.trim())).data.animals;
+
+// Another animal got the name of the one that was being added. It must not be
+// taken for that one, or this form would write over it.
+export class NameTaken extends Error {}
+
+const isSent = (animal: Animal, sent: AnimalDraft) => {
+  const { species, breed, description, trainerNotes, status, biteDate } = draftOf(animal);
+  return species === sent.species.trim() && breed === sent.breed.trim() && description === sent.description && trainerNotes === sent.trainerNotes
+    && status === sent.status && (!inQuarantine(sent) || biteDate === sent.biteDate);
+};
 
 // What became of an animal that was sent without an answer. Its id is undefined
 // when it wasn't added. The parts with requests of their own weren't sent yet.
-export async function findOut({ added }: Unanswered, saved: AnimalDraft, groupId: number, animalId?: number) {
-  const id = added ? (await sameName(groupId, added.name)).find((other) => !added.before.includes(other)) : animalId;
-  if (id === undefined) return { animalId: id, saved };
+export async function findOut({ sent, before }: Unanswered, saved: AnimalDraft, groupId: number, animalId?: number) {
+  let id = animalId;
+  if (before) {
+    const others = (await sameName(groupId, sent.name)).filter((animal) => !before.includes(animal.id));
+    id = others.find((animal) => isSent(animal, sent))?.id;
+    if (id === undefined && others.length > 0) {
+      before.push(...others.map((animal) => animal.id)); // the next try adds this one too
+      throw new NameTaken();
+    }
+  }
+  if (id === undefined) return { animalId: id, saved, noteDue: false };
   const now = draftOf((await animalsApi.getById(groupId, id)).data);
   if (now.imageUrl && now.imageUrl !== saved.imageUrl) await markMainPhoto(groupId, id, now.imageUrl);
   const { tagIds, scriptIds, protocol } = saved;
-  return { animalId: id, saved: { ...now, tagIds, scriptIds, protocol } };
+  // Someone else may have started the quarantine, with a note of their own.
+  const noteDue = entersQuarantine(sent, saved) && inQuarantine(now) && now.biteDate === sent.biteDate;
+  return { animalId: id, saved: { ...now, tagIds, scriptIds, protocol }, noteDue };
 }
 
 // Adds and takes away scripts on top of what the animal has now, as someone may
@@ -114,11 +135,10 @@ export async function saveAnimal(draft: AnimalDraft, saved: AnimalDraft, { group
   const isChanged = JSON.stringify(request) !== JSON.stringify(requestOf(saved, saved, today, isNew));
   let savedId = animalId ?? 0;
   if (animalId === undefined) {
-    const name = draft.name.trim();
-    const added = { name, before: await sameName(groupId, name) };
-    savedId = (await send(() => animalsApi.create(groupId, request), added)).data.id;
+    const before = (await sameName(groupId, draft.name)).map(({ id }) => id);
+    savedId = (await send(() => animalsApi.create(groupId, request), draft, before)).data.id;
   } else if (isChanged) {
-    await send(() => animalsApi.update(groupId, animalId, request));
+    await send(() => animalsApi.update(groupId, animalId, request), draft);
   }
 
   const { tagIds, scriptIds, protocol } = saved;

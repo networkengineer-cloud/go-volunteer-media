@@ -85,10 +85,12 @@ export const entersQuarantine = (draft: AnimalDraft, saved: AnimalDraft) => inQu
 export const leavesQuarantine = (draft: AnimalDraft, saved: AnimalDraft) => inQuarantine(saved) && !inQuarantine(draft);
 
 // Another status. A quarantine typed before, or the stored one, comes back as it was.
-export const withStatus = (draft: AnimalDraft, status: string, today: string): AnimalDraft =>
-  status === QUARANTINE && !draft.biteDate
-    ? { ...draft, status, biteDate: today, quarantineEnd: calculateQuarantineEndDateISO(today) }
-    : { ...draft, status };
+export function withStatus(draft: AnimalDraft, status: string, saved: AnimalDraft, today: string): AnimalDraft {
+  if (status !== QUARANTINE || draft.biteDate) return { ...draft, status };
+  if (!inQuarantine(saved)) return { ...draft, status, biteDate: today, quarantineEnd: calculateQuarantineEndDateISO(today) };
+  const { biteDate, quarantineEnd, permission, whatHappened } = saved;
+  return { ...draft, status, biteDate, quarantineEnd, permission, whatHappened };
+}
 
 // The two ways to give an age follow each other. The stored birth date stays when
 // the age is typed as it was.

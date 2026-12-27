@@ -262,7 +262,7 @@ describe('AnimalFormPage: adding', () => {
 
   it('does not add the animal again when only the answer was lost', async () => {
     vi.mocked(animalsApi.create).mockImplementation(() => {
-      stored = inQuarantine(TODAY, '2026-12-28', { id: 31, arrival_date: TODAY });
+      stored = inQuarantine(TODAY, '2026-12-28', { id: 31, species: '', breed: '', arrival_date: TODAY });
       vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8 }), stored] }));
       return dropConnection();
     });
@@ -276,11 +276,33 @@ describe('AnimalFormPage: adding', () => {
     await click('Use 1 script');
     await click('Add animal');
     expect(await screen.findByText("It isn't clear whether Juniper was added.")).toBeInTheDocument();
+    // Still no connection.
+    vi.mocked(animalsApi.checkDuplicates).mockImplementationOnce(dropConnection);
+    await click('Try again');
+    expect(await screen.findByText("It isn't clear whether Juniper was added.")).toBeInTheDocument();
     await click('Try again');
     await waitFor(() => expect(address()).toBe('/groups/7?view=animals'));
     expect(animalsApi.create).toHaveBeenCalledTimes(1);
     expect(animalCommentsApi.create).toHaveBeenCalledTimes(1);
     expect(scriptsApi.setAnimalScripts).toHaveBeenCalledWith(7, 31, [1]);
+  });
+
+  it('does not write over an animal that someone else added with that name', async () => {
+    vi.mocked(animalsApi.create).mockImplementationOnce(() => {
+      vi.mocked(animalsApi.checkDuplicates).mockImplementation(() => answer({ animals: [animal({ id: 8, description: 'Theirs.' })] }));
+      return dropConnection();
+    });
+    await renderForm();
+    await type(/^Name/, 'Juniper');
+    await click('Add animal');
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Another animal called Juniper was added meanwhile.')).toBeInTheDocument();
+    expect(animalsApi.update).not.toHaveBeenCalled();
+    expect(animalsApi.create).toHaveBeenCalledTimes(1);
+    await click('Try again');
+    await waitFor(() => expect(address()).toBe('/groups/7?view=animals'));
+    expect(animalsApi.create).toHaveBeenCalledTimes(2);
+    expect(animalsApi.update).not.toHaveBeenCalled();
   });
 
   it('adds the animal on another try when it never arrived', async () => {
@@ -477,6 +499,25 @@ describe('AnimalFormPage: editing', () => {
     await saved();
     expect(vi.mocked(animalsApi.update).mock.calls[1][2]).toMatchObject({ status: 'available', quarantine_end_date: TODAY });
     expect(vi.mocked(animalCommentsApi.create).mock.calls[0][2]).toContain('Nipped.');
+  });
+
+  it('keeps a quarantine that someone else started after a lost save', async () => {
+    vi.mocked(animalsApi.update).mockImplementationOnce(() => {
+      stored = inQuarantine('2026-12-14', '2026-12-24', { quarantine_approval_status: 'granted' });
+      return dropConnection();
+    });
+    await edit();
+    await type('Description', 'Calm.');
+    await save();
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'End bite quarantine?' })).getByRole('button', { name: 'Keep in quarantine' }));
+    await save();
+    await saved();
+    expect(vi.mocked(animalsApi.update).mock.calls[1][2]).toMatchObject({
+      description: 'Calm.', status: 'bite_quarantine', quarantine_start_date: '2026-12-14', quarantine_end_date: '2026-12-24',
+      quarantine_approval_status: 'granted', quarantine_incident_details: 'Nipped.',
+    });
+    expect(animalCommentsApi.create).not.toHaveBeenCalled();
   });
 
   it('asks before taking an animal out of Archived', async () => {

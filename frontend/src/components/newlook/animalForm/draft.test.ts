@@ -48,11 +48,11 @@ describe('draftOf', () => {
 
 describe('status', () => {
   it('starts a quarantine today, ending 10 days on and off the weekend', () => {
-    expect(withStatus(draft(), 'bite_quarantine', TODAY)).toMatchObject({ status: 'bite_quarantine', biteDate: TODAY, quarantineEnd: '2026-12-28' });
+    expect(withStatus(draft(), 'bite_quarantine', draft(), TODAY)).toMatchObject({ status: 'bite_quarantine', biteDate: TODAY, quarantineEnd: '2026-12-28' });
   });
 
   it('brings back a quarantine as it was', () => {
-    expect(withStatus(withStatus(quarantined, 'foster', TODAY), 'bite_quarantine', TODAY)).toEqual(quarantined);
+    expect(withStatus(withStatus(quarantined, 'foster', quarantined, TODAY), 'bite_quarantine', quarantined, TODAY)).toEqual(quarantined);
   });
 
   it('tells entering from leaving', () => {

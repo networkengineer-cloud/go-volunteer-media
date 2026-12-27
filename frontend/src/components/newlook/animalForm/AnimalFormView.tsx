@@ -17,13 +17,13 @@ import { useLoad } from '../useLoad';
 import AboutSection from './AboutSection';
 import BasicsSection from './BasicsSection';
 import DeleteAnimal from './DeleteAnimal';
-import { CHECKED_FIELDS, draftOf, EMPTY_DRAFT, entersQuarantine, leavesQuarantine, problemsOf, withStatus } from './draft';
+import { CHECKED_FIELDS, draftOf, EMPTY_DRAFT, leavesQuarantine, problemsOf, withStatus } from './draft';
 import type { AnimalDraft } from './draft';
 import EndQuarantineSheet from './EndQuarantineSheet';
 import Notice from './Notice';
 import PhotoSection from './PhotoSection';
 import ProtocolSection from './ProtocolSection';
-import { findOut, saveAnimal, Unanswered, whatFailed } from './saveAnimal';
+import { findOut, NameTaken, saveAnimal, Unanswered, whatFailed } from './saveAnimal';
 import type { SaveResult } from './saveAnimal';
 import ScriptsSection from './ScriptsSection';
 import { fieldId } from './sectionProps';
@@ -151,12 +151,13 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
         unanswered.current = null;
         addedId.current = now.animalId;
         from = now.saved;
-        due = due || entersQuarantine(from, saved);
+        due = due || now.noteDue;
         setSaved(from);
         setNoteDue(due);
       }
       if (leavesQuarantine(draft, from) && !endedOn) {
         if (isOpen.current) setEnding(true);
+        else toast.showWarning(`${name} wasn't saved. The bite quarantine still needs the day it ended.`);
         letGo();
         return;
       }
@@ -170,13 +171,16 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
       const verb = isNew ? 'added' : 'saved';
       let title = `${name} wasn't ${verb}.`;
       let text = whyNot(error);
-      if (error instanceof Unanswered) {
-        unanswered.current = error;
+      if (error instanceof Unanswered) unanswered.current = error;
+      if (error instanceof NameTaken) {
+        title = `Another animal called ${name} was added meanwhile.`;
+        text = 'Look at the animals list first. If this is a different one, try again to add it too.';
+      } else if (unanswered.current) {
         title = `It isn't clear whether ${name} was ${verb}.`;
-        text = `${error.why} Try again to make sure.${isNew ? " It won't be added twice." : ''}`;
+        text = `${whyNot(error instanceof Unanswered ? error.cause : error)}${isOpen.current ? ' Try again to check and finish.' : ''}`;
       }
       if (isOpen.current) setFailure({ title, text, endedOn });
-      else toast.showError(`${title} ${error instanceof Unanswered ? error.why : text}`);
+      else toast.showError(`${title} ${text}`);
       letGo();
     }
   };
@@ -285,7 +289,7 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
           today={today}
           onEnd={save}
           onKeep={() => {
-            change(withStatus(draft, saved.status, today));
+            change(withStatus(draft, saved.status, saved, today));
             setEnding(false);
           }}
           onClose={() => setEnding(false)}
