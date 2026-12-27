@@ -115,6 +115,150 @@
   list-style: none;
 }
 
+/* --- Past quarantines: background, so never in the warning's colors --- */
+
+.nl-animal .nl-past-quarantine__line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--nl-text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.nl-animal .nl-past-quarantine__line svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--nl-text-secondary);
+}
+
+/* Tall enough to tap, without the room that would take. */
+.nl-animal button.nl-past-quarantine {
+  justify-self: start;
+  min-width: 0;
+  margin: -10px 0 -12px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+}
+
+.nl-animal button.nl-past-quarantine:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -2px;
+}
+
+.nl-animal .nl-past-quarantine--fold {
+  margin-top: 4px;
+  background: var(--nl-page);
+  border: 1px solid var(--nl-line);
+  border-radius: 12px;
+}
+
+.nl-animal .nl-past-quarantine--fold summary {
+  padding: 0 12px;
+  border-radius: 12px;
+  list-style: none;
+}
+
+.nl-animal .nl-past-quarantine--fold summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Down while closed, up while open. */
+.nl-animal .nl-past-quarantine--fold summary svg:last-child {
+  margin-left: auto;
+  transform: rotate(90deg);
+}
+
+.nl-animal .nl-past-quarantine--fold[open] summary svg:last-child {
+  transform: rotate(-90deg);
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.45;
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__list strong {
+  color: var(--nl-heading);
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__note {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__details {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-animal .nl-past-quarantine__list {
+  padding: 2px 12px 12px;
+  font-size: 13px;
+}
+
+.nl-sheet .nl-past-quarantine__list {
+  padding: 12px 0;
+  color: var(--nl-text);
+  font-size: 15px;
+}
+
+.nl-sheet .nl-past-quarantine__intro,
+.nl-sheet .nl-past-quarantine__outro {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.nl-sheet .nl-past-quarantine__outro {
+  font-size: 13px;
+}
+
+/* The line is a third row beside the photo. */
+@media (max-width: 899px) {
+  .nl-animal .nl-animal__who:has(.nl-past-quarantine) .nl-animal__photo {
+    grid-row: span 3;
+  }
+}
+
+/* --- A new animal without the scripts picked for it --- */
+
+.nl-animal .nl-animal__unsaved {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: center;
+  background: var(--nl-okay-bg);
+  border-color: transparent;
+  color: var(--nl-okay-text);
+}
+
+.nl-animal .nl-animal__unsaved .nl-button {
+  grid-column: 2;
+  justify-self: start;
+  border-color: currentColor;
+  color: inherit;
+}
+
 /* --- Bite quarantine --- */
 
 .nl-animal .nl-quarantine {
