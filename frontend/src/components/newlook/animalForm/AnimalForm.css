@@ -372,24 +372,8 @@ input:focus-visible + .nl-tick-box {
   font-weight: 400;
 }
 
-.nl-sheet .nl-choose-scripts__search {
-  position: relative;
-  display: block;
+.nl-sheet .nl-search.nl-choose-scripts__search {
   margin: 4px 0 8px;
-  color: var(--nl-text-secondary);
-}
-
-.nl-sheet .nl-choose-scripts__search svg {
-  position: absolute;
-  top: 13px;
-  left: 12px;
-  width: 18px;
-  height: 18px;
-  pointer-events: none;
-}
-
-.nl-sheet .nl-choose-scripts__search .nl-field__input {
-  padding-left: 38px;
 }
 
 .nl-sheet .nl-choose-scripts__script {

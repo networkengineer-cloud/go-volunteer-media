@@ -11,7 +11,8 @@ import type { AnimalFilters, AnimalShow } from '../../../utils/animalFilters';
 import { todayInZone } from '../../../utils/shelterTime';
 import SkeletonLoader from '../../SkeletonLoader';
 import HeaderAction from '../HeaderAction';
-import { FilterIcon, PlusIcon, SearchIcon } from '../icons';
+import { FilterIcon, PlusIcon } from '../icons';
+import SearchField from '../SearchField';
 import { usePagedList } from '../usePagedList';
 import AnimalFilterSheet from './AnimalFilterSheet';
 import AnimalRow from './AnimalRow';
@@ -78,22 +79,13 @@ const AnimalsPage: React.FC<AnimalsPageProps> = ({ groupId, canManage, viewingAs
       <h1 className="nl-visually-hidden">Animals</h1>
 
       <div className="nl-animals__top">
-        <label className="nl-animals__search">
-          <SearchIcon />
-          <input
-            type="search"
-            className="nl-field__input"
-            placeholder="Search by name"
-            aria-label="Search by name"
-            autoComplete="off"
-            enterKeyHint="search"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={() => name.trim() !== address.name && change({})}
-            // Closes a phone's keyboard, which covers the list.
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-        </label>
+        <SearchField
+          className="nl-animals__search"
+          label="Search by name"
+          value={name}
+          onChange={setName}
+          onBlur={() => name.trim() !== address.name && change({})}
+        />
         <button type="button" className="nl-button" aria-haspopup="dialog" onClick={() => setFiltering(true)}>
           <FilterIcon />
           {filterCount > 0 ? `Filter · ${filterCount}` : 'Filter'}

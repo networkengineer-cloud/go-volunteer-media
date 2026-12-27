@@ -26,6 +26,9 @@ import { previewRoleKey } from '../utils/previewRole';
 import { resolveGroupView } from '../utils/groupView';
 import type { GroupView } from '../utils/groupView';
 import AnimalsPage from '../components/newlook/animals/AnimalsPage';
+import FilesPage from '../components/newlook/files/FilesPage';
+import { DOCUMENTS, SCRIPTS } from '../components/newlook/files/fileLists';
+import MembersPage from '../components/newlook/members/MembersPage';
 import HomePage from '../components/newlook/home/HomePage';
 import SchedulePage from '../components/newlook/schedule/SchedulePage';
 import MorePage from '../components/newlook/MorePage';
@@ -512,14 +515,15 @@ const GroupPage: React.FC = () => {
     }
   };
 
+  // The new look's pages load their own.
   useEffect(() => {
-    if (id && viewMode === 'members') {
+    if (id && viewMode === 'members' && !newLook) {
       loadMembers(Number(id));
     }
-    if (id && viewMode === 'documents') {
+    if (id && viewMode === 'documents' && !newLook) {
       loadDocuments(Number(id));
     }
-  }, [id, viewMode]);
+  }, [id, viewMode, newLook]);
 
   const loadDocuments = useCallback(async (groupId: number) => {
     setDocumentsLoading(true);
@@ -707,7 +711,7 @@ const GroupPage: React.FC = () => {
     </div>
   );
 
-  if (newLook && (viewMode === 'activity' || viewMode === 'animals' || viewMode === 'schedule')) {
+  if (newLook) {
     // Until the group after a switch has loaded, `group` is still the last one.
     if (group.id !== Number(id)) return <SkeletonLoader variant="comment" count={5} />;
     const viewingAsControl = viewingAs && <div className="nl-viewing-as">{viewingAs}{viewingAsBanner}</div>;
@@ -725,6 +729,22 @@ const GroupPage: React.FC = () => {
     if (viewMode === 'animals') {
       return <AnimalsPage key={group.id} groupId={group.id} canManage={canManage} viewingAs={viewingAsControl} />;
     }
+    if (viewMode === 'protocols' || viewMode === 'documents') {
+      return (
+        <FilesPage
+          key={`${viewMode} ${group.id}`}
+          kind={viewMode === 'protocols' ? SCRIPTS : DOCUMENTS}
+          groupId={group.id}
+          canManage={canManage}
+          viewingAs={viewingAsControl}
+        />
+      );
+    }
+    if (viewMode === 'members') {
+      return (
+        <MembersPage key={group.id} group={group} userId={user?.id ?? 0} canManage={canManage} viewingAs={viewingAsControl} />
+      );
+    }
     return (
       <HomePage
         key={group.id}
@@ -735,12 +755,6 @@ const GroupPage: React.FC = () => {
       />
     );
   }
-
-  // Without the tab strip a view is no longer a tab's panel.
-  const panelProps = (view: GroupView) => ({
-    id: `${view}-panel`,
-    ...(!newLook && { role: 'tabpanel', 'aria-labelledby': `${view}-tab` }),
-  });
 
   return (
     <div className="group-page">
@@ -783,8 +797,8 @@ const GroupPage: React.FC = () => {
         {viewingAsBanner}
       </div>
 
-      {/* View Mode Tabs. With the new look, NewLookShell has them instead. */}
-      {!newLook && <div className="group-tabs-outer">
+      {/* View Mode Tabs */}
+      <div className="group-tabs-outer">
         <div className="group-tabs" role="tablist" aria-label="Group view modes" ref={tabsRef}>
           <button
             role="tab"
@@ -895,12 +909,10 @@ const GroupPage: React.FC = () => {
             ›
           </button>
         )}
-      </div>}
+      </div>
 
-      {/* Group Admin Quick Links. With the new look each action is on the page it
-          belongs to instead: Announcement on HomePage, Add animal on AnimalsPage, Upload
-          Script in ScriptsList, Manage tags in MorePage. */}
-      {!newLook && canManage && (
+      {/* Group Admin Quick Links */}
+      {canManage && (
         <div className="group-admin-links" role="navigation" aria-label="Group administration links">
           <span className="group-admin-links__title">Quick Actions:</span>
           <Link to={`/groups/${id}/animals/new`} className="group-admin-link">
@@ -951,7 +963,9 @@ const GroupPage: React.FC = () => {
       {/* Activity Feed View */}
       {viewMode === 'activity' && (
         <div 
-          {...panelProps('activity')}
+          id="activity-panel"
+          role="tabpanel"
+          aria-labelledby="activity-tab"
           className="group-content"
         >
           {id && <GroupSearch groupId={Number(id)} />}
@@ -1234,7 +1248,9 @@ const GroupPage: React.FC = () => {
       {/* Animals Grid View */}
       {viewMode === 'animals' && (
         <div 
-          {...panelProps('animals')}
+          id="animals-panel"
+          role="tabpanel"
+          aria-labelledby="animals-tab"
           className="group-content"
         >
           <div className="animals-section">
@@ -1456,7 +1472,9 @@ const GroupPage: React.FC = () => {
       {/* Scripts View */}
       {viewMode === 'protocols' && group.has_protocols && (
         <div 
-          {...panelProps('protocols')}
+          id="protocols-panel"
+          role="tabpanel"
+          aria-labelledby="protocols-tab"
           className="group-content"
         >
           <ScriptsList 
@@ -1464,8 +1482,7 @@ const GroupPage: React.FC = () => {
             isGroupAdmin={displayMembership?.is_group_admin || displayMembership?.is_site_admin}
             showFormExternal={showProtocolForm}
             onShowFormChange={setShowProtocolForm}
-            // ScriptsList alone would show it to a site admin viewing as a member.
-            hideAddButton={!newLook || !canManage}
+            hideAddButton
           />
         </div>
       )}
@@ -1473,7 +1490,9 @@ const GroupPage: React.FC = () => {
       {/* Members View */}
       {viewMode === 'members' && (displayMembership?.is_member || displayMembership?.is_site_admin) && (
         <div
-          {...panelProps('members')}
+          id="members-panel"
+          role="tabpanel"
+          aria-labelledby="members-tab"
           className="group-content"
         >
           <div className="members-section">
@@ -1673,7 +1692,9 @@ const GroupPage: React.FC = () => {
       {/* Documents View */}
       {viewMode === 'documents' && (displayMembership?.is_member || displayMembership?.is_site_admin) && (
         <div
-          {...panelProps('documents')}
+          id="documents-panel"
+          role="tabpanel"
+          aria-labelledby="documents-tab"
           className="group-content"
         >
           <div className="documents-section">
@@ -1789,7 +1810,9 @@ const GroupPage: React.FC = () => {
 
       {viewMode === 'schedule' && group.scheduling_enabled && (displayMembership?.is_member || displayMembership?.is_site_admin) && id && (
         <div
-          {...panelProps('schedule')}
+          id="schedule-panel"
+          role="tabpanel"
+          aria-labelledby="schedule-tab"
           className="group-content"
         >
           <ScheduleTab

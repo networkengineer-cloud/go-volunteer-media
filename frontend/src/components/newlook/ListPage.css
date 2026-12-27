@@ -1,0 +1,144 @@
+/*
+ * The pages that are one list: a group's scripts, documents and members.
+ * .nl-list outranks index.css, which styles all buttons, links and headings.
+ */
+.nl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-list__search {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-list__search .nl-search {
+  flex: 1;
+}
+
+.nl-list__count {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nl-list .nl-list__count .nl-text-button {
+  /* Room to tap, without the space it would take. */
+  margin: -8px 0;
+  font-size: 13px;
+}
+
+.nl-list .nl-list__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 22px;
+  letter-spacing: normal;
+}
+
+.nl-list .nl-list__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-list .nl-list__message p,
+.nl-list .nl-list__hint {
+  margin: 0;
+}
+
+.nl-list .nl-list__rows {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  list-style: none;
+}
+
+.nl-list .nl-list__row {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 60px;
+  padding: 10px 14px;
+}
+
+.nl-list .nl-list__row + .nl-list__row {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-list .nl-list__row:has(.nl-list__open:hover) {
+  background: var(--nl-page);
+}
+
+.nl-list__what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nl-list .nl-list__open {
+  display: inline;
+  min-height: 0; /* the row is what one taps */
+  color: var(--nl-heading);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* The whole row opens it. What else is in the row lies on top. */
+.nl-list .nl-list__open::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.nl-list .nl-list__open:focus-visible {
+  outline: none;
+}
+
+.nl-list .nl-list__open:focus-visible::after {
+  border-radius: 12px;
+  outline: 2px solid var(--nl-link);
+  outline-offset: -3px;
+}
+
+.nl-list__chevron {
+  flex: none;
+  color: var(--nl-text-secondary);
+}
+
+.nl-list__chevron svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+@media (min-width: 900px) {
+  .nl-list {
+    gap: 16px;
+    padding: 24px 32px;
+  }
+
+  .nl-list__heading {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

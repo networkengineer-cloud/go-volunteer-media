@@ -28,6 +28,9 @@ vi.mock('../api/client', () => ({
   animalsApi: {
     getAll: vi.fn(),
   },
+  // Read when the new look's pages are imported.
+  scriptsApi: {},
+  groupDocumentsApi: {},
 }));
 
 // useSearchParams is routed through a controllable mock (mockUseSearchParams -

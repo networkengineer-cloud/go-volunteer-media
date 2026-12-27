@@ -105,9 +105,9 @@ const PANELS = {
   activity: '.nl-home',
   animals: '.nl-animals',
   schedule: '.nl-schedule',
-  protocols: '#protocols-panel',
-  members: '#members-panel',
-  documents: '#documents-panel',
+  protocols: '.nl-list:has(h1:text-is("Scripts"))',
+  members: '.nl-list:has(h1:text-is("Members"))',
+  documents: '.nl-list:has(h1:text-is("Documents"))',
   more: '.nl-more',
 };
 
@@ -268,7 +268,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
     // Only the one for this device is visible: in the header, or on the page.
     const announcement = (page: Page) => page.getByRole('link', { name: 'Announcement', exact: true });
     const addAnimal = (page: Page) => page.getByRole('link', { name: 'Add animal', exact: true });
-    const uploadScript = (page: Page) => page.getByRole('button', { name: /^Upload (new|first) script$/i });
+    const addScript = (page: Page) => page.getByRole('button', { name: 'Add a script' });
 
     test.beforeEach(async ({ page }) => {
       await offerNewLook(page, true);
@@ -285,8 +285,8 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       await expect(page.getByText('Quick Actions')).toHaveCount(0);
 
       await page.goto(`/groups/${group}?view=protocols`);
-      await uploadScript(page).click();
-      await expect(page.getByRole('dialog', { name: 'Upload Script' })).toBeVisible();
+      await addScript(page).click();
+      await expect(page.getByRole('dialog', { name: 'Add a script' })).toBeVisible();
 
       await page.goto(`/groups/${group}?view=animals`);
       await expect(announcement(page)).toHaveCount(0);
@@ -313,8 +313,8 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       await expect(addAnimal(page)).toHaveCount(0);
 
       await page.goto(`/groups/${group}?view=protocols`);
-      await expect(page.locator('.scripts-list').getByText(/^(No Scripts Yet|Scripts)$/)).toBeVisible();
-      await expect(uploadScript(page)).toHaveCount(0);
+      await expect(page.locator(PANELS.protocols).getByText(/^\d+ scripts?$/)).toBeVisible();
+      await expect(addScript(page)).toHaveCount(0);
 
       await page.goto(`/groups/${group}?view=more`);
       await expect(page.getByRole('link', { name: 'Admin tools' })).toBeVisible();

@@ -1,0 +1,207 @@
+/* A group's members. The page around them is in ListPage.css. */
+.nl-members__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: var(--nl-header);
+  border-radius: 50%;
+  color: var(--nl-header-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nl-members__what {
+  gap: 4px;
+}
+
+.nl-members__who,
+.nl-members__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+
+.nl-members__contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.nl-members__role {
+  flex: none;
+  padding: 3px 9px;
+  background: var(--nl-info-bg);
+  border-radius: 999px;
+  color: var(--nl-info-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.nl-members__tag {
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 999px;
+  color: var(--nl-heading);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* An outline, as admins pick any color for a tag, also the card's. */
+.nl-members__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--nl-line);
+}
+
+/* On top of the link that fills the row. */
+.nl-list .nl-members__tags-button {
+  position: relative;
+  flex: none;
+  justify-content: center;
+  min-width: 44px;
+}
+
+/* --- Table, on desktop --- */
+
+.nl-members .nl-members__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.nl-members .nl-members__table :is(th, td) {
+  padding: 12px;
+  background: none;
+  border: none;
+  color: var(--nl-text-secondary);
+  font-size: 14px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.nl-members .nl-members__table th {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nl-members .nl-members__table td {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-members .nl-members__table tr > :first-child {
+  padding-left: 16px;
+}
+
+/* Rather than cutting off the buttons. */
+.nl-members .nl-members__scroller {
+  overflow-x: auto;
+}
+
+.nl-members__person {
+  min-width: 160px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.nl-members__name {
+  color: var(--nl-heading);
+  font-size: 15px;
+}
+
+.nl-members__contact {
+  display: block;
+  white-space: nowrap;
+}
+
+.nl-members__actions {
+  display: flex;
+  gap: 16px;
+}
+
+/* --- One member's tags --- */
+
+.nl-members__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+
+.nl-sheet .nl-members__choice {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 50px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 12px;
+  color: var(--nl-heading);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nl-sheet .nl-members__choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nl-members__choice .nl-members__dot {
+  width: 12px;
+  height: 12px;
+}
+
+.nl-members__choice svg {
+  display: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--nl-link);
+}
+
+.nl-sheet .nl-members__choice:has(input:checked) {
+  background: var(--nl-saved-bg);
+  border-color: var(--nl-link);
+}
+
+.nl-members__choice:has(input:checked) svg {
+  display: block;
+}
+
+.nl-sheet .nl-members__choice:has(input:focus-visible) {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-sheet .nl-members__save[aria-disabled] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.nl-sheet .nl-sheet__footer .nl-notice + .nl-members__save {
+  margin-top: 10px;
+}

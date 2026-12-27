@@ -76,9 +76,11 @@ const NewLookShell: React.FC = () => {
       : undefined;
 
   const onRegularHours = view === 'schedule' && resolveScheduleTab(new URLSearchParams(search).get('tab')) === 'hours';
+  // A script or document that is open is a page below its tab.
+  const openFile = view === 'protocols' || view === 'documents' ? new URLSearchParams(search).get('file') : null;
 
   // A new page or tab opens at its top. Back is left to the browser.
-  const place = `${pathname} ${view} ${new URLSearchParams(search).get('tab')}`;
+  const place = `${pathname} ${view} ${new URLSearchParams(search).get('tab')} ${openFile}`;
   const lastPlace = useRef(place);
   useLayoutEffect(() => {
     if (lastPlace.current === place) return;
@@ -101,7 +103,7 @@ const NewLookShell: React.FC = () => {
 
   let title = pageTitle ?? PAGE_TITLES[pathname] ?? '';
   if (onRegularHours) title = 'Regular hours';
-  else if (view) title = VIEW_TITLES[view] ?? group?.name ?? '';
+  else if (view) title = (openFile ? pageTitle : null) ?? VIEW_TITLES[view] ?? group?.name ?? '';
   else if (!title && animalPage) title = animalPage.endsWith('/new') ? 'Add animal' : 'Animal';
   else if (!title && announcementPage) title = announcementPage.endsWith('/new') ? 'New announcement' : 'Announcement';
   else if (!title && onAccountPage) title = 'Profile';
@@ -110,7 +112,7 @@ const NewLookShell: React.FC = () => {
   // person came from, or up a level if they opened the page directly.
   const hasBack = !view || onRegularHours || ['protocols', 'members', 'documents'].includes(view);
 
-  const up = onRegularHours && groupId ? scheduleTabPath(groupId, 'mine') : to(pageView ?? 'more');
+  const up = onRegularHours && groupId ? scheduleTabPath(groupId, 'mine') : to(pageView ?? (openFile && view ? view : 'more'));
 
   const tab = (target: GroupView, active: boolean, className: string, children: React.ReactNode) => (
     // Replacing the address we are already on keeps Back useful.

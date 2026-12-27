@@ -19,6 +19,13 @@ export const resolveScheduleTab = (param: string | null): ScheduleTabName =>
 export const scheduleTabPath = (groupId: number | string, tab: ScheduleTabName) =>
   `${groupViewPath(groupId, 'schedule')}${tab === 'on' ? '' : `&tab=${tab}`}`;
 
+// One script or document, open: ?view=protocols&file=. The new look only.
+export const groupFilePath = (groupId: number | string, view: 'protocols' | 'documents', fileId: number) =>
+  `${groupViewPath(groupId, view)}&file=${fileId}`;
+
+// The Tags page, open at this group's member tags.
+export const memberTagsPath = (groupId: number | string) => `/admin/animal-tags?group=${groupId}&tab=member`;
+
 interface Viewer {
   // Null while the group is loading: the tab then gets the benefit of the doubt.
   group: Pick<Group, 'has_protocols' | 'scheduling_enabled'> | null;
