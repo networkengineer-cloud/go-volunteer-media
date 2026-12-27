@@ -1220,6 +1220,36 @@ func TestUpdateCurrentUserProfile_NameFields(t *testing.T) {
 	}
 }
 
+func TestUpdateCurrentUserProfile_HiddenContactDetails(t *testing.T) {
+	db := setupUserAdminTestDB(t)
+	user := createUserAdminTestUser(t, db, "user1", "user1@example.com", false)
+	// Each one goes on from the one before.
+	for _, step := range []struct {
+		name, choices        string
+		hideEmail, hidePhone bool
+	}{
+		{"hides both", `,"hide_email":true,"hide_phone_number":true`, true, true},
+		{"keeps both without the choices", ``, true, true},
+		{"shows only the email", `,"hide_email":false`, false, true},
+		{"shows the phone number", `,"hide_phone_number":false`, false, false},
+	} {
+		c, w := setupUserAdminTestContext(user.ID, false)
+		c.Request = httptest.NewRequest(http.MethodPut, "/api/me/profile", strings.NewReader(`{"email":"user1@example.com"`+step.choices+`}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		UpdateCurrentUserProfile(db)(c)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d: %s", step.name, w.Code, w.Body.String())
+		}
+		var got models.User
+		if err := db.First(&got, user.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got.HideEmail != step.hideEmail || got.HidePhoneNumber != step.hidePhone {
+			t.Errorf("%s: hide email %v, phone %v; want %v, %v", step.name, got.HideEmail, got.HidePhoneNumber, step.hideEmail, step.hidePhone)
+		}
+	}
+}
+
 // TestResendInvitation tests the ResendInvitation handler
 func TestResendInvitation(t *testing.T) {
 	tests := []struct {

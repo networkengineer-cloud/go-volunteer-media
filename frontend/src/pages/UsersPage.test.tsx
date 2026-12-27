@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import type { AxiosResponse } from 'axios';
 import UsersPage from './UsersPage';
-import { usersApi, groupsApi, statisticsApi } from '../api/client';
+import { authApi, usersApi, groupsApi, statisticsApi } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
 // Mock the API client
 vi.mock('../api/client', () => ({
+  authApi: { updateCurrentUserProfile: vi.fn() },
   usersApi: {
     getAll: vi.fn(),
     create: vi.fn(),
@@ -682,5 +683,42 @@ describe('UsersPage', () => {
         expect(screen.getByText(/unable to unlock account/i)).toBeInTheDocument();
       });
     });
+  });
+
+  it("lets a group admin change someone else's username, but not their own", async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      ...mockRegularAuth,
+      isGroupAdmin: true,
+      user: { ...mockRegularAuth.user, is_group_admin: true, groups: [{ ...mockGroups[0], scheduling_enabled: false }] },
+    });
+    vi.mocked(groupsApi.getAll).mockResolvedValue({ data: [mockGroups[0]] } as AxiosResponse);
+    vi.mocked(groupsApi.getMembers).mockResolvedValue({
+      data: [
+        { user_id: 2, username: 'john_doe', email: 'john@example.com', is_group_admin: true, is_site_admin: false },
+        { user_id: 3, username: 'jane_smith', email: 'jane@example.com', is_group_admin: false, is_site_admin: false },
+      ],
+    } as AxiosResponse);
+    render(<BrowserRouter><UsersPage /></BrowserRouter>);
+    const edit = await screen.findAllByRole('button', { name: /^edit/i });
+    const fixed: Record<string, boolean> = {};
+    for (const button of edit) {
+      await userEvent.click(button);
+      const input = await screen.findByLabelText<HTMLInputElement>(/^Username/);
+      fixed[input.value] = input.readOnly;
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    }
+    expect(fixed).toEqual({ john_doe: true, jane_smith: false });
+
+    // Not sent either, or a save is refused after an admin changed it meanwhile.
+    vi.mocked(authApi.updateCurrentUserProfile).mockResolvedValue({ data: {} } as never);
+    await userEvent.click(edit[Object.keys(fixed).indexOf('john_doe')]);
+    await userEvent.type(screen.getByLabelText('First Name'), 'Jo');
+    await userEvent.click(screen.getByRole('button', { name: /^(save|update)/i }));
+    await waitFor(() => expect(authApi.updateCurrentUserProfile).toHaveBeenCalledWith(expect.objectContaining({ first_name: 'Jo' })));
+    const sent = vi.mocked(authApi.updateCurrentUserProfile).mock.calls[0][0];
+    expect(sent.username).toBeUndefined();
+    // This page doesn't know whether they hide their contact details.
+    expect(sent).not.toHaveProperty('hide_email');
+    expect(sent).not.toHaveProperty('hide_phone_number');
   });
 });

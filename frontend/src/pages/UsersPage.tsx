@@ -641,6 +641,9 @@ const TodaysUsers: React.FC = () => {
     setEditSuccess(null);
   };
 
+  // The server refuses it too.
+  const isOwnUsernameFixed = !isAdmin && !!currentUser && editUser?.id === currentUser.id;
+
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editUser) return;
@@ -656,8 +659,10 @@ const TodaysUsers: React.FC = () => {
       if (currentUser && editUser.id === currentUser.id) {
         await authApi.updateCurrentUserProfile({
           ...editData,
-          hide_email: editUser.hide_email ?? false,
-          hide_phone_number: editUser.hide_phone_number ?? false,
+          // The server keeps the one there is, which can be newer than this page.
+          username: isOwnUsernameFixed ? undefined : editData.username,
+          // No hide_email or hide_phone_number: they aren't on this page, and
+          // without them the server keeps what someone chose in Settings.
         });
       } else if (isAdmin) {
         await usersApi.update(editUser.id, editData);
@@ -1656,6 +1661,8 @@ const TodaysUsers: React.FC = () => {
                 <input
                   id="edit-username"
                   type="text"
+                  readOnly={isOwnUsernameFixed}
+                  aria-describedby={isOwnUsernameFixed ? 'edit-username-hint' : undefined}
                   className="form-input"
                   value={editData.username}
                   onChange={(e) => setEditData({ ...editData, username: e.target.value.toLowerCase() })}
@@ -1664,6 +1671,9 @@ const TodaysUsers: React.FC = () => {
                   maxLength={50}
                   required
                 />
+                {isOwnUsernameFixed && (
+                  <span id="edit-username-hint" className="field-hint">A site admin can change your username.</span>
+                )}
               </div>
 
               <div className="form-field">

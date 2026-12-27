@@ -175,13 +175,15 @@ func GetDefaultGroup(db *gorm.DB) gin.HandlerFunc {
 }
 
 type UpdateProfileRequest struct {
-	Username        string `json:"username" binding:"omitempty,min=3,max=50,usernamechars"`
-	FirstName       string `json:"first_name" binding:"omitempty,max=100"`
-	LastName        string `json:"last_name" binding:"omitempty,max=100"`
-	Email           string `json:"email" binding:"required,email"`
-	PhoneNumber     string `json:"phone_number" binding:"omitempty,max=20"`
-	HideEmail       bool   `json:"hide_email"`
-	HidePhoneNumber bool   `json:"hide_phone_number"`
+	Username    string `json:"username" binding:"omitempty,min=3,max=50,usernamechars"`
+	FirstName   string `json:"first_name" binding:"omitempty,max=100"`
+	LastName    string `json:"last_name" binding:"omitempty,max=100"`
+	Email       string `json:"email" binding:"required,email"`
+	PhoneNumber string `json:"phone_number" binding:"omitempty,max=20"`
+	// Without one of these it stays as it is: a page that doesn't show the
+	// choice must not make hidden contact details visible.
+	HideEmail       *bool `json:"hide_email"`
+	HidePhoneNumber *bool `json:"hide_phone_number"`
 }
 
 // UpdateCurrentUserProfile allows users to update their own profile information
@@ -205,6 +207,11 @@ func UpdateCurrentUserProfile(db *gorm.DB) gin.HandlerFunc {
 		var user models.User
 		if err := db.First(&user, userIDUint).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			return
+		}
+
+		if changesUsername(&user, req.Username) && !authz.CallerMayChangeOwnUsername(c, db) {
+			c.JSON(http.StatusForbidden, gin.H{"error": ownUsernameDenied})
 			return
 		}
 
@@ -237,12 +244,16 @@ func UpdateCurrentUserProfile(db *gorm.DB) gin.HandlerFunc {
 
 		// Update user profile (first name, last name, email, phone, and privacy settings)
 		updates := map[string]interface{}{
-			"first_name":        strings.TrimSpace(req.FirstName),
-			"last_name":         strings.TrimSpace(req.LastName),
-			"email":             req.Email,
-			"phone_number":      strings.TrimSpace(req.PhoneNumber),
-			"hide_email":        req.HideEmail,
-			"hide_phone_number": req.HidePhoneNumber,
+			"first_name":   strings.TrimSpace(req.FirstName),
+			"last_name":    strings.TrimSpace(req.LastName),
+			"email":        req.Email,
+			"phone_number": strings.TrimSpace(req.PhoneNumber),
+		}
+		if req.HideEmail != nil {
+			updates["hide_email"] = *req.HideEmail
+		}
+		if req.HidePhoneNumber != nil {
+			updates["hide_phone_number"] = *req.HidePhoneNumber
 		}
 		if req.Username != "" {
 			updates["username"] = strings.ToLower(strings.TrimSpace(req.Username))

@@ -401,6 +401,24 @@ func CheckControlUser(ctx context.Context, db *gorm.DB, s Subject, target *model
 	return UserAllowed, nil
 }
 
+// CallerMayChangeOwnUsername reports whether the caller may change the username
+// of their own account: only site admins may. Others ask an admin, whom
+// CheckControlUser lets do it. Like CallerCan, it fails closed.
+func CallerMayChangeOwnUsername(c *gin.Context, db *gorm.DB) bool {
+	s, ok := SubjectFromContext(c)
+	if !ok {
+		return false
+	}
+	s, err := confirmSiteAdmin(requestContext(c), db, s)
+	if err != nil {
+		logging.WithFields(map[string]interface{}{
+			"user_id": s.UserID,
+		}).Error("authorization check failed", err)
+		return false
+	}
+	return s.IsSiteAdmin
+}
+
 // CallerManagesGroupOf reports whether the caller has ManageMembers in at
 // least one group userID already belongs to (always true for site admins).
 // Handlers use it before adding an existing user to a group: membership gives
