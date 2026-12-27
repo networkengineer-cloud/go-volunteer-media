@@ -134,4 +134,66 @@ describe('ThemeContext', () => {
       expect(localStorage.getItem('theme')).toBe('light');
     });
   });
+
+  it('reports "system" preference when no theme is stored and the explicit theme otherwise', async () => {
+    const { result } = renderHook(() => useTheme(), { wrapper: ThemeProvider });
+
+    expect(result.current.preference).toBe('system');
+
+    act(() => {
+      result.current.setPreference('dark');
+    });
+
+    await waitFor(() => {
+      expect(result.current.preference).toBe('dark');
+      expect(result.current.theme).toBe('dark');
+      expect(localStorage.getItem('theme')).toBe('dark');
+    });
+  });
+
+  it('setPreference("system") clears the stored theme and resumes OS tracking', async () => {
+    let systemDark = true;
+    let changeHandler: ((event: MediaQueryListEvent) => void) | undefined;
+    window.matchMedia = vi.fn().mockImplementation(() => ({
+      matches: systemDark,
+      media: '(prefers-color-scheme: dark)',
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn((event: string, callback: (event: MediaQueryListEvent) => void) => {
+        if (event === 'change') changeHandler = callback;
+      }),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    localStorage.setItem('theme', 'light');
+
+    const { result } = renderHook(() => useTheme(), { wrapper: ThemeProvider });
+
+    expect(result.current.theme).toBe('light');
+    expect(result.current.preference).toBe('light');
+    expect(changeHandler).toBeUndefined();
+
+    act(() => {
+      result.current.setPreference('system');
+    });
+
+    await waitFor(() => {
+      expect(result.current.preference).toBe('system');
+      expect(result.current.theme).toBe('dark');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(localStorage.getItem('theme')).toBeNull();
+      expect(changeHandler).toBeDefined();
+    });
+
+    systemDark = false;
+    act(() => {
+      changeHandler?.({ matches: false } as MediaQueryListEvent);
+    });
+
+    await waitFor(() => {
+      expect(result.current.theme).toBe('light');
+      expect(localStorage.getItem('theme')).toBeNull();
+    });
+  });
 });
