@@ -210,14 +210,6 @@
   font-size: 14px;
 }
 
-.nl-sheet .nl-settings__password .nl-field__input:read-only {
-  opacity: 0.6;
-}
-
-.nl-sheet .nl-settings__password .nl-field__input {
-  padding-right: 64px;
-}
-
 .nl-sheet .nl-settings__save-password[aria-disabled='true'] {
   cursor: default;
   opacity: 0.6;

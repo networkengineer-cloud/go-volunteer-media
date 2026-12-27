@@ -5,53 +5,12 @@ import type { User } from '../../../api/client';
 import { useToast } from '../../../hooks/useToast';
 import { getPasswordStrength } from '../../../utils/passwordStrength';
 import BottomSheet from '../BottomSheet';
-import Field from '../Field';
 import Notice from '../Notice';
+import PasswordInput from '../PasswordInput';
 import { whyNot } from '../photos/uploads';
 import { useIsOpen } from '../useIsOpen';
 
 type PasswordName = 'current' | 'next' | 'again';
-
-interface PasswordInputProps {
-  id: string;
-  label: string;
-  autoComplete: 'current-password' | 'new-password';
-  hint?: string;
-  problem?: string;
-  value: string;
-  readOnly: boolean;
-  onChange: (value: string) => void;
-}
-
-const PasswordInput: React.FC<PasswordInputProps> = ({ id, label, autoComplete, hint, problem, value, readOnly, onChange }) => {
-  const [isShown, setIsShown] = useState(false);
-  return (
-    <Field id={id} label={label} hint={hint} problem={problem}>
-      {(control) => (
-        <span className="nl-field__clearable nl-settings__password">
-          <input
-            {...control}
-            type={isShown ? 'text' : 'password'}
-            autoComplete={autoComplete}
-            autoCapitalize="none"
-            spellCheck={false}
-            value={value}
-            readOnly={readOnly}
-            onChange={(e) => onChange(e.target.value)}
-          />
-          <button
-            type="button"
-            className="nl-field__clear"
-            aria-label={`${isShown ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
-            onClick={() => setIsShown(!isShown)}
-          >
-            {isShown ? 'Hide' : 'Show'}
-          </button>
-        </span>
-      )}
-    </Field>
-  );
-};
 
 const IDS: Record<PasswordName, string> = { current: 'current-password', next: 'new-password', again: 'confirm-password' };
 const DIFFERENT = "This doesn't match the first one.";
