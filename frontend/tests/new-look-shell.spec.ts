@@ -106,7 +106,7 @@ const PANELS = {
   animals: '.nl-animals',
   schedule: '.nl-schedule',
   protocols: '.nl-list:has(h1:text-is("Scripts"))',
-  members: '#members-panel',
+  members: '.nl-list:has(h1:text-is("Members"))',
   documents: '#documents-panel',
   more: '.nl-more',
 };

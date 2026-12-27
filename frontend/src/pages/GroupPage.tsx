@@ -28,6 +28,7 @@ import type { GroupView } from '../utils/groupView';
 import AnimalsPage from '../components/newlook/animals/AnimalsPage';
 import FilesPage from '../components/newlook/files/FilesPage';
 import { SCRIPTS } from '../components/newlook/files/fileLists';
+import MembersPage from '../components/newlook/members/MembersPage';
 import HomePage from '../components/newlook/home/HomePage';
 import SchedulePage from '../components/newlook/schedule/SchedulePage';
 import MorePage from '../components/newlook/MorePage';
@@ -515,13 +516,13 @@ const GroupPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (id && viewMode === 'members') {
+    if (id && viewMode === 'members' && !newLook) {
       loadMembers(Number(id));
     }
     if (id && viewMode === 'documents') {
       loadDocuments(Number(id));
     }
-  }, [id, viewMode]);
+  }, [id, viewMode, newLook]);
 
   const loadDocuments = useCallback(async (groupId: number) => {
     setDocumentsLoading(true);
@@ -709,7 +710,7 @@ const GroupPage: React.FC = () => {
     </div>
   );
 
-  if (newLook && viewMode !== 'members' && viewMode !== 'documents') {
+  if (newLook && viewMode !== 'documents') {
     // Until the group after a switch has loaded, `group` is still the last one.
     if (group.id !== Number(id)) return <SkeletonLoader variant="comment" count={5} />;
     const viewingAsControl = viewingAs && <div className="nl-viewing-as">{viewingAs}{viewingAsBanner}</div>;
@@ -730,6 +731,11 @@ const GroupPage: React.FC = () => {
     if (viewMode === 'protocols') {
       return (
         <FilesPage key={group.id} kind={SCRIPTS} groupId={group.id} canManage={canManage} viewingAs={viewingAsControl} />
+      );
+    }
+    if (viewMode === 'members') {
+      return (
+        <MembersPage key={group.id} group={group} userId={user?.id ?? 0} canManage={canManage} viewingAs={viewingAsControl} />
       );
     }
     return (

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { commentTagsApi, animalTagsApi, groupsApi, type CommentTag, type Group, type AnimalTag as ApiAnimalTag, type UserSkillTag } from '../api/client';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -344,7 +344,9 @@ const SkillTagFormModal: React.FC<SkillTagFormModalProps> = ({ isOpen, editingTa
 const AdminAnimalTagsPage: React.FC = () => {
   // Groups state
   const [groups, setGroups] = useState<Group[]>([]);
-  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
+  // ?group= and ?tab=member are where it opens, from the members of a group.
+  const [searchParams] = useSearchParams();
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(() => Number(searchParams.get('group')) || null);
   const [loadingGroups, setLoadingGroups] = useState(true);
 
   // Animal Tags state
@@ -368,7 +370,9 @@ const AdminAnimalTagsPage: React.FC = () => {
   const [editingSkillTag, setEditingSkillTag] = useState<UserSkillTag | null>(null);
 
   // Active section tab
-  const [activeSection, setActiveSection] = useState<'animal' | 'comment' | 'member'>('animal');
+  const [activeSection, setActiveSection] = useState<'animal' | 'comment' | 'member'>(
+    searchParams.get('tab') === 'member' ? 'member' : 'animal',
+  );
   const { confirmDialog, openConfirmDialog, closeConfirmDialog } = useConfirmDialog();
 
   // Fetch Groups
@@ -378,7 +382,7 @@ const AdminAnimalTagsPage: React.FC = () => {
       const response = await groupsApi.getAll();
       setGroups(response.data);
       // Auto-select first group if none selected
-      if (response.data.length > 0 && !selectedGroupId) {
+      if (response.data.length > 0 && !response.data.some(({ id }) => id === selectedGroupId)) {
         setSelectedGroupId(response.data[0].id);
       }
     } catch (err) {
