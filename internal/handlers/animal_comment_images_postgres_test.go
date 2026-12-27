@@ -17,6 +17,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm/clause"
 )
 
 // jsonb gives the list back in its own text form, which the cleanup searches.
@@ -190,6 +191,51 @@ func TestNoteImagesPostgres_AtTheSameTime(t *testing.T) {
 			require.NoError(t, db.First(&saved, note.ID).Error)
 			assert.Equal(t, "Edited", saved.Content)
 		}
+	})
+
+	t.Run("an older app saving a note while a later image is deleted", func(t *testing.T) {
+		update := UpdateAnimalComment(db, &embedding.StubEmbedder{})
+		for range 25 {
+			first, later := addImage(), addImage()
+			note := addNote(first, later)
+			atOnce(remove(later), func() {
+				code, answer := call(update, fmt.Sprintf(`{"content":"Edited","image_url":%q}`, first.ImageURL), gin.Param{Key: "commentId", Value: fmt.Sprint(note.ID)})
+				assert.Equal(t, http.StatusOK, code, answer)
+			})
+			assert.Equal(t, []string{first.ImageURL}, imagesOf(note.ID))
+		}
+	})
+
+	// Saving a note locks its images by id, so the older one first.
+	t.Run("saving a note while one of its images becomes the main one", func(t *testing.T) {
+		older, main := addImage(), addImage()
+		require.NoError(t, db.Model(&main).Update("is_profile_picture", true).Error)
+
+		saving := db.Begin()
+		require.NoError(t, saving.Error)
+		defer saving.Rollback()
+		lock := func(image models.AnimalImage) error {
+			return saving.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").First(&models.AnimalImage{}, image.ID).Error
+		}
+		var pid int
+		require.NoError(t, saving.Raw("SELECT pg_backend_pid()").Scan(&pid).Error)
+		require.NoError(t, saving.Exec("SET LOCAL lock_timeout = '5s'").Error)
+		require.NoError(t, lock(older))
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			code, answer := call(SetAnimalProfilePictureGroupScoped(db), "", gin.Param{Key: "imageId", Value: fmt.Sprint(older.ID)})
+			assert.Equal(t, http.StatusOK, code, answer)
+		}()
+		require.Eventually(t, func() bool {
+			var waiting int64
+			db.Raw("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))", pid).Scan(&waiting)
+			return waiting > 0
+		}, 5*time.Second, 10*time.Millisecond, "it waits for the note")
+		assert.NoError(t, lock(main), "it must not hold the other image meanwhile")
+		require.NoError(t, saving.Commit().Error)
+		<-done
 	})
 
 	t.Run("writing a note while its image is deleted", func(t *testing.T) {

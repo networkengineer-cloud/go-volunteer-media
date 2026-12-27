@@ -140,7 +140,7 @@ describe('SessionForm: a session that was not sent', () => {
 
 describe('SessionForm: a quick note that was not sent', () => {
   const key = unsentNoteKey('me', 5);
-  const keep = (text: string) => storeUnsentNote(key, { text, animalName: 'Rex', told: true });
+  const keep = (text: string) => storeUnsentNote(key, { text, animalName: 'Rex', told: true, keptAt: Date.now() });
   const onFailed = (keepText: (animalName: string, told: boolean) => void) => keepText('Rex', true);
 
   it('is kept when sending fails, and forgotten once sent', async () => {
@@ -181,6 +181,31 @@ describe('SessionForm: a quick note that was not sent', () => {
     await submit();
     expect(readUnsentNote(unsentNoteKey('me', 6))).toBeNull();
     expect(readUnsentNote(key)?.text).toBe('Ate well\n\nSlept');
+  });
+
+  it("stays with its animal when another one is picked, unless it was changed", () => {
+    keep('Ate well');
+    const { rerender } = render(form({ initialMode: 'quick' }));
+    rerender(form({ initialMode: 'quick', animalId: 6 }));
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(readUnsentNote(key)?.text).toBe('Ate well');
+    rerender(form({ initialMode: 'quick' }));
+    expect(screen.getByLabelText('Note')).toHaveValue('Ate well');
+    type('Note', 'Ate very well');
+    rerender(form({ initialMode: 'quick', animalId: 6 }));
+    expect(screen.getByLabelText('Note')).toHaveValue('Ate very well');
+  });
+
+  it('leaves an earlier one that was not in the form', async () => {
+    onSubmit.mockRejectedValueOnce(new Error('offline'));
+    const { rerender } = render(form({ initialMode: 'quick', onFailed, animalId: 6 }));
+    type('Note', 'Slept');
+    keep('Ate well');
+    rerender(form({ initialMode: 'quick', onFailed }));
+    await submit();
+    expect(readUnsentNote(key)?.text).toBe('Ate well\n\nSlept');
+    await submit();
+    expect(readUnsentNote(key)?.text).toBe('Ate well');
   });
 
   it("doesn't come back in a note being edited", () => {

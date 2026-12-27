@@ -14,7 +14,7 @@ import BottomSheet from '../BottomSheet';
 import ConfirmFooter from '../ConfirmFooter';
 import { shortDate } from '../noteTime';
 import { makePicture } from '../photos/picture';
-import { addFailedUploads, newUploadId } from '../photos/uploads';
+import { addFailedUploads, forgetSent, keepWhileSending, newUploadId } from '../photos/uploads';
 import { problemOf } from '../problemOf';
 import { forgetDeleted, rememberEdited, rememberSaved } from './justSaved';
 import { lastSessionDay } from './lastSessionDay';
@@ -158,6 +158,11 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   const sender = useRef<string | null>(null);
   const isStillThem = () => isSamePerson(sender.current, localStorage.getItem('token'));
 
+  const about = animalName ?? 'the animal';
+  const asUploads = (unsent: NotePhoto[]) =>
+    unsent.map((photo) => ({ id: uploadKeyOf(photo, animalId), picture: photo.picture!, caption: '', asMain: false }));
+  const isLeft = (photo: NotePhoto) => isUnsent(photo) && !uploadedBefore.current.has(uploadKeyOf(photo, animalId));
+
   // Before the note, so that this can take long without losing what was typed.
   const uploadPhotos = async () => {
     if (animalId === undefined) return;
@@ -165,9 +170,14 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
     sender.current = localStorage.getItem('token');
     setBusy(true);
     try {
+      if (alsoAdd && user) {
+        await keepWhileSending(
+          { publicId: user.public_id, groupId, animalId, animalName: about }, asUploads(photos.filter(isLeft)));
+      }
       uploaded.current = await uploadNotePhotos(
         photos, alsoAdd ? { groupId, animalId } : null, uploadedBefore.current, isStillThem,
         (nth) => setProgress(count === 1 ? 'Uploading the photo…' : `Uploading photo ${nth} of ${count}…`),
+        (uploadKey) => { if (alsoAdd) forgetSent([uploadKey]); },
       );
     } finally {
       setProgress('');
@@ -175,13 +185,12 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
     }
   };
 
-  const about = animalName ?? 'the animal';
   // For the animal's photos page, where they can be tried again.
   const keepPhotos = (left: NotePhoto[], problem: string, told?: boolean) => {
     if (!user || animalId === undefined || left.length === 0) return;
     addFailedUploads(
       { publicId: user.public_id, groupId, animalId, animalName: about },
-      left.map((photo) => ({ id: uploadKeyOf(photo, animalId), picture: photo.picture!, caption: '', asMain: false })),
+      asUploads(left),
       problem,
       told,
     );
@@ -240,9 +249,10 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
   const keepForLater = (keepText: (animalName: string, told: boolean) => void) => {
     const isThem = isStillThem();
     keepText(about, isThem);
-    if ((isThem && isOpen.current) || !alsoAdd || animalId === undefined) return;
-    const left = photos.filter((photo) => isUnsent(photo) && !uploadedBefore.current.has(uploadKeyOf(photo, animalId)));
-    keepPhotos(left, isThem ? uploaded.current.problem : 'You were signed out.', false);
+    if (!alsoAdd) return;
+    const left = photos.filter(isLeft);
+    if (isThem && isOpen.current) forgetSent(asUploads(left).map(({ id }) => id));
+    else keepPhotos(left, isThem ? uploaded.current.problem : 'You were signed out.', false);
   };
 
   const deleteNote = async () => {

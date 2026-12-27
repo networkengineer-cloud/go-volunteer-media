@@ -271,8 +271,8 @@ func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Pr
 	if !ok {
 		return
 	}
-	if earlier := earlierUpload(db, userID, nil, uploadKey); earlier != nil {
-		c.JSON(http.StatusOK, gin.H{"url": earlier.ImageURL})
+	answer := func(image models.AnimalImage) { c.JSON(http.StatusOK, gin.H{"url": image.ImageURL}) }
+	if answerRepeatedUpload(c, db, userID, nil, uploadKey, answer) {
 		return
 	}
 
@@ -308,9 +308,8 @@ func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Pr
 	record.UserID = userID
 	record.UploadKey = uploadKey
 	if err := db.Create(&record).Error; err != nil {
-		if earlier := earlierUpload(db, userID, nil, uploadKey); earlier != nil {
-			discardStoredImage(c, storageProvider, record)
-			c.JSON(http.StatusOK, gin.H{"url": earlier.ImageURL})
+		discardStoredImage(c, storageProvider, record)
+		if answerRepeatedUpload(c, db, userID, nil, uploadKey, answer) {
 			return
 		}
 		logger.Error("Failed to save image to database", err)
@@ -332,37 +331,38 @@ func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Pr
 const maxUploadKey = 100
 
 // uploadKeyOf reads the optional upload_key of a request. It answers the request
-// and returns false if the key is too long.
+// and returns false if that isn't a usable one.
 func uploadKeyOf(c *gin.Context) (*string, bool) {
 	key := c.PostForm("upload_key")
-	if len(key) > maxUploadKey {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "upload_key is too long"})
-		return nil, false
-	}
 	if key == "" {
 		return nil, true
+	}
+	notPrintable := func(r rune) bool { return r <= ' ' || r > '~' }
+	if len(key) > maxUploadKey || strings.ContainsFunc(key, notPrintable) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("upload_key can have at most %d letters, digits and signs", maxUploadKey)})
+		return nil, false
 	}
 	return &key, true
 }
 
-// earlierUpload finds the image that userID uploaded with the same key to the
-// same animal, or to none. An app whose connection dropped before it got the
-// answer sends an image again.
-func earlierUpload(db *gorm.DB, userID uint, animalID *uint, key *string) *models.AnimalImage {
+// answerRepeatedUpload answers the request, and returns true, if userID has
+// uploaded an image with this key before: an app whose connection dropped before
+// it got the answer sends an image again. animalID is nil for one of no animal.
+func answerRepeatedUpload(c *gin.Context, db *gorm.DB, userID uint, animalID *uint, key *string, answer func(models.AnimalImage)) bool {
 	if key == nil {
-		return nil
-	}
-	query := AnimalImagesQuery(db).Where("user_id = ? AND upload_key = ?", userID, *key)
-	if animalID == nil {
-		query = query.Where("animal_id IS NULL")
-	} else {
-		query = query.Where("animal_id = ?", *animalID)
+		return false
 	}
 	var images []models.AnimalImage
-	if err := query.Limit(1).Find(&images).Error; err != nil || len(images) == 0 {
-		return nil
+	if err := AnimalImagesQuery(db).Where("user_id = ? AND upload_key = ?", userID, *key).Limit(1).Find(&images).Error; err != nil || len(images) == 0 {
+		return false // then it is a new one, or saving it fails too
 	}
-	return &images[0]
+	earlier := images[0]
+	if (animalID == nil) != (earlier.AnimalID == nil) || (animalID != nil && *animalID != *earlier.AnimalID) {
+		c.JSON(http.StatusConflict, gin.H{"error": "This upload_key was used for another upload"})
+		return true
+	}
+	answer(earlier)
+	return true
 }
 
 // discardStoredImage removes what storeImage stored for a record that isn't kept.
@@ -371,7 +371,7 @@ func discardStoredImage(c *gin.Context, storageProvider storage.Provider, record
 		return
 	}
 	if err := storageProvider.DeleteImage(c.Request.Context(), record.BlobIdentifier); err != nil {
-		middleware.GetLogger(c).WithFields(map[string]interface{}{"error": err.Error()}).Warn("Failed to delete a repeated image from storage")
+		middleware.GetLogger(c).WithFields(map[string]interface{}{"error": err.Error()}).Warn("Failed to delete an image that wasn't saved from storage")
 	}
 }
 

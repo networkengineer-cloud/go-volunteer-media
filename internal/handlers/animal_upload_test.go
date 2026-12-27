@@ -216,8 +216,12 @@ func TestUploadAgainWithTheSameKey(t *testing.T) {
 			require.Equal(t, http.StatusOK, code)
 			assert.NotEqual(t, first, afterDeletion)
 
-			code, _ = send(handler, user.ID, strings.Repeat("x", maxUploadKey+1))
-			assert.Equal(t, http.StatusBadRequest, code)
+			for _, bad := range []string{strings.Repeat("x", maxUploadKey+1), "a\x00b", "a b"} {
+				code, _ = send(handler, user.ID, bad)
+				assert.Equal(t, http.StatusBadRequest, code)
+			}
 		})
 	}
+	code, _ := send(UploadAnimalImageSimple(db, provider), user.ID, "photo-animal")
+	assert.Equal(t, http.StatusConflict, code, "it was used for an animal")
 }

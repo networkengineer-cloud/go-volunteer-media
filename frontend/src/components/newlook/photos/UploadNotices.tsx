@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '../../../hooks/useToast';
-import { tellUnsentNotes } from '../../../utils/unsentNote';
+import { removeOldUnsentNotes, tellUnsentNotes } from '../../../utils/unsentNote';
 import { markTold, removeUploads, restoreUploads, useUploads } from './uploads';
 import type { Upload } from './uploads';
 
@@ -15,6 +15,7 @@ const UploadNotices: React.FC<{ publicId: string }> = ({ publicId }) => {
 
   useEffect(() => {
     restoreUploads(publicId);
+    removeOldUnsentNotes(publicId);
     for (const name of tellUnsentNotes(publicId)) {
       toast.showError(`Your note for ${name} wasn't saved. Write a quick note for ${name} to get its text back.`);
     }

@@ -6,6 +6,7 @@ import { animalCommentsApi, animalsApi, commentTagsApi } from '../../../api/clie
 import type { Animal } from '../../../api/client';
 import { ToastProvider } from '../../../contexts/ToastContext';
 import { readUnsentNote, unsentNoteKey } from '../../../utils/unsentNote';
+import { forgetPhoto, keepPhoto } from '../photos/keptPhotos';
 import { makePicture } from '../photos/picture';
 import { addFailedUploads } from '../photos/uploads';
 import NoteSheet from './NoteSheet';
@@ -18,6 +19,7 @@ vi.mock('../photos/picture', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../photos/picture')>()),
   makePicture: vi.fn(),
 }));
+vi.mock('../photos/keptPhotos', () => ({ keepPhoto: vi.fn(), forgetPhoto: vi.fn(), holdPhoto: vi.fn(), keptPhotos: vi.fn() }));
 vi.mock('../photos/uploads', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../photos/uploads')>()),
   addFailedUploads: vi.fn(),
@@ -72,7 +74,9 @@ beforeEach(() => {
   let urls = 0;
   URL.createObjectURL = vi.fn(() => `blob:${++urls}`);
   URL.revokeObjectURL = vi.fn();
-  vi.mocked(makePicture).mockResolvedValue({ blob: new Blob(['x']), width: 4, height: 3 });
+  vi.mocked(makePicture).mockResolvedValue({
+    blob: Object.assign(new Blob(['x']), { arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }), width: 4, height: 3,
+  });
   vi.mocked(commentTagsApi.getAll).mockImplementation(() => answer([]));
   vi.mocked(animalsApi.uploadImage).mockImplementation(nextUpload);
   vi.mocked(animalsApi.uploadImageToGallery).mockImplementation(nextUpload);
@@ -125,11 +129,35 @@ describe('NoteSheet: photos of a new note', () => {
     expect(animalCommentsApi.create).not.toHaveBeenCalled();
     expect(animalsApi.uploadImageToGallery).toHaveBeenCalledOnce();
     // Its author finds the text and the photo that is left when they are back.
-    expect(readUnsentNote(unsentNoteKey('me', 5))).toEqual({ text: 'Ate well', animalName: 'Juniper', told: false });
+    expect(readUnsentNote(unsentNoteKey('me', 5))).toMatchObject({ text: 'Ate well', animalName: 'Juniper', told: false });
     expect(addFailedUploads).toHaveBeenCalledWith(
       { publicId: 'me', groupId: 7, animalId: 5, animalName: 'Juniper' }, [expect.objectContaining({ asMain: false })],
       'You were signed out.', false,
     );
+  });
+
+  it('keeps each photo on the device until it is there', async () => {
+    let upload = () => {};
+    vi.mocked(animalsApi.uploadImageToGallery).mockImplementation(() =>
+      new Promise((resolve) => { upload = () => resolve({ data: { image_url: '/api/images/1' } } as never); }));
+    await openSheet();
+    await addPhotos(1);
+    await save();
+    await waitFor(() => expect(animalsApi.uploadImageToGallery).toHaveBeenCalled());
+    const id = vi.mocked(animalsApi.uploadImageToGallery).mock.calls[0][4]?.uploadKey;
+    expect(keepPhoto).toHaveBeenCalledWith(expect.objectContaining({ id, publicId: 'me', animalId: 5 }));
+    expect(forgetPhoto).not.toHaveBeenCalled();
+    await act(async () => upload());
+    await waitFor(() => expect(forgetPhoto).toHaveBeenCalledWith(id));
+  });
+
+  it("is saved with its photos on a device that can't keep any", async () => {
+    vi.mocked(keepPhoto).mockRejectedValue(new Error('no room'));
+    await openSheet();
+    await addPhotos(1);
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(sent().imageUrls).toEqual(['/api/images/1']);
   });
 
   it('is kept when it could not be saved after they left the page', async () => {

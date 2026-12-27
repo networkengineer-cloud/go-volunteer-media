@@ -74,6 +74,17 @@ const update = (id: string, changes: Partial<Upload>) =>
 // photo twice when only the answer got lost.
 export const newUploadId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
+// So that no other tab sends it too.
+async function hold(id: string) {
+  if (releases.has(id)) return;
+  const release = await holdPhoto(id);
+  if (release) releases.set(id, release);
+}
+function letGo(id: string) {
+  releases.get(id)?.();
+  releases.delete(id);
+}
+
 // Why a photo wasn't uploaded, for people.
 export function whyNot(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -111,8 +122,7 @@ async function send(upload: Upload) {
       mainFailed = true;
     }
   }
-  releases.get(id)?.();
-  releases.delete(id);
+  letGo(id);
   tokens.delete(id);
   update(id, { status: 'done', progress: 1, image, mainFailed, told: false });
 }
@@ -152,14 +162,13 @@ async function add(target: PhotoTarget, photos: NewPhoto[], changes: Partial<Upl
   if (!changes.status) sendAll();
 
   for (const { id, caption, asMain, width, height, addedAt } of added) {
-    const release = await holdPhoto(id);
-    if (release) releases.set(id, release);
+    await hold(id);
     const stillHere = () => files.has(id);
     if (stillHere() && await keepPhoto({ ...target, id, caption, asMain, width, height, addedAt, data: await files.get(id)!.arrayBuffer() })) {
       if (stillHere()) update(id, { kept: true });
       else await forgetPhoto(id); // it went through, or was removed, meanwhile
     }
-    if (!stillHere()) releases.get(id)?.();
+    if (!stillHere()) letGo(id);
   }
 }
 
@@ -168,6 +177,29 @@ export const addUploads = (target: PhotoTarget, photos: NewPhoto[]) => add(targe
 // Photos that were already tried, with a session. `told` says that the person knows.
 export const addFailedUploads = (target: PhotoTarget, photos: NewPhoto[], problem: string, told = true) =>
   add(target, photos, { status: 'failed', problem, told });
+
+// Keeps the photos that go with a note while it is being sent: the app may be
+// closed meanwhile, or their login end, which leaves no time to keep them then.
+// They are found again as uploads that failed. Until then this tab holds them, for
+// addFailedUploads to take over or forgetSent to end.
+export async function keepWhileSending(target: PhotoTarget, photos: (NewPhoto & { id: string })[]) {
+  for (const { id, picture, caption, asMain } of photos) {
+    try {
+      await hold(id);
+      const { blob, width, height } = picture;
+      await keepPhoto({ ...target, id, caption, asMain, width, height, addedAt: Date.now(), data: await blob.arrayBuffer() });
+    } catch (error) {
+      console.error("Couldn't keep the photo on this device:", error); // the note is sent all the same
+    }
+  }
+}
+
+export async function forgetSent(ids: string[]) {
+  for (const id of ids) {
+    await forgetPhoto(id);
+    letGo(id);
+  }
+}
 
 export function retryUploads(ids: string[]) {
   const again = uploads.filter((upload) => ids.includes(upload.id) && upload.status === 'failed');
@@ -182,8 +214,7 @@ export function removeUploads(ids: string[]) {
   const removed = uploads.filter((upload) => ids.includes(upload.id) && upload.status !== 'uploading');
   removed.forEach(({ id, url }) => {
     if (files.delete(id)) forgetPhoto(id);
-    releases.get(id)?.();
-    releases.delete(id);
+    letGo(id);
     tokens.delete(id);
     URL.revokeObjectURL(url);
   });
@@ -202,7 +233,7 @@ export async function restoreUploads(publicId: string) {
   restoredFor = publicId;
   const held = new Map<string, () => void>();
   for (const { id } of await keptPhotos(publicId)) {
-    const release = find(id) ? null : await holdPhoto(id);
+    const release = find(id) || releases.has(id) ? null : await holdPhoto(id);
     if (release) held.set(id, release); // or else another tab is at it
   }
   if (held.size === 0) return;

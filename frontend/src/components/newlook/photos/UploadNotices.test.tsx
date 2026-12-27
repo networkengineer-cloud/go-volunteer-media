@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter } from 'react-router-dom';
-import { storeUnsentNote, unsentNoteKey } from '../../../utils/unsentNote';
+import { readUnsentNote, storeUnsentNote, unsentNoteKey } from '../../../utils/unsentNote';
 
 const api = vi.hoisted(() => ({ uploadImageToGallery: vi.fn(), setProfilePicture: vi.fn() }));
 const kept = vi.hoisted(() => ({ keepPhoto: vi.fn(), forgetPhoto: vi.fn(), holdPhoto: vi.fn(), keptPhotos: vi.fn() }));
@@ -75,14 +75,25 @@ afterEach(() => {
 
 describe('UploadNotices', () => {
   it('tells once about a quick note that was stopped, and only its author', async () => {
-    storeUnsentNote(unsentNoteKey('me', 5), { text: 'Ate well', animalName: 'Juniper', told: false });
-    storeUnsentNote(unsentNoteKey('other', 5), { text: 'Slept', animalName: 'Rex', told: false });
+    storeUnsentNote(unsentNoteKey('me', 5), { text: 'Ate well', animalName: 'Juniper', told: false, keptAt: Date.now() });
+    storeUnsentNote(unsentNoteKey('other', 5), { text: 'Slept', animalName: 'Rex', told: false, keptAt: Date.now() });
     const { unmount } = renderAt('/groups/7');
     expect(await screen.findByText(/^Your note for Juniper wasn't saved\./)).toBeInTheDocument();
     expect(screen.queryByText(/Rex/)).not.toBeInTheDocument();
     unmount();
     renderAt('/groups/7');
     expect(screen.queryByText(/Juniper/)).not.toBeInTheDocument();
+    localStorage.clear();
+  });
+
+  it("removes other people's notes after 30 days, not their own", () => {
+    const keptAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
+    for (const who of ['me', 'other']) storeUnsentNote(unsentNoteKey(who, 5), { text: 'Slept', animalName: 'Rex', told: true, keptAt });
+    storeUnsentNote(unsentNoteKey('other', 6), { text: 'Ate', animalName: 'Rex', told: true, keptAt: Date.now() });
+    renderAt('/groups/7');
+    expect(readUnsentNote(unsentNoteKey('me', 5))).not.toBeNull();
+    expect(readUnsentNote(unsentNoteKey('other', 5))).toBeNull();
+    expect(readUnsentNote(unsentNoteKey('other', 6))).not.toBeNull();
     localStorage.clear();
   });
 

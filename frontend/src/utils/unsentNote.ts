@@ -7,9 +7,14 @@ export interface UnsentNote {
   animalName: string;
   // Whether the person knows that it wasn't sent.
   told: boolean;
+  keptAt: number;
 }
 
-const personPrefix = (publicId: string) => `unsentNote:${publicId}:`;
+// How long one waits on a shared device for someone who doesn't come back.
+const OTHERS_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+const PREFIX = 'unsentNote:';
+const personPrefix = (publicId: string) => `${PREFIX}${publicId}:`;
 export const unsentNoteKey = (publicId: string, animalId: number) => personPrefix(publicId) + animalId;
 
 // Null if there is none, or it can't be read.
@@ -26,6 +31,14 @@ export function storeUnsentNote(key: string, note: UnsentNote): void {
     localStorage.setItem(key, JSON.stringify(note));
   } catch (error) {
     console.error("Couldn't keep the note on this device:", error);
+  }
+}
+
+// Removes the old ones of other people.
+export function removeOldUnsentNotes(publicId: string): void {
+  for (const key of storedKeys().filter((key) => key.startsWith(PREFIX) && !key.startsWith(personPrefix(publicId)))) {
+    const note = readUnsentNote(key);
+    if (!note || note.keptAt < Date.now() - OTHERS_KEPT_MS) localStorage.removeItem(key);
   }
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/upload"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // GetAnimalImages returns all images for an animal (authenticated users)
@@ -86,8 +87,8 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		if !ok {
 			return
 		}
-		if earlier := earlierUpload(db, userIDUint, &animal.ID, uploadKey); earlier != nil {
-			c.JSON(http.StatusOK, earlier)
+		answer := func(image models.AnimalImage) { c.JSON(http.StatusOK, image) }
+		if answerRepeatedUpload(c, db, userIDUint, &animal.ID, uploadKey, answer) {
 			return
 		}
 
@@ -128,9 +129,8 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		animalImage.UploadKey = uploadKey
 
 		if err := db.Create(&animalImage).Error; err != nil {
-			if earlier := earlierUpload(db, userIDUint, &animal.ID, uploadKey); earlier != nil {
-				discardStoredImage(c, storageProvider, animalImage)
-				c.JSON(http.StatusOK, earlier)
+			discardStoredImage(c, storageProvider, animalImage)
+			if answerRepeatedUpload(c, db, userIDUint, &animal.ID, uploadKey, answer) {
 				return
 			}
 			logger.Error("Failed to save image to database", err)
@@ -253,6 +253,13 @@ func SetAnimalProfilePicture(db *gorm.DB) gin.HandlerFunc {
 			}
 		}()
 
+		if err := lockProfileImages(tx, animalImage); err != nil {
+			tx.Rollback()
+			logger.Error("Failed to lock the profile pictures", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update profile picture"})
+			return
+		}
+
 		// Unset any existing profile picture for this animal
 		if err := tx.Model(&models.AnimalImage{}).
 			Where("animal_id = ? AND is_profile_picture = ?", animalID, true).
@@ -303,6 +310,16 @@ func SetAnimalProfilePicture(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// lockProfileImages locks an animal's profile picture and the one that is to
+// replace it. By id, as saving a note locks its images (see deletedImages), or
+// the two could wait for each other.
+func lockProfileImages(tx *gorm.DB, next models.AnimalImage) error {
+	var ids []uint
+	return tx.Model(&models.AnimalImage{}).Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
+		Where("animal_id = ? AND (is_profile_picture = ? OR id = ?)", next.AnimalID, true, next.ID).
+		Order("id").Pluck("id", &ids).Error
+}
+
 // SetAnimalProfilePictureGroupScoped sets an image as the animal's profile picture (group member access)
 // Group member endpoint - any member can set profile pictures for animals in their groups (recommended for group workflows)
 // PUT /api/groups/:groupId/animals/:animalId/images/:imageId/set-profile
@@ -350,6 +367,13 @@ func SetAnimalProfilePictureGroupScoped(db *gorm.DB) gin.HandlerFunc {
 				logger.WithField("panic", r).Warn("Panic recovered during profile picture update")
 			}
 		}()
+
+		if err := lockProfileImages(tx, animalImage); err != nil {
+			tx.Rollback()
+			logger.Error("Failed to lock the profile pictures", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update profile picture"})
+			return
+		}
 
 		// Unset any existing profile picture for this animal
 		if err := tx.Model(&models.AnimalImage{}).

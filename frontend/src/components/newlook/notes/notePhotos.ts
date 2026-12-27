@@ -35,6 +35,7 @@ export async function uploadNotePhotos(
   there: Map<string, string>,
   mayGoOn: () => boolean,
   onNext: (nth: number) => void,
+  onUploaded: (uploadKey: string) => void = () => {},
 ): Promise<Uploaded> {
   const result: Uploaded = { urls: [], failed: [], problem: '' };
   let nth = 0;
@@ -55,6 +56,7 @@ export async function uploadNotePhotos(
           ? (await animalsApi.uploadImageToGallery(to.groupId, to.animalId, file, undefined, { timeout: TIMEOUT_MS, uploadKey })).data.image_url
           : (await animalsApi.uploadImage(file, { timeout: TIMEOUT_MS, uploadKey })).data.url;
         there.set(uploadKey, url);
+        onUploaded(uploadKey);
       } catch (error) {
         console.error('Failed to upload a photo of the note:', error);
         result.failed.push(photo);
