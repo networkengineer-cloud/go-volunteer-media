@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/auth"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/featureflag"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/logging"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -213,8 +215,13 @@ func Login(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// UserFlags is the part of featureflag.Client the handlers need.
+type UserFlags interface {
+	EnabledFor(flag string, publicID *uuid.UUID) bool
+}
+
 // GetCurrentUser returns the current authenticated user
-func GetCurrentUser(db *gorm.DB) gin.HandlerFunc {
+func GetCurrentUser(db *gorm.DB, flags UserFlags) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		db := middleware.GetDB(c, db)
 		userID, ok := middleware.GetUserID(c)
@@ -257,6 +264,7 @@ func GetCurrentUser(db *gorm.DB) gin.HandlerFunc {
 			"created_at":                  user.CreatedAt,
 			"updated_at":                  user.UpdatedAt,
 			"last_login":                  user.LastLogin,
+			"new_look_available":          flags.EnabledFor(featureflag.NewLook, user.PublicID),
 		}
 
 		c.JSON(http.StatusOK, response)

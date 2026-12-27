@@ -1,0 +1,589 @@
+/*
+ * Adding or editing an animal in the new look, and its sheets. .nl-animal-form
+ * and .nl-sheet outrank index.css, which styles all buttons, links, inputs and
+ * headings.
+ */
+.nl-animal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: 1184px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-animal-form p {
+  margin: 0;
+}
+
+.nl-animal-form .nl-animal-form__all {
+  display: contents;
+}
+
+.nl-animal-form .nl-animal-form__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-animal-form .nl-animal-form__section {
+  gap: 14px;
+  padding: 14px;
+}
+
+.nl-animal-form .nl-animal-form__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 16px;
+  letter-spacing: normal;
+}
+
+.nl-animal-form__top,
+.nl-animal-form__top > :first-child {
+  display: contents;
+}
+
+/* The header above has it. This one is for screen readers. */
+.nl-animal-form .nl-animal-form__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nl-animal-form__intro {
+  display: none;
+}
+
+/* --- Fields --- */
+
+/* White in daylight and the page's color in the dark, which no token is. */
+.nl-animal-form .nl-field__input {
+  background: var(--nl-card);
+}
+
+[data-theme='dark'] .nl-animal-form .nl-field__input {
+  background: var(--nl-page);
+}
+
+:is(.nl-animal-form, .nl-sheet) .nl-animal-form__labels {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nl-animal-form .nl-field {
+  gap: 6px;
+}
+
+.nl-animal-form .nl-animal-form__labels .nl-text-button {
+  /* Tall enough to tap, without the room that would take. */
+  margin: -8px 0;
+}
+
+.nl-animal-form .nl-field__label {
+  color: var(--nl-heading);
+}
+
+.nl-animal-form .nl-field__hint,
+.nl-choose-scripts__script .nl-field__hint {
+  line-height: 1.4;
+}
+
+.nl-choose-scripts__script .nl-field__hint {
+  display: block;
+}
+
+.nl-animal-form__quiet {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:is(.nl-animal-form, .nl-sheet) .nl-animal-form__problem {
+  color: var(--nl-danger-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:is(.nl-animal-form, .nl-sheet) .nl-field__input[aria-invalid] {
+  border-color: var(--nl-danger-border);
+}
+
+.nl-animal-form textarea.nl-field__input {
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.nl-animal-form__select {
+  position: relative;
+  display: block;
+}
+
+.nl-animal-form .nl-animal-form__select select {
+  padding-right: 40px;
+  appearance: none;
+  text-overflow: ellipsis;
+}
+
+.nl-animal-form__select svg {
+  position: absolute;
+  top: 13px;
+  right: 12px;
+  width: 18px;
+  height: 18px;
+  color: var(--nl-text-secondary);
+  pointer-events: none;
+  transform: rotate(90deg);
+}
+
+.nl-animal-form .nl-animal-form__tick {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 0;
+  color: var(--nl-heading);
+  cursor: pointer;
+  font-size: 15px;
+}
+
+/* A box to tick, drawn in place of the real one, which covers the whole label. */
+.nl-animal-form .nl-animal-form__tick input,
+.nl-sheet .nl-choose-scripts__script input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nl-tick-box {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--nl-control-border);
+  border-radius: 6px;
+  color: transparent;
+}
+
+.nl-tick-box svg {
+  width: 16px;
+  height: 16px;
+}
+
+input:checked + .nl-tick-box {
+  background: var(--nl-button);
+  border-color: var(--nl-button);
+  color: var(--nl-button-text);
+}
+
+input:focus-visible + .nl-tick-box {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-animal-form .nl-animal-form__tick .nl-field__hint {
+  display: block;
+}
+
+/* --- Notices --- */
+
+.nl-animal-form__notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.nl-animal-form__notice > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.nl-animal-form__notice > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nl-animal-form__notice--info {
+  background: var(--nl-info-bg);
+  color: var(--nl-info-text);
+}
+
+.nl-animal-form__notice--okay {
+  background: var(--nl-okay-bg);
+  color: var(--nl-okay-text);
+}
+
+.nl-animal-form__notice--danger {
+  background: var(--nl-danger-bg);
+  border-color: var(--nl-danger-border);
+  color: var(--nl-danger-text);
+}
+
+.nl-animal-form .nl-animal-form__notice .nl-button {
+  align-self: flex-start;
+  margin-top: 4px;
+  border-color: currentColor;
+  color: inherit;
+}
+
+.nl-animal-form__failed {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* --- Photo --- */
+
+.nl-animal-form__photo-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.nl-animal-form__photo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 96px;
+  height: 96px;
+  background: var(--nl-line);
+  border-radius: 12px;
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+}
+
+.nl-animal-form img.nl-animal-form__photo {
+  align-self: flex-start;
+  height: 128px;
+  object-fit: contain;
+}
+
+.nl-animal-form__photo-actions {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* A long name goes on a second line. */
+.nl-animal-form .nl-animal-form__photo-actions .nl-button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.nl-sheet .nl-pick-photo {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.nl-sheet .nl-pick-photo button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  aspect-ratio: 1;
+  background: var(--nl-line);
+  border: none;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.nl-sheet .nl-pick-photo button[aria-pressed='true'] {
+  outline: 3px solid var(--nl-button);
+  outline-offset: 1px;
+}
+
+.nl-sheet .nl-pick-photo button:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-sheet .nl-pick-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* --- Tags --- */
+
+/* A legend isn't a flex item, so the gap doesn't reach it. */
+.nl-animal-form .nl-animal-form__legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.nl-animal-form__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nl-animal-form .nl-animal-form__chip {
+  position: relative;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-heading);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nl-animal-form .nl-animal-form__chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nl-animal-form .nl-animal-form__chip:has(input:checked) {
+  background: var(--nl-saved-bg);
+  border-color: var(--nl-link);
+}
+
+.nl-animal-form .nl-animal-form__chip:has(input:focus-visible) {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-animal-form__chip svg {
+  width: 16px;
+  height: 16px;
+  color: var(--nl-link);
+}
+
+.nl-animal-form .nl-animal-form__link {
+  align-self: flex-start;
+  /* Tall enough to tap, without the room that would take. */
+  margin: -10px 0;
+}
+
+/* --- Scripts and the protocol document --- */
+
+.nl-animal-form .nl-animal-form__files {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-animal-form__file {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.nl-animal-form__files .nl-animal-form__file {
+  padding: 6px 0;
+}
+
+.nl-animal-form__files .nl-animal-form__file + .nl-animal-form__file {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-animal-form__file > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--nl-text-secondary);
+}
+
+.nl-animal-form__file-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--nl-heading);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nl-animal-form__file-name .nl-card__meta {
+  font-weight: 400;
+}
+
+.nl-sheet .nl-choose-scripts__search {
+  position: relative;
+  display: block;
+  margin: 4px 0 8px;
+  color: var(--nl-text-secondary);
+}
+
+.nl-sheet .nl-choose-scripts__search svg {
+  position: absolute;
+  top: 13px;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+.nl-sheet .nl-choose-scripts__search .nl-field__input {
+  padding-left: 38px;
+}
+
+.nl-sheet .nl-choose-scripts__script {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.nl-sheet .nl-choose-scripts__script + .nl-choose-scripts__script {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-choose-scripts__title {
+  display: block;
+  color: var(--nl-heading);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nl-sheet .nl-choose-scripts__hint {
+  margin-bottom: 10px;
+}
+
+/* --- Saving and deleting --- */
+
+.nl-sheet .nl-animal-form__confirm {
+  gap: 8px;
+}
+
+.nl-sheet .nl-animal-form__aside {
+  color: var(--nl-text-secondary);
+  font-size: 14px;
+}
+
+.nl-animal-form__save {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nl-animal-form .nl-animal-form__save .nl-button--main {
+  min-height: 50px;
+  font-size: 16px;
+}
+
+.nl-animal-form__delete {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-animal-form .nl-animal-form__delete .nl-button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (min-width: 900px) {
+  .nl-animal-form {
+    gap: 20px;
+    padding: 28px 32px 40px;
+  }
+
+  .nl-animal-form__top {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+  }
+
+  .nl-animal-form__top > :first-child {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nl-animal-form .nl-animal-form__heading {
+    position: static;
+    width: auto;
+    height: auto;
+    color: var(--nl-heading);
+    font-size: 26px;
+    letter-spacing: normal;
+    line-height: 1.25;
+    clip-path: none;
+    overflow-wrap: anywhere;
+  }
+
+  .nl-animal-form__intro {
+    display: inline;
+    color: var(--nl-text-secondary);
+  }
+
+  .nl-animal-form__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .nl-animal-form__columns > div {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .nl-animal-form__delete {
+    flex-direction: row;
+    gap: 14px;
+    align-items: center;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  .nl-animal-form .nl-animal-form__delete .nl-button {
+    flex: none;
+    max-width: 50%;
+  }
+}

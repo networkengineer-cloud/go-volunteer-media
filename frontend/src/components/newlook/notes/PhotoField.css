@@ -1,0 +1,103 @@
+/* The photos in the form for a note. */
+.nl-sheet .nl-note-photos__optional {
+  font-weight: 400;
+}
+
+.nl-sheet .nl-note-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 6px;
+}
+
+.nl-sheet .nl-note-photos__item {
+  position: relative;
+}
+
+/* Whole, whatever their shape. */
+.nl-sheet .nl-note-photos img {
+  display: block;
+  width: auto;
+  min-width: 44px;
+  max-width: 200px;
+  height: 88px;
+  background: var(--nl-photo-backdrop);
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+/* 44px to tap, 28px to see. */
+.nl-sheet .nl-note-photos .nl-note-photos__remove {
+  position: absolute;
+  top: -16px;
+  right: -16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 0;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--nl-on-photo-text);
+}
+
+.nl-sheet .nl-note-photos__remove svg {
+  box-sizing: content-box;
+  width: 14px;
+  height: 14px;
+  padding: 6px;
+  background: var(--nl-photo-backdrop);
+  border: 1px solid var(--nl-control-border);
+  border-radius: 50%;
+}
+
+.nl-sheet .nl-note-photos .nl-note-photos__add {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  padding: 0;
+  background: none;
+  border: 2px dashed var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-link);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nl-sheet .nl-note-photos :is(.nl-note-photos__add, .nl-note-photos__remove):focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-sheet .nl-note-photos button:disabled {
+  opacity: 0.6;
+}
+
+.nl-sheet .nl-note-photos__also {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  color: var(--nl-text);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.nl-sheet .nl-note-photos__also input {
+  flex: none;
+  width: 20px;
+  min-width: 0;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--nl-button);
+}

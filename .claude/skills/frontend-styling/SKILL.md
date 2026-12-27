@@ -1,6 +1,6 @@
 ---
 name: frontend-styling
-description: Change CSS in the go-volunteer-media React frontend without causing a follow-up fix PR. Covers this app's global-cascade hazard (no CSS modules; unscoped .btn-primary/.btn-secondary rules in many page stylesheets), the inverted dark-mode neutral scale, the design tokens and which to use for CTAs, how to win a specificity fight correctly, and how to verify dark mode before opening a PR. Use whenever editing, adding, or reviewing any .css file under frontend/src.
+description: "Use whenever editing, adding, or reviewing any .css file under frontend/src, or when a style is overridden by another page, a button has the wrong color or width, or dark mode looks wrong."
 ---
 
 # Frontend Styling
@@ -135,7 +135,8 @@ Leave a comment saying which global rule you are beating, as that file does.
 ## Adding a new component's styles
 
 - One `Foo.css` next to `Foo.tsx`, every class prefixed `foo__`.
-- Tokens only — no raw hex. `grep -rn "#[0-9a-fA-F]\{3,6\}" frontend/src/**/*.css`
+- Tokens only — no raw hex. In `components/newlook/` that means the `--nl-*`
+  tokens from `src/newLook.css`, which already differ by theme. `grep -rn "#[0-9a-fA-F]\{3,6\}" frontend/src/**/*.css`
   should not grow.
 - No `[data-theme='dark']` block unless tokens can't do it.
 - No unscoped element or utility selectors (`.card`, `button`, `.btn-*`) — they

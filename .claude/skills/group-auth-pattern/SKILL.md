@@ -1,13 +1,13 @@
 ---
 name: group-auth-pattern
-description: Background knowledge for implementing authorization in go-volunteer-media Gin handlers. Explains the central policy in internal/authz (roles, actions, callerCan / CallerRole / GroupsWhere / CheckManageUser), the route-level tiers (public, authenticated, AdminRequired), how to add an action or a role, and common security anti-patterns to avoid. Automatically loaded when writing or reviewing handler code.
+description: "Use when writing or reviewing any go-volunteer-media handler, route, or query that depends on who the caller is: group membership, group admin, site admin, 403s, or managing another user's account."
 user-invocable: false
 ---
 
 # Group Authorization Pattern
 
 Every authorization decision goes through **one policy table** in
-`internal/authz` (roadmap item AR-2). Handlers ask "may the caller do
+`internal/authz`. Handlers ask "may the caller do
 *this action* in *this group*?" — they never check `is_admin` or
 `is_group_admin` themselves.
 
@@ -157,8 +157,7 @@ the caller administers. Anyone else has to be added by a site admin.
 - **New action:** add the constant and its minimum role to `policy`, and a
   row to `TestPolicyMatrix`. Choose the narrowest name that describes the
   capability, not the role (`ManageSchedule`, not `GroupAdminOnly`).
-- **New role** (coordinator, kiosk device, applicant, mentor — roadmap
-  FD-2, TT-2, ON-1, ON-6): add it to `Role`, teach `GroupRole` to resolve
+- **New role:** add it to `Role`, teach `GroupRole` to resolve
   it, and decide per action whether it qualifies — in the policy and the
   matrix test. If a role doesn't fit the linear ordering, change `Allows`
   to consult an explicit per-role set; handlers don't change either way.

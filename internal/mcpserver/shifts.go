@@ -1,10 +1,12 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/handlers"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -22,6 +24,14 @@ const (
 	// How long a bite is worth pointing out after the quarantine ended.
 	recentBiteDays = 30
 	maxAttention   = 100
+
+	// How many characters of JSON a summary may be. Claude takes about 150,000
+	// per tool result: https://claude.com/docs/connectors/building
+	maxSummary = 120_000
+	// The least to keep of each text about an animal in bite quarantine.
+	minText = 100
+
+	quarantineCutNote = "There was too much to show in full: some older texts about animals in bite quarantine are cut off. The full texts are in the portal."
 )
 
 // today is the shelter's current calendar date, as UTC midnight.
@@ -206,8 +216,16 @@ type shiftInfo struct {
 type attention struct {
 	animalRef
 	StatusSince   string         `json:"status_since,omitempty"`
+	Description   string         `json:"description,omitempty" jsonschema:"the animal's profile in full; may hold handling instructions"`
+	TrainerNotes  string         `json:"trainer_notes,omitempty"`
+	Tags          []string       `json:"tags"`
 	Quarantine    *quarantine    `json:"quarantine,omitempty"`
 	BiteIncidents []biteIncident `json:"bite_incidents,omitempty" jsonschema:"ongoing, or from the last 30 days"`
+}
+
+type taggedAnimal struct {
+	animalRef
+	Tags []string `json:"tags"`
 }
 
 type coverageRequest struct {
@@ -224,12 +242,13 @@ type preShiftOutput struct {
 	Now                  string            `json:"now"`
 	Shift                *shiftInfo        `json:"shift,omitempty" jsonschema:"the shift this is for; missing if you have none"`
 	LastShift            *shiftInfo        `json:"last_shift,omitempty" jsonschema:"your previous shift in that group, going by the current schedule"`
-	Groups               []string          `json:"groups" jsonschema:"the groups covered by changes and attention"`
+	Groups               []string          `json:"groups" jsonschema:"the groups covered by changes, attention and animals"`
 	ChangesSince         string            `json:"changes_since"`
-	Changes              []change          `json:"changes"`
-	ChangesTruncated     bool              `json:"changes_truncated" jsonschema:"true when there are older changes; use list_changes with since set to changes_since for the rest"`
+	Changes              []clippedChange   `json:"changes" jsonschema:"every note about an animal in bite quarantine, and at most the newest 100 other changes; texts that are cut off are marked truncated, and those about animals in bite quarantine are in full unless note says otherwise"`
+	ChangesTruncated     bool              `json:"changes_truncated" jsonschema:"true when there are older changes, other than notes about animals in bite quarantine, which are all here; use list_changes with since set to changes_since for the rest"`
 	Attention            []attention       `json:"attention"`
 	AttentionTruncated   bool              `json:"attention_truncated"`
+	Animals              []taggedAnimal    `json:"animals" jsonschema:"every animal at the shelter in these groups, changed or not; leaves out fostered and archived animals"`
 	OpenCoverageRequests []coverageRequest `json:"open_coverage_requests"`
 	Note                 string            `json:"note,omitempty"`
 }
@@ -316,7 +335,16 @@ func (c *call) preShiftSummary(in preShiftInput) (preShiftOutput, error) {
 		out.Groups = append(out.Groups, g.Name)
 	}
 
-	if out.Changes, out.ChangesTruncated, err = c.changes(groups, since, c.now, maxLimit, 0); err != nil {
+	if out.Animals, err = c.taggedAnimals(groups); err != nil {
+		return out, err
+	}
+	var quarantined []uint
+	for _, a := range out.Animals {
+		if a.Status == "bite_quarantine" {
+			quarantined = append(quarantined, a.AnimalID)
+		}
+	}
+	if out.Changes, out.ChangesTruncated, err = c.changes(groups, since, c.now, maxLimit, 0, longText, quarantined); err != nil {
 		return out, err
 	}
 	if out.Attention, out.AttentionTruncated, err = c.attention(groups); err != nil {
@@ -342,18 +370,110 @@ func (c *call) preShiftSummary(in preShiftInput) (preShiftOutput, error) {
 			}
 		}
 	}
+	err = out.fit(quarantined)
+	return out, err
+}
+
+// fit makes out at most maxSummary characters of JSON by cutting its changes,
+// older ones first. Those about the quarantined animals are cut only when
+// shortening and then dropping the others isn't enough, and are never dropped.
+// Nothing else is cut, so out can stay too long if the rest alone is.
+func (out *preShiftOutput) fit(quarantined []uint) error {
+	size, err := jsonSize(out)
+	if err != nil || size <= maxSummary {
+		return err
+	}
+	aboutQuarantined := func(ch clippedChange) bool { return slices.Contains(quarantined, ch.AnimalID) }
+
+	// shorten cuts texts to maxText, oldest first, until size is at most target.
+	shorten := func(quarantine bool, maxText, target int) (cut bool, err error) {
+		for i := len(out.Changes) - 1; i >= 0 && size > target; i-- {
+			ch := out.Changes[i]
+			if aboutQuarantined(ch) != quarantine {
+				continue
+			}
+			before, err := jsonSize(ch)
+			if err != nil {
+				return cut, err
+			}
+			ch = ch.shortened(maxText)
+			after, err := jsonSize(ch)
+			if err != nil {
+				return cut, err
+			}
+			if after < before {
+				out.Changes[i], size, cut = ch, size-before+after, true
+			}
+		}
+		return cut, nil
+	}
+
+	if _, err := shorten(false, shortText, maxSummary); err != nil {
+		return err
+	}
+	for i := len(out.Changes) - 1; i >= 0 && size > maxSummary; i-- {
+		if aboutQuarantined(out.Changes[i]) {
+			continue
+		}
+		dropped, err := jsonSize(out.Changes[i])
+		if err != nil {
+			return err
+		}
+		out.Changes = slices.Delete(out.Changes, i, i+1)
+		out.ChangesTruncated = true
+		size -= dropped
+	}
+	if size <= maxSummary {
+		return nil
+	}
+
+	// Leave room for the note, its key and the punctuation around it.
+	target, anyCut := maxSummary-len(quarantineCutNote)-20, false
+	for _, maxText := range []int{longText, shortText, minText} {
+		cut, err := shorten(true, maxText, target)
+		if err != nil {
+			return err
+		}
+		anyCut = anyCut || cut
+	}
+	if anyCut {
+		out.Note = strings.TrimSpace(out.Note + " " + quarantineCutNote)
+	}
+	return nil
+}
+
+// jsonSize is how many characters v is as JSON.
+func jsonSize(v any) (int, error) {
+	b, err := json.Marshal(v)
+	return utf8.RuneCount(b), err
+}
+
+// taggedAnimals lists every animal at the shelter in groups with its tags.
+func (c *call) taggedAnimals(groups []models.Group) ([]taggedAnimal, error) {
+	out := []taggedAnimal{}
+	for _, g := range groups {
+		var animals []models.Animal
+		if err := handlers.GroupAnimalsQuery(c.db, g.ID, "", "").Preload("Tags").
+			Select("id, name, group_id, status").Order("name, id").Find(&animals).Error; err != nil {
+			return nil, err
+		}
+		for _, a := range animals {
+			out = append(out, taggedAnimal{animalRef: c.ref(a), Tags: append([]string{}, tagNames(a.Tags)...)})
+		}
+	}
 	return out, nil
 }
 
 var attentionStatuses = []string{"bite_quarantine", "under_vet_care", "under_behavior_mod"}
 
 // attention lists the animals in quarantine, vet care or behavior
-// modification, and those with a recent bite.
+// modification, and those with a recent bite. Their texts are never cut: they
+// can say how to handle the animal safely.
 func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
 	recent := c.now.AddDate(0, 0, -recentBiteDays).UTC()
 	bitten := c.db.Model(&models.AnimalBQIncident{}).Select("animal_id").Where("end_date >= ? OR start_date >= ?", recent, recent)
 	var animals []models.Animal
-	err := c.db.Preload("BQIncidents").Omit("protocol_document_data").
+	err := c.db.Preload("BQIncidents").Preload("Tags").Omit("protocol_document_data").
 		Where("group_id IN ?", groupIDs(groups)).
 		Where("status IN ? OR (status <> ? AND id IN (?))",
 			attentionStatuses, "archived", bitten).
@@ -364,12 +484,16 @@ func (c *call) attention(groups []models.Group) ([]attention, bool, error) {
 	truncated := len(animals) > maxAttention
 	out := []attention{}
 	for _, a := range animals[:min(len(animals), maxAttention)] {
-		item := attention{animalRef: c.ref(a), StatusSince: c.date(a.LastStatusChange), Quarantine: c.quarantine(a)}
+		item := attention{
+			animalRef: c.ref(a), StatusSince: c.date(a.LastStatusChange),
+			Description: a.Description, TrainerNotes: a.TrainerNotes, Tags: append([]string{}, tagNames(a.Tags)...),
+			Quarantine: c.quarantine(a, fullText),
+		}
 		bites, ongoing := handlers.BQHistory(a, c.loc)
 		for _, b := range bites {
 			ended := b.EndDate != nil && !b.EndDate.Before(recent)
 			if b.ID == ongoing || ended || !b.StartDate.Before(recent) {
-				item.BiteIncidents = append(item.BiteIncidents, c.biteIncident(b, ongoing))
+				item.BiteIncidents = append(item.BiteIncidents, c.biteIncident(b, ongoing, fullText))
 			}
 		}
 		out = append(out, item)

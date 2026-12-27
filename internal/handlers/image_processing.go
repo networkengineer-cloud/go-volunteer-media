@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/draw"
 	_ "image/gif" // Register GIF format
 	"image/jpeg"
 	_ "image/png" // Register PNG format
@@ -17,18 +16,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
-	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
-	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/nfnt/resize"
-	"gorm.io/gorm"
 )
 
 const (
 	// maxImageDimension is the longest side a stored image may have.
 	maxImageDimension = 1200
-	// maxBannerDimension is that of the pictures of groups, announcements and
-	// protocols, some of which are shown across the whole page.
-	maxBannerDimension = 1920
 
 	// maxDecodedImageBytes caps the memory one image may take while it is
 	// decoded. A small file can describe an enormous picture. This allows
@@ -57,11 +50,6 @@ type processedImage struct {
 // processImage turns an uploaded image into a JPEG no longer than
 // maxImageDimension on either side. Re-encoding also drops its metadata.
 func processImage(ctx context.Context, src io.ReadSeeker) (*processedImage, error) {
-	return processImageTo(ctx, src, maxImageDimension)
-}
-
-// processImageTo is processImage with another limit on the sides.
-func processImageTo(ctx context.Context, src io.ReadSeeker, maxDimension uint) (*processedImage, error) {
 	config, format, err := image.DecodeConfig(src)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidImage, err)
@@ -102,25 +90,42 @@ func processImageTo(ctx context.Context, src io.ReadSeeker, maxDimension uint) (
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidImage, err)
 	}
-	if longest := max(config.Width, config.Height); uint(longest) > maxDimension { //nolint:gosec // checked to be positive above
+	if config.Width > maxImageDimension || config.Height > maxImageDimension {
 		if config.Width > config.Height {
-			img = resize.Resize(maxDimension, 0, img, resize.Lanczos3)
+			img = resize.Resize(maxImageDimension, 0, img, resize.Lanczos3)
 		} else {
-			img = resize.Resize(0, maxDimension, img, resize.Lanczos3)
+			img = resize.Resize(0, maxImageDimension, img, resize.Lanczos3)
 		}
 	}
-	if o, ok := img.(interface{ Opaque() bool }); ok && !o.Opaque() {
-		// A JPEG has no transparency, and would show it as black.
-		flat := image.NewRGBA(img.Bounds())
-		draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
-		draw.Draw(flat, flat.Bounds(), img, img.Bounds().Min, draw.Over)
-		img = flat
+	if o, ok := img.(interface{ Opaque() bool }); !ok || !o.Opaque() {
+		img = onWhite(img) // a JPEG can't be transparent, and would show black there
 	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
 		return nil, fmt.Errorf("failed to encode image: %w", err)
 	}
 	return &processedImage{data: buf.Bytes(), width: img.Bounds().Dx(), height: img.Bounds().Dy()}, nil
+}
+
+// onWhite puts a picture with transparent parts on a white background. It isn't
+// draw.Over because resizing can leave a color above its alpha at an edge, which
+// draw.Over would let overflow into a dark pixel.
+func onWhite(img image.Image) image.Image {
+	bounds := img.Bounds()
+	result := image.NewRGBA(bounds)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, a := img.At(x, y).RGBA()
+			white := 0xFFFF - a
+			result.SetRGBA(x, y, color.RGBA{
+				R: uint8(min(r+white, 0xFFFF) >> 8), //nolint:gosec // at most 0xFF
+				G: uint8(min(g+white, 0xFFFF) >> 8), //nolint:gosec // as above
+				B: uint8(min(b+white, 0xFFFF) >> 8), //nolint:gosec // as above
+				A: 0xFF,
+			})
+		}
+	}
+	return result
 }
 
 // checkJPEG refuses src if it is a JPEG that would take more than
@@ -223,32 +228,6 @@ func hasAdobeRGBMarker(file []byte) bool {
 		}
 		file = file[i+1:]
 	}
-}
-
-// storeImage saves a picture that belongs to no animal, and returns its URL.
-// ServeImage finds pictures by their database row, so there must be one even if
-// the picture itself is in blob storage.
-func storeImage(ctx context.Context, db *gorm.DB, storageProvider storage.Provider, userID uint, img *processedImage) (string, error) {
-	const mimeType = "image/jpeg"
-	url, id, ext, err := storageProvider.UploadImage(ctx, img.data, mimeType, nil)
-	if err != nil {
-		return "", err
-	}
-	record := models.AnimalImage{
-		UserID:          userID,
-		ImageURL:        url,
-		MimeType:        mimeType,
-		Width:           img.width,
-		Height:          img.height,
-		FileSize:        int64(len(img.data)),
-		StorageProvider: storageProvider.Name(),
-		BlobIdentifier:  id + ext,
-		BlobExtension:   ext,
-	}
-	if record.StorageProvider == storage.ProviderPostgres {
-		record.ImageData = img.data // that provider leaves storing it to us
-	}
-	return url, db.Create(&record).Error
 }
 
 // respondImageError answers a request whose image processImage refused.

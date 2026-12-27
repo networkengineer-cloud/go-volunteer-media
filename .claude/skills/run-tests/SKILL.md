@@ -1,6 +1,6 @@
 ---
 name: run-tests
-description: Run any or all test suites in go-volunteer-media. Covers the three suites (Go unit/integration, Vitest frontend unit, Playwright E2E), how to run a single file or test, how to view coverage, and how to clear stale caches. Use when running tests before a commit, debugging failing tests, or checking coverage.
+description: "Use when running go-volunteer-media tests (Go, Vitest, Playwright), checking coverage, or working out why a test fails or is skipped."
 argument-hint: [suite: all | go | unit | e2e | specific test name or file]
 ---
 
@@ -150,7 +150,8 @@ npx playwright test --headed
 npx playwright show-report
 ```
 
-Test files: `frontend/tests/*.spec.ts`, `tests/users-page.spec.ts` (root)
+Test files: `frontend/tests/*.spec.ts` (the root `tests/users-page.spec.ts` is outside
+Playwright's `testDir` and never runs)
 
 Reports:
 - HTML report: `frontend/playwright-report/index.html`

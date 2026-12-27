@@ -31,6 +31,10 @@ vi.mock('../api/client', () => ({
   },
 }));
 
+// Today's look. The new one has its own tests.
+vi.mock('../hooks/useNewLook', () => ({ useNewLook: () => false }));
+vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 1, public_id: 'me' } }) }));
+
 // Mock useParams/useNavigate for edit mode
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {

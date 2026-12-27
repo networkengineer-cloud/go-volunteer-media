@@ -1,6 +1,6 @@
 ---
 name: image-upload
-description: Handle image and document uploads in go-volunteer-media. Explains the storage.Provider abstraction (Postgres bytea by default, Azure Blob Storage in deployed environments), where the bytes actually live for each provider, the upload/serve/delete handler patterns, and the upload validators. Use when adding any file upload or media-management feature.
+description: "Use when adding or changing image, video, or document upload, serving, or deletion in go-volunteer-media, or when an uploaded file returns 404."
 user-invocable: false
 ---
 
@@ -69,11 +69,9 @@ A new model that stores a file needs the same column set:
 `<X>Data []byte \`gorm:"type:bytea" json:"-"\``. Never expose the bytes in
 JSON.
 
-> **Known inconsistency:** `animal_image.go` (`UploadAnimalImage`) sets
-> `ImageData = nil` whenever the provider call succeeds — including with the
-> `postgres` provider, which never fails — so gallery images uploaded under
-> `STORAGE_PROVIDER=postgres` are served as 404 by `ServeImage`. Don't copy
-> that branch; follow `group_document.go`.
+For images, `storeImage` (`animal_upload.go`) does all of this and returns the
+`AnimalImage` to save. Without that row `ServeImage` answers 404, even though the
+upload itself succeeded.
 
 ## Serving files
 
@@ -87,8 +85,7 @@ the provider, and returns either the row's bytes or the blob:
 | `GET /api/documents/:uuid` | `ServeAnimalProtocolDocument` (`animal_document.go`) | Authenticated |
 | `GET /api/group-documents/:uuid` | `ServeGroupDocument` (`group_document.go`) | Authenticated + group check |
 
-Anything private (waivers, incident attachments, background-check
-documents) must be served through an **authenticated** route with an access
+Anything private must be served through an **authenticated** route with an access
 check, like `ServeGroupDocument` — never through the public image route, and
 never by handing out a direct blob URL. `group_document.go` discards the
 provider's URL for exactly this reason.
@@ -111,6 +108,12 @@ if err := db.Delete(&doc).Error; err != nil { ... }
 ```
 
 For Postgres-stored files, deleting (or soft-deleting) the row is the delete.
+
+## Accepting an image's URL
+
+When a member's request names an image, as an announcement or a note does, refuse
+any that `isUploadedImage` doesn't recognize: a picture on another site tells that
+site who opened the page.
 
 ## Validation (`internal/upload/validation.go`)
 
@@ -142,9 +145,9 @@ Routes accepting large bodies raise the per-route body limit in
 | `internal/handlers/group_document.go` | Group documents — **reference pattern** |
 | `internal/handlers/script.go` | Script files (same column set as group documents) |
 | `internal/handlers/animal_document.go` | Per-animal protocol documents |
-| `internal/handlers/animal_image.go` | Gallery images: resize, upload, delete, profile picture (see inconsistency above) |
+| `internal/handlers/animal_image.go` | Gallery images: resize, upload, delete, profile picture |
 | `internal/handlers/animal_video.go` | Videos + thumbnails (Azure only) |
-| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo`; `serveBlob` streams a blob with Range support |
+| `internal/handlers/animal_upload.go` | `ServeImage` / `ServeVideo`; `serveBlob` streams a blob with Range support. `UploadAnimalImageSimple` is for any signed-in user, `UploadGroupImage` (`group.go`) for site admins and `UploadProtocolImage` (`protocol.go`) for group admins. All three use `uploadUnlinkedImage`, whose images belong to no animal: `maintenance.CleanupOrphanedImages` deletes those, except the ones of an announcement, a note, a group or a protocol and the site's hero image. Another use needs an exception there |
 | `internal/handlers/settings.go` | Site hero image |
 
 ## Key files

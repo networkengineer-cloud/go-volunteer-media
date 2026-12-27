@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useRef, useState } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
+import { useAuth } from '../hooks/useAuth';
+import { FIELD_LIMITS, getCurrentTime, useSessionForm } from '../hooks/useSessionForm';
 import './SessionReportForm.css';
 
 interface SessionReportFormProps {
@@ -11,27 +13,7 @@ interface SessionReportFormProps {
   onCancelEdit?: () => void;
 }
 
-type FormMode = 'quick' | 'structured';
-
-const FIELD_LIMITS = {
-  session_goal: 200,
-  session_outcome: 2000,
-  behavior_notes: 1000,
-  medical_notes: 1000,
-  other_notes: 1000,
-} as const;
-
-const getTodayDate = (): string => {
-  const d = new Date();
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-};
-
-const getCurrentTime = (): string => {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-};
-
-const SessionReportForm: React.FC<SessionReportFormProps> = ({
+const OnePersonsForm: React.FC<SessionReportFormProps> = ({
   animalId,
   availableTags,
   onSubmit,
@@ -39,35 +21,22 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   editingComment,
   onCancelEdit,
 }) => {
-  const isEditMode = !!editingComment;
-  const [mode, setMode] = useState<FormMode>('structured');
-  const [commentText, setCommentText] = useState('');
-  const [commentImage, setCommentImage] = useState('');
-  const [selectedTags, setSelectedTags] = useState<number[]>([]);
-  
-  // Structured session fields
-  const [sessionGoal, setSessionGoal] = useState('');
-  const [sessionOutcome, setSessionOutcome] = useState('');
-  const [behaviorNotes, setBehaviorNotes] = useState('');
-  const [medicalNotes, setMedicalNotes] = useState('');
-  const [sessionRating, setSessionRating] = useState<number>(0);
-  const [otherNotes, setOtherNotes] = useState('');
-  const [sessionDate, setSessionDate] = useState<string>(getTodayDate);
-  const [sessionStartTime, setSessionStartTime] = useState('');
-  const [sessionEndTime, setSessionEndTime] = useState('');
-  const [draftSaved, setDraftSaved] = useState(false);
-  const [showRestoreDraft, setShowRestoreDraft] = useState(false);
-  
-  // Track which tags were auto-applied vs manually selected
-  const [autoAppliedTags, setAutoAppliedTags] = useState<number[]>([]);
-
-  const customTags = useMemo(() => availableTags.filter(t => !t.is_system), [availableTags]);
+  const {
+    isEditMode, mode, handleModeToggle, tab: desktopTab, setTab: setDesktopTab,
+    commentText, setCommentText, commentImage, setCommentImage,
+    sessionGoal, setSessionGoal, sessionOutcome, setSessionOutcome,
+    behaviorNotes, setBehaviorNotes, medicalNotes, setMedicalNotes,
+    sessionRating, setSessionRating, otherNotes, setOtherNotes,
+    sessionDate, setSessionDate, sessionStartTime, setSessionStartTime, sessionEndTime, setSessionEndTime,
+    customTags, selectedTags, setSelectedTags, manuallySelectedTags, findTagByType,
+    draftSaved, offeredDraft, handleRestoreDraft, handleDismissDraft,
+    handleSubmit, isFormValid, isDirty,
+  } = useSessionForm({ animalId, availableTags, onSubmit, editingComment });
 
   // Mobile accordion state
   const [expandedSection, setExpandedSection] = useState<'timing' | 'goals' | 'concerns' | 'rating' | null>('timing');
 
-  // Desktop tab state
-  const [desktopTab, setDesktopTab] = useState<'session' | 'escalations'>('session');
+  // Desktop tabs
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const tabOrder: Array<'session' | 'escalations'> = ['session', 'escalations'];
 
@@ -83,313 +52,6 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     tabRefs.current[next]?.focus();
   };
 
-  // Use refs to access current state in interval callback
-  const stateRef = useRef({
-    mode,
-    sessionGoal,
-    sessionOutcome,
-    behaviorNotes,
-    medicalNotes,
-    sessionRating,
-    otherNotes,
-    sessionDate,
-    sessionStartTime,
-    sessionEndTime,
-  });
-
-  // Update ref whenever state changes
-  useEffect(() => {
-    stateRef.current = {
-      mode,
-      sessionGoal,
-      sessionOutcome,
-      behaviorNotes,
-      medicalNotes,
-      sessionRating,
-      otherNotes,
-      sessionDate,
-      sessionStartTime,
-      sessionEndTime,
-    };
-  }, [mode, sessionGoal, sessionOutcome, behaviorNotes, medicalNotes, sessionRating, otherNotes, sessionDate, sessionStartTime, sessionEndTime]);
-
-  // Draft management helper functions
-  const getDraftKey = () => `session_draft_${animalId}`;
-
-  const saveDraft = () => {
-    const state = stateRef.current;
-    if (state.mode !== 'structured') return; // Only save drafts for structured mode
-    
-    const draft = {
-      sessionGoal: state.sessionGoal,
-      sessionOutcome: state.sessionOutcome,
-      behaviorNotes: state.behaviorNotes,
-      medicalNotes: state.medicalNotes,
-      sessionRating: state.sessionRating,
-      otherNotes: state.otherNotes,
-      sessionDate: state.sessionDate,
-      sessionStartTime: state.sessionStartTime,
-      sessionEndTime: state.sessionEndTime,
-      savedAt: new Date().toISOString(),
-    };
-    
-    // Only save if there's actual content
-    const hasContent = state.sessionGoal || state.sessionOutcome || state.behaviorNotes || 
-                       state.medicalNotes || state.sessionRating > 0 || state.otherNotes ||
-                       state.sessionStartTime || state.sessionEndTime;
-    if (hasContent) {
-      localStorage.setItem(getDraftKey(), JSON.stringify(draft));
-      setDraftSaved(true);
-      setTimeout(() => setDraftSaved(false), 2000); // Hide indicator after 2s
-    }
-  };
-
-  const restoreDraft = () => {
-    const saved = localStorage.getItem(getDraftKey());
-    if (!saved) return null;
-    
-    try {
-      return JSON.parse(saved);
-    } catch {
-      return null;
-    }
-  };
-
-  const clearDraft = () => {
-    localStorage.removeItem(getDraftKey());
-  };
-
-  // On mount, check for existing draft (but skip in edit mode)
-  useEffect(() => {
-    if (isEditMode) return; // Don't restore drafts when editing
-    
-    const draft = restoreDraft();
-    if (draft) {
-      setShowRestoreDraft(true);
-    }
-  }, [isEditMode]);
-
-  // Pre-fill form when editingComment changes
-  useEffect(() => {
-    if (!editingComment) return;
-    
-    // Pre-fill tags
-    setSelectedTags(editingComment.tags?.map(t => t.id) || []);
-    
-    // Pre-fill image
-    setCommentImage(editingComment.image_url || '');
-    
-    // Check if this is a structured session report or a quick comment
-    if (editingComment.metadata) {
-      // Structured session report
-      setMode('structured');
-      setDesktopTab(editingComment.metadata.behavior_notes || editingComment.metadata.medical_notes ? 'escalations' : 'session');
-      setSessionGoal(editingComment.metadata.session_goal || '');
-      setSessionOutcome(editingComment.metadata.session_outcome || '');
-      setBehaviorNotes(editingComment.metadata.behavior_notes || '');
-      setMedicalNotes(editingComment.metadata.medical_notes || '');
-      setSessionRating(editingComment.metadata.session_rating || 0);
-      setOtherNotes(editingComment.metadata.other_notes || '');
-      setSessionDate(editingComment.metadata.session_date || '');
-      setSessionStartTime(editingComment.metadata.session_start_time || '');
-      setSessionEndTime(editingComment.metadata.session_end_time || '');
-      setCommentText('');
-    } else {
-      // Quick comment
-      setMode('quick');
-      setCommentText(editingComment.content || '');
-      setSessionGoal('');
-      setSessionOutcome('');
-      setBehaviorNotes('');
-      setMedicalNotes('');
-      setSessionRating(0);
-      setOtherNotes('');
-    }
-  }, [editingComment]);
-
-  // Auto-save draft every 30 seconds - using callback to access current state (skip in edit mode)
-  useEffect(() => {
-    if (mode !== 'structured' || isEditMode) return;
-    
-    const interval = setInterval(() => {
-      saveDraft();
-    }, 30000); // 30 seconds
-    
-    return () => clearInterval(interval);
-  }, [mode, isEditMode]); // Only depend on mode and isEditMode, saveDraft uses ref for current values
-
-  const handleRestoreDraft = () => {
-    const draft = restoreDraft();
-    if (draft) {
-      setMode('structured');
-      setSessionGoal(draft.sessionGoal || '');
-      setSessionOutcome(draft.sessionOutcome || '');
-      setBehaviorNotes(draft.behaviorNotes || '');
-      setMedicalNotes(draft.medicalNotes || '');
-      setSessionRating(draft.sessionRating || 0);
-      setOtherNotes(draft.otherNotes || '');
-      setSessionDate(draft.sessionDate || getTodayDate());
-      setSessionStartTime(draft.sessionStartTime || '');
-      setSessionEndTime(draft.sessionEndTime || '');
-      setShowRestoreDraft(false);
-    }
-  };
-
-  const handleDismissDraft = () => {
-    clearDraft();
-    setShowRestoreDraft(false);
-  };
-
-  // Auto-tag logic
-  useEffect(() => {
-    const behaviorTag = findTagByType(availableTags, 'behavior');
-    const medicalTag = findTagByType(availableTags, 'medical');
-    
-    const newTags = [...selectedTags];
-    const newAutoAppliedTags = [...autoAppliedTags];
-    
-    // Auto-select behavior tag if behavior notes have content
-    if (behaviorNotes.trim() && behaviorTag && !newTags.includes(behaviorTag.id)) {
-      newTags.push(behaviorTag.id);
-      newAutoAppliedTags.push(behaviorTag.id);
-    } else if (!behaviorNotes.trim() && behaviorTag && newTags.includes(behaviorTag.id)) {
-      // Only remove behavior tag if it was auto-applied (not manually selected)
-      if (autoAppliedTags.includes(behaviorTag.id)) {
-        const index = newTags.indexOf(behaviorTag.id);
-        if (index > -1) {
-          newTags.splice(index, 1);
-        }
-        const autoIndex = newAutoAppliedTags.indexOf(behaviorTag.id);
-        if (autoIndex > -1) {
-          newAutoAppliedTags.splice(autoIndex, 1);
-        }
-      }
-    }
-    
-    // Auto-select medical tag if medical notes have content
-    if (medicalNotes.trim() && medicalTag && !newTags.includes(medicalTag.id)) {
-      newTags.push(medicalTag.id);
-      newAutoAppliedTags.push(medicalTag.id);
-    } else if (!medicalNotes.trim() && medicalTag && newTags.includes(medicalTag.id)) {
-      // Only remove medical tag if it was auto-applied (not manually selected)
-      if (autoAppliedTags.includes(medicalTag.id)) {
-        const index = newTags.indexOf(medicalTag.id);
-        if (index > -1) {
-          newTags.splice(index, 1);
-        }
-        const autoIndex = newAutoAppliedTags.indexOf(medicalTag.id);
-        if (autoIndex > -1) {
-          newAutoAppliedTags.splice(autoIndex, 1);
-        }
-      }
-    }
-    
-    if (newTags.length !== selectedTags.length || !newTags.every((id, i) => id === selectedTags[i])) {
-      setSelectedTags(newTags);
-    }
-    if (newAutoAppliedTags.length !== autoAppliedTags.length || !newAutoAppliedTags.every((id, i) => id === autoAppliedTags[i])) {
-      setAutoAppliedTags(newAutoAppliedTags);
-    }
-  }, [behaviorNotes, medicalNotes, availableTags]);
-
-  // Drop any selected tag IDs that no longer exist in availableTags
-  useEffect(() => {
-    const validIds = new Set(availableTags.map(t => t.id));
-    setSelectedTags(prev => prev.filter(id => validIds.has(id)));
-  }, [availableTags]);
-
-  const findTagByType = (tags: CommentTag[], type: 'behavior' | 'medical'): CommentTag | null => {
-    // 1. First, try exact name match (case-insensitive)
-    const byName = tags.find(t => t.name.toLowerCase() === type.toLowerCase());
-    if (byName) return byName;
-    
-    // 2. Fallback: look for system tags with matching names
-    const systemTag = tags.find(t => t.is_system && t.name.toLowerCase().includes(type));
-    if (systemTag) return systemTag;
-    
-    // 3. No matching tag found
-    return null;
-  };
-
-  const handleModeToggle = () => {
-    setMode(mode === 'quick' ? 'structured' : 'quick');
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    let content = '';
-    let metadata: SessionMetadata | undefined;
-    
-    if (mode === 'quick') {
-      content = commentText.trim();
-    } else {
-      // Build structured content from all fields
-      const parts: string[] = [];
-      
-      if (sessionGoal.trim()) {
-        parts.push(`**Session Goal:** ${sessionGoal.trim()}`);
-      }
-      if (sessionOutcome.trim()) {
-        parts.push(`**Session Outcome:** ${sessionOutcome.trim()}`);
-      }
-      if (behaviorNotes.trim()) {
-        parts.push(`**Behavior:** ${behaviorNotes.trim()}`);
-      }
-      if (medicalNotes.trim()) {
-        parts.push(`**Medical:** ${medicalNotes.trim()}`);
-      }
-      if (otherNotes.trim()) {
-        parts.push(`**Other Notes:** ${otherNotes.trim()}`);
-      }
-      
-      content = parts.join('\n\n');
-      
-      // Only include metadata if at least one field has content
-      if (sessionGoal || sessionOutcome || behaviorNotes || medicalNotes || sessionRating > 0 || otherNotes || sessionStartTime || sessionEndTime) {
-        metadata = {
-          session_goal: sessionGoal.trim() || undefined,
-          session_outcome: sessionOutcome.trim() || undefined,
-          behavior_notes: behaviorNotes.trim() || undefined,
-          medical_notes: medicalNotes.trim() || undefined,
-          session_rating: sessionRating > 0 ? sessionRating : undefined,
-          other_notes: otherNotes.trim() || undefined,
-          session_date: sessionDate || undefined,
-          session_start_time: sessionStartTime || undefined,
-          session_end_time: sessionEndTime || undefined,
-        };
-      }
-    }
-    
-    if (!content && !commentImage) {
-      return; // Nothing to submit
-    }
-    
-    await onSubmit(content, commentImage, selectedTags, metadata);
-    
-    // Clear draft on successful submission (but only if not editing)
-    if (!isEditMode) {
-      clearDraft();
-    }
-    
-    // Reset form (but only if not editing - parent will handle state cleanup)
-    if (!isEditMode) {
-      setCommentText('');
-      setCommentImage('');
-      setSelectedTags([]);
-      setSessionGoal('');
-      setSessionOutcome('');
-      setBehaviorNotes('');
-      setMedicalNotes('');
-      setSessionRating(0);
-      setOtherNotes('');
-      setSessionDate(getTodayDate());
-      setSessionStartTime('');
-      setSessionEndTime('');
-      setDesktopTab('session');
-    }
-  };
-
   const getRatingEmoji = (rating: number): string => {
     const emojis = ['', '😟', '😕', '😐', '🙂', '😄'];
     return emojis[rating] || '';
@@ -398,21 +60,6 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
   const getRatingLabel = (rating: number): string => {
     const labels = ['', 'Poor', 'Fair', 'Okay', 'Good', 'Great'];
     return labels[rating] || '';
-  };
-
-  const isFormValid = (): boolean => {
-    if (mode === 'quick') {
-      return commentText.trim().length > 0 || commentImage.length > 0;
-    } else {
-      // At least one field should have content for structured mode
-      return sessionGoal.trim().length > 0 ||
-        sessionOutcome.trim().length > 0 ||
-        behaviorNotes.trim().length > 0 ||
-        medicalNotes.trim().length > 0 ||
-        otherNotes.trim().length > 0 ||
-        sessionRating > 0 ||
-        commentImage.length > 0;
-    }
   };
 
   const toggleSection = (section: 'timing' | 'goals' | 'concerns' | 'rating') => {
@@ -433,19 +80,17 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     return count;
   };
 
-  const manuallySelectedTags = useMemo(
-    () => selectedTags.filter(id => !autoAppliedTags.includes(id)),
-    [selectedTags, autoAppliedTags],
-  );
-
   return (
     <form onSubmit={handleSubmit} className="session-report-form">
       {/* Draft Restore Prompt */}
-      {showRestoreDraft && (
+      {offeredDraft && (
         <div className="draft-restore-prompt" role="alert">
           <div className="draft-prompt-content">
             <span className="draft-icon">📝</span>
-            <span className="draft-text">You have an unsaved draft from a previous session.</span>
+            <span className="draft-text">
+              You have an unsaved draft from a previous session.
+              {isDirty() && ' Restoring it replaces what you entered now.'}
+            </span>
           </div>
           <div className="draft-prompt-actions">
             <button
@@ -1120,5 +765,10 @@ const SessionReportForm: React.FC<SessionReportFormProps> = ({
     </form>
   );
 };
+
+// Starts over for another account, so that nobody goes on with someone else's notes.
+const SessionReportForm: React.FC<SessionReportFormProps> = (props) => (
+  <OnePersonsForm key={useAuth().user?.public_id} {...props} />
+);
 
 export default SessionReportForm;

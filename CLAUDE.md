@@ -93,7 +93,7 @@ checks instead.
 
 Route-level tiers (public, authenticated, `/admin/**` site admin) are
 middleware. Everything group-scoped is decided by the central policy in
-`internal/authz` (roadmap AR-2): handlers call
+`internal/authz`: handlers call
 `callerCan(c, db, authz.<Action>, groupID)` and the policy table maps each
 action to a minimum role (member < group admin < site admin). Never check
 `is_admin` / `is_group_admin` inline. Read the `group-auth-pattern` skill
@@ -103,15 +103,58 @@ before touching authorization.
 
 - `App.tsx` — all ~19 routes, each wrapped in a protection component.
 - `api/client.ts` (~1,200 lines) — the single typed axios client. Reads
-  `localStorage['token']`, redirects to `/login` on 401. Every backend call
+  `localStorage['token']`, redirects to `/login` on 401, which signs out every
+  open tab, so a handler must not answer 401 to a signed-in user's wrong input
+  (a mistyped current password is a 400). Every backend call
   goes through here; add a typed method rather than calling axios directly.
 - `pages/` — one component + one CSS file per screen. `pages/group/` holds the
   scheduling sub-components (`ScheduleTab`, `ScheduleOverview`,
   `NeedsCoverageList`, `RequestCoverageRangeForm`, `scheduleGrid.ts`).
 - `components/` — shared UI (`Modal`, `Toast`, `ConfirmDialog`, `FormField`,
   `ProtocolViewer`/`ProtocolPdfViewer`/`ProtocolDocxViewer`, `VideoUpload`…).
+  A new dialog gets its focus trap, Escape and scroll lock from `hooks/useDialog`.
+- `components/newlook/` — the new look (flag `new-look-toggle`, below).
+  `NewLookShell` replaces `Navigation` and the group page's tab strip: header and
+  bottom nav below 900px, one bar from there up. A new signed-in page needs its
+  title in `PAGE_TITLES` there, or `useShellTitle` when the title is loaded. Its
+  main action goes in `HeaderAction`; there is no Quick Actions bar in this look.
+  `home/HomePage` is the group page's Home there, instead of `GroupPage`'s inline
+  feed, and its filter is in the address (`utils/feedFilters.ts`).
+  `schedule/SchedulePage` is its schedule there, one address per tab
+  (`scheduleTabPath`). Back-to-back hours are one block (`shiftBlocks`), and every
+  change to a shift goes through `HourSheet`. The regular hours are still today's
+  component.
+  `animals/AnimalsPage` is its list of animals there, which loads every animal but
+  the archived ones and filters in the browser (`utils/animalFilters.ts`).
+  Announcements are pages there, which today's look doesn't have:
+  `/groups/:groupId/announcements/new` and `/:id`, in `announcements/`.
+  `animal/AnimalPage` is an animal's page there; `AnimalDetailPage` picks between
+  the two looks. Both looks' forms for a note share `hooks/useSessionForm`
+  (fields, drafts, automatic tags): the new one is `notes/SessionForm`, always in
+  `notes/NoteSheet`.
+  `animalForm/AnimalFormPage` adds and edits an animal there; `pages/AnimalForm`
+  picks between the two looks. The animal is saved first, then its tags, scripts and
+  protocol, each on its own (`saveAnimal.ts`), and what fails can be tried again
+  without the rest. After an answer that got lost, `findOut` looks what the server has
+  before anything is sent again. A change of scripts is applied to a fresh copy, because the
+  server replaces the whole set.
+  `photos/PhotosView` is that page's Photos tab, at the address of today's
+  `PhotoGallery`, which picks between the two looks. Every new photo goes through
+  `photos/picture.ts`, which turns it upright and shrinks it in the browser: the
+  server ignores the EXIF orientation. `photos/uploads.ts` uploads outside the
+  pages, and `photos/keptPhotos.ts` keeps what isn't uploaded yet in IndexedDB. An upload is tried again
+  with the same `uploadKey`, or the photo can be there twice.
+  A photo opens in `photos/PhotoViewer`. A note has all its photos in
+  `image_urls` and the first in `image_url`, which is the only one today's look
+  shows: read them with `noteImages`.
+  A list that loads in pages uses `usePagedList`, which brings
+  Back to the same place.
+  Colors are the `--nl-*` tokens in `src/newLook.css`.
 - `contexts/` — `AuthContext`, `SiteSettingsContext`, `ThemeContext` (light/dark),
   `ToastContext`. Consume via the `hooks/` wrappers (`useAuth`, `useToast`…).
+  Tabs share one login, so `AuthContext` watches the stored token: when another
+  tab signs in as someone else this tab reloads, and when it logs out this tab
+  does too.
 - `utils/`, `types/` — date/animal helpers and shared TS types.
 
 Vite dev server proxies `/api` and `/uploads` to `localhost:8080`.
@@ -144,16 +187,17 @@ CI has two workflows:
 
 - `.github/workflows/pr-checks.yml` runs **automatically on every PR**:
   golangci-lint (`.golangci.yml`, new issues only), ESLint on changed files,
-  `tsc -b`, the `cmd/api` route tests, Semgrep
+  `tsc -b`, all Go tests (with Postgres), Vitest, the Playwright specs that
+  aren't in `frontend/tests/known-broken.txt`, Semgrep
   (custom rules in `tools/semgrep/` + registry rulesets, new findings only),
   govulncheck, OSV-Scanner, Trivy (Terraform/Dockerfiles), actionlint and
   zizmor. Security results land in code scanning. When a review comment
   would repeat a convention from this file, add a Semgrep rule (with a test
   in `tools/semgrep/`) instead.
-- `.github/workflows/test.yml` runs the full suite — backend tests (with a
-  pgvector Postgres service, so `_postgres_test.go` tests run) + coverage
-  thresholds, the frontend build, and E2E. It is triggered manually
-  (`workflow_dispatch`), so run the tests above locally before pushing.
+- `.github/workflows/test.yml` is triggered manually (`workflow_dispatch`): Go
+  tests with the race detector and coverage thresholds, the frontend build, and
+  every Playwright spec. The ones in `known-broken.txt` fail on `main`; the list
+  should only get shorter.
 
 ## Test baseline — read before claiming a regression
 
@@ -204,8 +248,24 @@ when unset; a configured API key alone is not enough. When a feature
 the frontend — that class of bug cost a prod debugging session in #315.
 
 Per-user rollouts use LaunchDarkly through `internal/featureflag`
-(`LAUNCHDARKLY_SDK_KEY`, unset means off). The only flag is `mcp-pilot`: while
-it is off, every route in `internal/mcpserver` must be a 404.
+(`LAUNCHDARKLY_SDK_KEY`, unset means off). The browser never contacts
+LaunchDarkly: there is no React SDK, client-side ID or CSP entry, so report a
+flag the frontend needs through an API response. The flags:
+
+- `mcp-pilot`: while it is off, every route in `internal/mcpserver` must be a 404.
+- `new-look-toggle`: `GET /api/me` returns it as `new_look_available`, which
+  shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
+  gate. The switch is stored per device under the user's `public_id`
+  (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
+  group's Home, its schedule, its animals, an animal's page and photos,
+  adding and editing an animal, and announcements; the other pages are today's.
+  Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
+  the flag off also ends it for people who opted in, and which re-renders when
+  the switch changes.
+  Flag changes are not live. The switch picks them up when someone opens
+  Settings, which fetches `/api/me` itself. `useAuth()`'s `user` is not
+  refetched then, so `useNewLook()` picks them up only on a page reload or the
+  next login.
 
 Optional integrations degrade rather than fail: no `VOYAGE_API_KEY` → search is
 keyword-only; no email config → password reset and notifications are disabled;
@@ -216,7 +276,11 @@ no OTLP endpoint → telemetry is a no-op.
 - `frontend/src/pages/GroupPage.tsx` is ~1,900 lines and renders the group
   activity feed **inline**. Cards for a new activity type are added there, in
   the `activity.type` switch — not in a component. An unrendered type silently
-  falls through to `<p>{activity.content}</p>`, which is empty (#318).
+  falls through to `<p>{activity.content}</p>`, which is empty (#318). The new
+  look's Home has its own switch: `card` in `components/newlook/home/HomePage.tsx`.
+- The group page's tab is its `?view=` address (`utils/groupView.ts`), not state:
+  link with `groupViewPath`, and add a tab to `resolveGroupView`. A tab the
+  person or group doesn't have shows Home.
 - `frontend/src/pages/GroupPage.css` is ~1,800 lines.
 - `internal/models/models.go` is one file for every model — grep it, don't
   expect per-model files.
@@ -230,11 +294,12 @@ no OTLP endpoint → telemetry is a no-op.
 - `ROADMAP.md` is Product-Owner-owned — never edit it. When a feature is
   done, suggest the user run `/roadmap-update`, which files the issue for the
   Product Owner.
-- Do not create summary/status/assessment `.md` files. See
-  `.github/instructions/development-workflow.instructions.md`.
+- Do not create summary/status/assessment `.md` files.
 - `docs/superpowers/` is gitignored — never force-add plan or spec files.
-- Other standing guidance lives in `.github/instructions/` (Go, React, Docker,
-  workflow, roadmap communication).
+- `.github/copilot-instructions.md` and
+  `.github/instructions/development-workflow.instructions.md` are what Copilot
+  reads. They point here and to the skills: put new guidance in this file or a
+  skill, not there.
 
 ## Reference docs
 

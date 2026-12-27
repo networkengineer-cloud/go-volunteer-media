@@ -13,6 +13,7 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/email"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/groupme"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/shelterclock"
 	"gorm.io/gorm"
 )
 
@@ -2421,6 +2422,28 @@ func TestSendCoverageReminder(t *testing.T) {
 		}
 	})
 
+	t.Run("leaves out the requests of deleted accounts", func(t *testing.T) {
+		db := SetupTestDB(t)
+		requester, other, group := setupCoverageTestGroup(t, db)
+		siteAdmin := CreateTestUser(t, db, "admin", "admin@example.com", "password123", true)
+		date, _ := time.Parse("2006-01-02", nextWeekday(time.Tuesday))
+		createOpenCoverageRequest(t, db, group.ID, requester.ID, 2, 10, date)
+		createOpenCoverageRequest(t, db, group.ID, other.ID, 2, 11, date)
+		if err := db.Delete(other).Error; err != nil {
+			t.Fatalf("Failed to delete the requester: %v", err)
+		}
+
+		w := performSendCoverageReminder(db, nil, siteAdmin.ID, true, group.ID)
+
+		var resp sendCoverageReminderResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("Failed to unmarshal response: %v", err)
+		}
+		if w.Code != http.StatusOK || resp.RequestCount != 1 {
+			t.Fatalf("Expected 200 about 1 request, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+
 	t.Run("site admin can also trigger a reminder", func(t *testing.T) {
 		t.Setenv("SCHEDULE_EMAIL_NOTIFICATIONS_ENABLED", "true")
 		db := SetupTestDB(t)
@@ -2971,6 +2994,56 @@ func TestCoverageRequests_AreBounded(t *testing.T) {
 	db.Model(&models.ShiftCoverageRequest{}).Where("hour = 9").Limit(1).Update("status", models.CoverageRequestCancelled)
 	if w := performCreateCoverageRequest(db, requester.ID, false, group.ID, next); w.Code != http.StatusCreated {
 		t.Errorf("after cancelling: got %d, want 201: %s", w.Code, w.Body)
+	}
+}
+
+func TestReopenCoverageRequest_ByRequesterOnceClaimantIsDeleted(t *testing.T) {
+	db := SetupTestDB(t)
+	requester, claimant, group := setupCoverageTestGroup(t, db)
+	bystander := CreateTestUser(t, db, "bystander", "bystander@example.com", "password123", false)
+	AddUserToGroupWithAdmin(t, db, bystander.ID, group.ID, false)
+	date, _ := time.Parse("2006-01-02", nextWeekday(time.Tuesday))
+	row := createOpenCoverageRequest(t, db, group.ID, requester.ID, 2, 10, date)
+	if w := performClaimCoverageRequest(db, claimant.ID, group.ID, row.ID); w.Code != http.StatusOK {
+		t.Fatalf("claim: got %d: %s", w.Code, w.Body)
+	}
+	reopen := func(callerID uint) int {
+		return performReopenCoverageRequest(db, callerID, false, group.ID, row.ID).Code
+	}
+
+	if got := reopen(requester.ID); got != http.StatusForbidden {
+		t.Errorf("the requester while someone covers: got %d, want 403", got)
+	}
+	if err := db.Delete(claimant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := reopen(bystander.ID); got != http.StatusForbidden {
+		t.Errorf("another member: got %d, want 403", got)
+	}
+	if got := reopen(requester.ID); got != http.StatusOK {
+		t.Fatalf("the requester once the claimant is gone: got %d, want 200", got)
+	}
+	var updated models.ShiftCoverageRequest
+	if err := db.First(&updated, row.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != models.CoverageRequestOpen || updated.ClaimedByUserID != nil {
+		t.Errorf("got status %s, claimed by %v", updated.Status, updated.ClaimedByUserID)
+	}
+}
+
+func TestReopenCoverageRequest_PastDay(t *testing.T) {
+	db := SetupTestDB(t)
+	requester, claimant, group := setupCoverageTestGroup(t, db)
+	today := shelterclock.Today(shelterclock.Location(db))
+	for date, want := range map[time.Time]int{today.AddDate(0, 0, -1): http.StatusConflict, today: http.StatusOK} {
+		row := createOpenCoverageRequest(t, db, group.ID, requester.ID, int(date.Weekday()), 10, date)
+		if err := db.Model(row).Updates(map[string]any{"status": models.CoverageRequestClaimed, "claimed_by_user_id": claimant.ID}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if w := performReopenCoverageRequest(db, claimant.ID, false, group.ID, row.ID); w.Code != want {
+			t.Errorf("%s: got %d, want %d: %s", date.Format("2006-01-02"), w.Code, want, w.Body)
+		}
 	}
 }
 

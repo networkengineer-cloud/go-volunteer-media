@@ -34,7 +34,7 @@ func escapeSQLWildcards(input string) string {
 	return result
 }
 
-// animalWithCounts extends Animal with photo/video counts for the list endpoint.
+// animalWithCounts extends Animal with photo/video counts.
 type animalWithCounts struct {
 	models.Animal
 	ImageCount int `json:"image_count"`
@@ -169,7 +169,16 @@ func GetAnimal(db *gorm.DB) gin.HandlerFunc {
 			animal.BQIncidents = slices.DeleteFunc(history, func(b models.AnimalBQIncident) bool { return b.ID == ongoing })
 		}
 
-		c.JSON(http.StatusOK, animal)
+		// Best-effort: without them the page still renders.
+		var images, videos int64
+		if err := db.Model(&models.AnimalImage{}).Where("animal_id = ?", animal.ID).Count(&images).Error; err != nil {
+			log.Printf("GetAnimal: failed to count photos: %v", err)
+		}
+		if err := db.Model(&models.AnimalVideo{}).Where("animal_id = ?", animal.ID).Count(&videos).Error; err != nil {
+			log.Printf("GetAnimal: failed to count videos: %v", err)
+		}
+
+		c.JSON(http.StatusOK, animalWithCounts{Animal: animal, ImageCount: int(images), VideoCount: int(videos)})
 	}
 }
 

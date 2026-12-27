@@ -136,6 +136,7 @@ The application creates three default groups on first run:
 
 ### Updates
 - `GET /api/groups/:groupId/updates` - Get all updates for a group
+- `GET /api/groups/:groupId/updates/:updateId` - Get one update
 - `POST /api/groups/:groupId/updates` - Create new update
 
 ### Schedule (groups with scheduling enabled)
@@ -211,6 +212,27 @@ It stays off, with every route a 404, until you do this for an environment:
 
 [docs/MCP.md](docs/MCP.md) has each step in detail, including how to find your
 `public_id` and how to switch it off again.
+
+### Offering the "Try the new look" switch (optional)
+
+The switch in Settings stays hidden until you do this for an environment. Turning
+it on gives that person, on that device, the new navigation: a bottom bar on
+phones, one top bar on desktop. The pages themselves are redesigned later.
+
+1. In LaunchDarkly, create the boolean flag `new-look-toggle`. In the
+   environment, add an individual target for each person (context kind `user`,
+   key their `public_id`) serving **true**, set the default rule to **false**
+   and turn targeting **on**. [docs/MCP.md](docs/MCP.md#setup) explains how to
+   find a `public_id`.
+2. If the environment doesn't have it yet, add its server-side SDK key to the
+   HCP Terraform workspace as the sensitive variable `launchdarkly_sdk_key`,
+   then plan and apply.
+3. Open Settings as a targeted person. "Try the new look" is there; for
+   everyone else it isn't.
+
+The switch appears or goes when someone next opens Settings or reloads the page,
+not live. To take the switch and the new look away from everyone, turn the flag
+off.
 
 ## Monitoring (Grafana Cloud)
 

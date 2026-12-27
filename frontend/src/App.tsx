@@ -5,8 +5,13 @@ import { SiteSettingsProvider } from './contexts/SiteSettingsContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { useAuth } from './hooks/useAuth';
 import { ToastProvider } from './contexts/ToastContext';
+import { ShellHeaderProvider } from './contexts/ShellHeaderContext';
+import { useNewLook } from './hooks/useNewLook';
 import { groupsApi } from './api/client';
 import Navigation from './components/Navigation';
+import NewLookShell from './components/newlook/NewLookShell';
+import AnnouncementPage from './components/newlook/announcements/AnnouncementPage';
+import NewAnnouncementPage from './components/newlook/announcements/NewAnnouncementPage';
 import LoadingSpinner from './components/LoadingSpinner';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -27,24 +32,33 @@ import UserProfilePage from './pages/UserProfilePage';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminApiTokensPage from './pages/AdminApiTokensPage';
 import AuthorizeClaudePage from './pages/AuthorizeClaudePage';
+import { groupViewPath } from './utils/groupView';
+import { sessionHasExpired } from './utils/sessionToken';
 import './App.css';
+
+// Goes to the login page. If the session expired, it says so and login comes back
+// here, as when this tab makes the refused request itself (api/client.ts).
+const ToLogin: React.FC<{ comeBack?: boolean }> = ({ comeBack = false }) => {
+  const { pathname, search } = useLocation();
+  const [from] = useState(pathname + search);
+  const [expired] = useState(sessionHasExpired);
+  useEffect(() => {
+    if (expired || comeBack) sessionStorage.setItem('redirectAfterLogin', from);
+  }, [expired, comeBack, from]);
+  return <Navigate to={expired ? '/login?expired=true' : '/login'} />;
+};
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+  return isAuthenticated ? <>{children}</> : <ToLogin />;
 };
 
-// Like PrivateRoute, but comes back to this page (with its query) after login.
+// Like PrivateRoute, but always comes back to this page (with its query) after login.
 const ReturnAfterLoginRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
-  const { pathname, search } = useLocation();
-  const needsLogin = !isLoading && !isAuthenticated;
-  useEffect(() => {
-    if (needsLogin) sessionStorage.setItem('redirectAfterLogin', pathname + search);
-  }, [needsLogin, pathname, search]);
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+  return isAuthenticated ? <>{children}</> : <ToLogin comeBack />;
 };
 
 // Leaves the login page: back to the page that needed the login, if any.
@@ -63,7 +77,7 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isAdmin, isLoading } = useAuth();
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (!isAuthenticated) return <ToLogin />;
   if (!isAdmin) return <Navigate to="/dashboard" />;
   return <>{children}</>;
 };
@@ -98,7 +112,7 @@ const GroupAdminRouteInner: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [groupId, isAdmin]);
 
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (!isAuthenticated) return <ToLogin />;
   if (hasAccess === null) return <LoadingSpinner label="Loading" />;
   if (!hasAccess) return <Navigate to="/dashboard" />;
   return <>{children}</>;
@@ -115,9 +129,28 @@ const UsersRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isGroupAdmin = isAuthenticated && user ? (user.is_group_admin || false) : false;
 
   if (isLoading) return <LoadingSpinner label="Loading" />;
-  if (!isAuthenticated) return <Navigate to="/login" />;
+  if (!isAuthenticated) return <ToLogin />;
   if (!isAdmin && !isGroupAdmin) return <Navigate to="/dashboard" />;
   return <>{children}</>;
+};
+
+// For pages that only the new look has. Today's look shows the group's feed.
+const NewLookOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { groupId = '' } = useParams();
+  return useNewLook() ? <>{children}</> : <Navigate to={groupViewPath(groupId, 'activity')} replace />;
+};
+
+// What surrounds every page: today's navigation bar, or the new look's shell.
+const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const newLook = useNewLook();
+  return (
+    <>
+      {newLook ? <NewLookShell /> : <Navigation />}
+      <main id="main-content" role="main" className={newLook ? 'nl-main' : undefined}>
+        {children}
+      </main>
+    </>
+  );
 };
 
 function App() {
@@ -127,9 +160,9 @@ function App() {
         <SiteSettingsProvider>
           <AuthProvider>
             <ToastProvider>
-              <Navigation />
-              <main id="main-content" role="main">
-                <Routes>
+              <ShellHeaderProvider>
+                <Frame>
+                  <Routes>
           <Route
             path="/"
             element={
@@ -176,6 +209,26 @@ function App() {
               <PrivateRoute>
                 <GroupPage />
               </PrivateRoute>
+            }
+          />
+          <Route
+            path="/groups/:groupId/announcements/new"
+            element={
+              <GroupAdminRoute>
+                <NewLookOnly>
+                  <NewAnnouncementPage />
+                </NewLookOnly>
+              </GroupAdminRoute>
+            }
+          />
+          <Route
+            path="/groups/:groupId/announcements/:id"
+            element={
+              <ReturnAfterLoginRoute>
+                <NewLookOnly>
+                  <AnnouncementPage />
+                </NewLookOnly>
+              </ReturnAfterLoginRoute>
             }
           />
           <Route
@@ -294,8 +347,9 @@ function App() {
               </UsersRoute>
             }
           />
-                </Routes>
-              </main>
+                  </Routes>
+                </Frame>
+              </ShellHeaderProvider>
             </ToastProvider>
           </AuthProvider>
         </SiteSettingsProvider>

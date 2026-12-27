@@ -1,0 +1,647 @@
+/*
+ * An animal's page in the new look. .nl-animal outranks index.css, which styles
+ * all buttons, links, inputs and headings.
+ */
+.nl-animal {
+  box-sizing: border-box;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-animal__columns {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nl-animal p {
+  margin: 0;
+}
+
+.nl-animal .nl-animal__text {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-animal .nl-animal__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+/* --- Profile: a photo beside a few lines on phones --- */
+
+.nl-animal__profile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nl-animal__who {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.nl-animal .nl-animal__photo {
+  display: flex;
+  grid-row: span 2;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  background: var(--nl-line);
+  border-radius: 16px;
+  color: var(--nl-text-secondary);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.nl-animal button.nl-animal__photo {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+}
+
+.nl-animal button.nl-animal__photo:disabled {
+  cursor: default;
+}
+
+.nl-animal button.nl-animal__photo:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-animal .nl-animal__photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The header above has the name. This one is for screen readers. */
+.nl-animal .nl-animal__name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nl-animal__facts {
+  align-self: end;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+.nl-animal__at-shelter {
+  display: none;
+}
+
+.nl-animal .nl-animal__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* --- Past quarantines: background, so never in the warning's colors --- */
+
+.nl-animal .nl-past-quarantine__line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--nl-text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.nl-animal .nl-past-quarantine__line svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--nl-text-secondary);
+}
+
+/* Tall enough to tap, without the room that would take. */
+.nl-animal button.nl-past-quarantine {
+  justify-self: start;
+  min-width: 0;
+  margin: -10px 0 -12px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+}
+
+.nl-animal button.nl-past-quarantine:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: -2px;
+}
+
+.nl-animal .nl-past-quarantine--fold {
+  margin-top: 4px;
+  background: var(--nl-page);
+  border: 1px solid var(--nl-line);
+  border-radius: 12px;
+}
+
+.nl-animal .nl-past-quarantine--fold summary {
+  padding: 0 12px;
+  border-radius: 12px;
+  list-style: none;
+}
+
+.nl-animal .nl-past-quarantine--fold summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Down while closed, up while open. */
+.nl-animal .nl-past-quarantine--fold summary svg:last-child {
+  margin-left: auto;
+  transform: rotate(90deg);
+}
+
+.nl-animal .nl-past-quarantine--fold[open] summary svg:last-child {
+  transform: rotate(-90deg);
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.45;
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__list strong {
+  color: var(--nl-heading);
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__note {
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+}
+
+:is(.nl-animal, .nl-sheet) .nl-past-quarantine__details {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-animal .nl-past-quarantine__list {
+  padding: 2px 12px 12px;
+  font-size: 13px;
+}
+
+.nl-sheet .nl-past-quarantine__list {
+  padding: 12px 0;
+  color: var(--nl-text);
+  font-size: 15px;
+}
+
+.nl-sheet .nl-past-quarantine__intro,
+.nl-sheet .nl-past-quarantine__outro {
+  margin: 0;
+  color: var(--nl-text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.nl-sheet .nl-past-quarantine__outro {
+  font-size: 13px;
+}
+
+/* The line is a third row beside the photo. */
+@media (max-width: 899px) {
+  .nl-animal .nl-animal__who:has(.nl-past-quarantine) .nl-animal__photo {
+    grid-row: span 3;
+  }
+}
+
+/* --- A new animal without the scripts picked for it --- */
+
+.nl-animal .nl-animal__unsaved {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: center;
+  background: var(--nl-okay-bg);
+  border-color: transparent;
+  color: var(--nl-okay-text);
+}
+
+.nl-animal .nl-animal__unsaved .nl-button {
+  grid-column: 2;
+  justify-self: start;
+  border-color: currentColor;
+  color: inherit;
+}
+
+/* --- Bite quarantine --- */
+
+.nl-animal .nl-quarantine {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--nl-danger-bg);
+  border: 2px solid var(--nl-danger-border);
+  border-radius: 14px;
+  color: var(--nl-poor-text);
+  line-height: 1.35;
+}
+
+.nl-animal .nl-quarantine .nl-quarantine__title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  color: inherit;
+  font-size: 16px;
+  letter-spacing: normal;
+}
+
+.nl-animal .nl-quarantine svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.nl-animal .nl-quarantine summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -6px 0;
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+  text-decoration: underline;
+}
+
+.nl-animal .nl-quarantine summary::-webkit-details-marker {
+  display: none;
+}
+
+/* --- What the tabs show, one at a time on phones --- */
+
+.nl-animal .nl-animal__tabs {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nl-animal .nl-animal__tabs .nl-tabs__tab {
+  padding: 0 12px;
+}
+
+.nl-animal__details,
+.nl-animal__details section,
+.nl-animal__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nl-animal .nl-animal__details .nl-text-button {
+  align-self: flex-start;
+}
+
+.nl-animal .nl-animal__photos-link {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .nl-animal__columns--notes .nl-animal__details,
+  .nl-animal__columns:not(.nl-animal__columns--notes) .nl-animal__notes,
+  .nl-animal__columns:not(.nl-animal__columns--about) .nl-animal__about,
+  .nl-animal__columns:not(.nl-animal__columns--scripts) .nl-animal__scripts {
+    display: none;
+  }
+}
+
+/* --- Scripts and folds --- */
+
+.nl-animal .nl-files,
+.nl-animal .nl-fold__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-animal .nl-file {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: none;
+  border: 1px solid var(--nl-line);
+  border-radius: 10px;
+  color: var(--nl-heading);
+  font: inherit;
+  text-align: left;
+}
+
+.nl-animal .nl-file:hover {
+  border-color: var(--nl-link);
+}
+
+.nl-animal .nl-file__name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+
+.nl-animal .nl-file__kind {
+  flex: none;
+}
+
+.nl-animal .nl-fold {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-animal .nl-fold summary {
+  min-height: 44px;
+  color: var(--nl-heading);
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 44px;
+}
+
+.nl-animal .nl-fold__count {
+  color: var(--nl-text-secondary);
+}
+
+.nl-animal .nl-fold > :last-child {
+  padding-bottom: 12px;
+}
+
+/* --- Notes --- */
+
+.nl-animal__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-animal .nl-animal__notes-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nl-animal .nl-animal__actions .nl-button {
+  flex: 1;
+  min-height: 48px;
+}
+
+.nl-animal .nl-animal__actions .nl-button:first-of-type {
+  flex: 2;
+}
+
+.nl-animal .nl-animal__actions .nl-button--main {
+  font-size: 15px;
+}
+
+.nl-animal__filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nl-animal .nl-animal__sort {
+  margin-left: auto;
+}
+
+.nl-animal .nl-file:focus-visible,
+.nl-animal summary:focus-visible,
+.nl-animal .nl-another__animal:focus-visible,
+.nl-animal .nl-another__search:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+/* --- The next animal --- */
+
+.nl-animal .nl-another__header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nl-animal .nl-another__header .nl-text-button {
+  flex: none;
+}
+
+.nl-animal .nl-another__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 15px;
+  letter-spacing: normal;
+}
+
+.nl-animal .nl-another__search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-control-border);
+  border-radius: 10px;
+  color: var(--nl-heading);
+  font: inherit;
+  /* Smaller, and iOS zooms in on focus. */
+  font-size: 16px;
+}
+
+.nl-animal .nl-another__animals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 312px;
+  /* Keeps focus outlines from being clipped. */
+  margin: -4px;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.nl-animal .nl-another__animal {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  padding: 6px 10px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 12px;
+  color: var(--nl-heading);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+
+.nl-animal .nl-another__animal--logged {
+  background: none;
+  border-color: var(--nl-saved-border);
+}
+
+.nl-animal .nl-another__name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nl-animal .nl-another__name small {
+  color: var(--nl-link);
+  font-size: 11px;
+}
+
+/* --- Desktop: the profile beside the notes --- */
+
+@media (min-width: 900px) {
+  .nl-animal {
+    padding: 24px 32px;
+  }
+
+  .nl-animal__columns {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 0 24px;
+    align-items: start;
+  }
+
+  .nl-animal .nl-animal__tabs {
+    display: none;
+  }
+
+  /* These two look like one card. */
+  .nl-animal__profile,
+  .nl-animal__details {
+    padding: 18px;
+    background: var(--nl-card);
+    border: 1px solid var(--nl-line);
+  }
+
+  .nl-animal__profile {
+    border-bottom: none;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .nl-animal__details {
+    grid-column: 1;
+    gap: 20px;
+    padding-top: 0;
+    border-top: none;
+    border-radius: 0 0 16px 16px;
+  }
+
+  .nl-animal__notes {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    gap: 14px;
+  }
+
+  .nl-animal__who {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nl-animal .nl-animal__photo {
+    grid-row: auto;
+    width: 100%;
+    height: 225px;
+    border-radius: 12px;
+    font-size: 64px;
+  }
+
+  /* Large enough to show it whole, with bars beside it. */
+  .nl-animal button.nl-animal__photo {
+    background: var(--nl-photo-backdrop);
+  }
+
+  .nl-animal .nl-animal__photo img {
+    object-fit: contain;
+  }
+
+  .nl-animal .nl-animal__name {
+    position: static;
+    width: auto;
+    height: auto;
+    color: var(--nl-heading);
+    clip-path: none;
+    font-size: 26px;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .nl-animal__at-shelter {
+    display: inline;
+  }
+
+  .nl-animal .nl-animal__photos-link {
+    display: inline-flex;
+  }
+
+  .nl-animal__actions {
+    gap: 10px;
+    align-items: center;
+  }
+
+  .nl-animal .nl-animal__notes-title {
+    position: static;
+    flex: 1;
+    width: auto;
+    height: auto;
+    color: var(--nl-heading);
+    clip-path: none;
+    font-size: 20px;
+    letter-spacing: normal;
+  }
+
+  .nl-animal .nl-animal__notes-title span {
+    color: var(--nl-text-secondary);
+    font-weight: 400;
+  }
+
+  .nl-animal .nl-animal__actions .nl-button,
+  .nl-animal .nl-animal__actions .nl-button:first-of-type {
+    flex: none;
+    padding: 0 18px;
+  }
+}

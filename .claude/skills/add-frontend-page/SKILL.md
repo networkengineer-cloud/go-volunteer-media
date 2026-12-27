@@ -1,6 +1,6 @@
 ---
 name: add-frontend-page
-description: Add a new page or major feature to the React frontend of go-volunteer-media. Covers creating the page component and CSS, adding the route in App.tsx, adding navigation links, and writing a Playwright E2E test. Use when building new UI screens or significant user-facing workflows.
+description: "Use when adding a new page, screen, or route to the go-volunteer-media React frontend."
 argument-hint: [page name or feature description]
 ---
 
@@ -21,7 +21,7 @@ Component conventions:
 - All interactive elements must have accessible labels (`aria-label`, `<label>`, etc.)
 - Keyboard navigation must work without a mouse
 
-Minimal scaffold:
+Minimal scaffold (`App.tsx` already wraps every page in `<main>`, so don't add another):
 
 ```tsx
 import React, { useEffect, useState } from 'react';
@@ -53,10 +53,10 @@ const FooPage: React.FC = () => {
   if (error) return <div className="error" role="alert">{error}</div>;
 
   return (
-    <main className="foo-page">
+    <div className="foo-page">
       <h1>Foo</h1>
       {/* ... */}
-    </main>
+    </div>
   );
 };
 
@@ -79,15 +79,16 @@ Follow the existing path conventions — group-scoped pages use `/groups/:groupI
 
 ## Step 3 — Add a navigation link (`frontend/src/components/Navigation.tsx`)
 
-If the page should appear in the sidebar/nav, add a `<NavLink>`:
+The top nav holds app-wide links only. Add one with `<Link>`, like its
+neighbours, including the handler that closes the mobile menu:
 
 ```tsx
-<NavLink to={`/groups/${groupId}/foos`} className={({ isActive }) => isActive ? 'active' : ''}>
-  Foo
-</NavLink>
+<Link to="/foos" className="nav-foos" onClick={closeMobileMenu}>Foos</Link>
 ```
 
-Group-admin-only links should be conditionally rendered: wrap in `{isGroupAdmin && <NavLink ...>}`.
+For admin-only links, put it inside the existing `{isAdmin && ...}` or
+`{(isAdmin || isGroupAdmin) && ...}` block. The nav has no current group, so
+link to a group-scoped page from `GroupPage.tsx` instead.
 
 ## Step 4 — Write a Playwright E2E test
 

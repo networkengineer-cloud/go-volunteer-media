@@ -7,6 +7,8 @@ import type { Group, Animal, GroupMembership, ActivityItem, CoverageRequestShift
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { useDebounce } from '../hooks/useDebounce';
+import { useNewLook } from '../hooks/useNewLook';
+import { useSwitchGroup } from '../hooks/useSwitchGroup';
 import { formatDateLabel, formatSlotRangeLabel, dayOfWeekFromIso } from './group/scheduleGrid';
 import SessionCommentDisplay from '../components/SessionCommentDisplay';
 import AnnouncementForm from '../components/AnnouncementForm';
@@ -21,10 +23,15 @@ import { formatAnimalStatus } from '../utils/animalUtils';
 import QuarantineApprovalBadge from '../components/QuarantineApprovalBadge';
 import { formatDisplayName } from '../utils/formatName';
 import { previewRoleKey } from '../utils/previewRole';
+import { resolveGroupView } from '../utils/groupView';
+import type { GroupView } from '../utils/groupView';
+import AnimalsPage from '../components/newlook/animals/AnimalsPage';
+import HomePage from '../components/newlook/home/HomePage';
+import SchedulePage from '../components/newlook/schedule/SchedulePage';
+import MorePage from '../components/newlook/MorePage';
 import ScheduleTab from './group/ScheduleTab';
 import './GroupPage.css';
 
-type ViewMode = 'activity' | 'animals' | 'protocols' | 'members' | 'documents' | 'schedule';
 type FilterType = 'all' | 'comments' | 'announcements' | 'coverage_requests';
 
 // Matches GroupSearch.tsx's debounce delay for the same kind of free-text
@@ -106,11 +113,10 @@ const GroupPage: React.FC = () => {
   const { user } = useAuth(); // Ensure user is authenticated; also need their id for schedule actions
   const navigate = useNavigate();
   const toast = useToast();
-  const [searchParams] = useSearchParams();
-  
-  // Get initial view mode from URL parameter (default to 'activity')
-  const initialViewMode = (searchParams.get('view') as ViewMode) || 'activity';
-  
+  const [searchParams, setSearchParams] = useSearchParams();
+  const newLook = useNewLook();
+  const switchGroup = useSwitchGroup();
+
   const [group, setGroup] = useState<Group | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [animals, setAnimals] = useState<Animal[]>([]);
@@ -125,9 +131,18 @@ const GroupPage: React.FC = () => {
       return stored === 'group_admin' || stored === 'member' ? stored : null;
     }
   );
+  // The address holds the tab, so reload, Back and shared links keep it.
+  const viewMode = resolveGroupView(searchParams.get('view'), {
+    group,
+    // Not known until the membership has loaded; the page shows nothing before that.
+    isMember: !membership || membership.is_member || membership.is_site_admin,
+    newLook,
+  });
+  const setViewMode = (view: GroupView) => {
+    if (view !== viewMode) setSearchParams({ view });
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
-  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [nameSearch, setNameSearch] = useState<string>('');
@@ -203,22 +218,27 @@ const GroupPage: React.FC = () => {
   const [filterDateFrom, setFilterDateFrom] = useState<string>('');
   const [filterDateTo, setFilterDateTo] = useState<string>('');
 
-  // Load group data and membership info
+  // Load group data and membership info. An answer that comes after a switch to
+  // another group is ignored: it would put the last group on this one's page.
+  const latestGroupRef = useRef<number | null>(null);
   const loadGroupData = async (groupId: number) => {
+    latestGroupRef.current = groupId;
     try {
       setError('');
       const [groupRes, membershipRes] = await Promise.all([
         groupsApi.getById(groupId),
         groupsApi.getMembership(groupId)
       ]);
+      if (latestGroupRef.current !== groupId) return;
       setGroup(groupRes.data);
       setMembership(membershipRes.data);
     } catch (error) {
+      if (latestGroupRef.current !== groupId) return;
       console.error('Failed to load group data:', error);
       const err = error as { response?: { data?: { error?: string } } };
       setError(err.response?.data?.error || 'Failed to load group information. Please try again.');
     } finally {
-      setLoading(false);
+      if (latestGroupRef.current === groupId) setLoading(false);
     }
   };
 
@@ -273,25 +293,6 @@ const GroupPage: React.FC = () => {
     setEffectiveNameSearch(debouncedNameSearch);
   }, [debouncedNameSearch]);
 
-  // Update view mode when URL search params change
-  useEffect(() => {
-    const viewParam = searchParams.get('view') as ViewMode;
-    const isMember = membership?.is_member || membership?.is_site_admin;
-    if (viewParam && (viewParam === 'activity' || viewParam === 'animals' || viewParam === 'protocols' || viewParam === 'documents')) {
-      setViewMode(viewParam);
-    } else if (viewParam === 'members' && isMember) {
-      setViewMode(viewParam);
-    } else if (viewParam === 'schedule' && isMember) {
-      setViewMode(viewParam);
-    } else if (viewParam === 'members' || viewParam === 'schedule') {
-      // Covers a non-member deep-linking to a members-only or schedule view -
-      // without this, viewMode would flip to that view while both the tab
-      // button and its content panel stay hidden, leaving a blank panel
-      // with no tab selected.
-      setViewMode('activity');
-    }
-  }, [searchParams, membership]);
-
   // Once-per-page-visit data: email preferences, group details/membership,
   // and the full groups list (for the switcher). Deliberately depends only
   // on `id` - not on loadAnimals - so retyping in the name-search box or
@@ -332,10 +333,10 @@ const GroupPage: React.FC = () => {
   // The one place that triggers loadAnimals: on mount/group switch, and
   // whenever the status or (debounced) name filter actually changes.
   useEffect(() => {
-    if (id) {
+    if (id && !newLook) {
       loadAnimals(Number(id));
     }
-  }, [id, loadAnimals]);
+  }, [id, newLook, loadAnimals]);
 
   // Clears both animal filters together. Also sets effectiveNameSearch
   // directly (not just nameSearch), bypassing the debounce - otherwise
@@ -349,17 +350,8 @@ const GroupPage: React.FC = () => {
     setEffectiveNameSearch('');
   };
 
-  const handleGroupSwitch = async (newGroupId: number) => {
-    if (newGroupId !== Number(id)) {
-      // Update default group preference
-      try {
-        await authApi.setDefaultGroup(newGroupId);
-      } catch (error) {
-        console.error('Failed to set default group:', error);
-      }
-      // Navigate to the new group
-      navigate(`/groups/${newGroupId}`);
-    }
+  const handleGroupSwitch = (newGroupId: number) => {
+    if (newGroupId !== Number(id)) switchGroup(newGroupId, viewMode);
   };
 
   const handleAnnouncementSuccess = () => {
@@ -559,12 +551,13 @@ const GroupPage: React.FC = () => {
     }
   }, [id, newSkillTagName, newSkillTagColor, creatingSkillTag]);
 
-  // Load activity feed when filters change or view mode switches to activity
+  // Load activity feed when filters change or view mode switches to activity.
+  // The new look's HomePage loads its own.
   useEffect(() => {
-    if (id && viewMode === 'activity') {
+    if (id && viewMode === 'activity' && !newLook) {
       loadActivityFeed(Number(id), true);
     }
-  }, [id, viewMode, filterType, filterAnimal, filterTags, filterRating, filterDateFrom, filterDateTo]);
+  }, [id, viewMode, newLook, filterType, filterAnimal, filterTags, filterRating, filterDateFrom, filterDateTo]);
 
   // Track whether the tab bar has hidden tabs to the right. `group` is null
   // while the page is still loading, so tabsRef isn't attached to a DOM node
@@ -596,7 +589,7 @@ const GroupPage: React.FC = () => {
       window.removeEventListener('resize', update);
       resizeObserver?.disconnect();
     };
-  }, [group, membership]);
+  }, [group, membership, newLook]);
 
   // Close animal dropdown when clicking outside
   useEffect(() => {
@@ -629,23 +622,6 @@ const GroupPage: React.FC = () => {
     );
   }
 
-  if (error || !group) {
-    return (
-      <div className="group-page">
-        <ErrorState
-          title={error ? 'Unable to Load Group' : 'Group Not Found'}
-          message={error || 'The group you\'re looking for doesn\'t exist or you don\'t have permission to view it.'}
-          onRetry={error ? () => {
-            setLoading(true);
-            loadGroupData(Number(id));
-          } : undefined}
-          onGoBack={() => navigate('/dashboard')}
-          goBackLabel="Back to Dashboard"
-        />
-      </div>
-    );
-  }
-
   // Only a real site admin ever sees the "viewing as" control (gated on the
   // raw `membership`, never `displayMembership`, so the control itself can't
   // vanish once a preview role is active). Both preview roles imply real
@@ -667,6 +643,104 @@ const GroupPage: React.FC = () => {
         is_group_admin: previewRole === 'group_admin',
       }
     : membership;
+
+  const canManage = Boolean(displayMembership?.is_group_admin || displayMembership?.is_site_admin);
+
+  // Before the error below, so that Log out stays reachable when a group won't load.
+  if (viewMode === 'more') {
+    return <MorePage group={group} groups={groups} canManage={canManage} />;
+  }
+
+  if (error || !group) {
+    return (
+      <div className="group-page">
+        <ErrorState
+          title={error ? 'Unable to Load Group' : 'Group Not Found'}
+          message={error || 'The group you\'re looking for doesn\'t exist or you don\'t have permission to view it.'}
+          onRetry={error ? () => {
+            setLoading(true);
+            loadGroupData(Number(id));
+          } : undefined}
+          onGoBack={() => navigate('/dashboard')}
+          goBackLabel="Back to Dashboard"
+        />
+      </div>
+    );
+  }
+
+  // Preview-as-role control. Gated on the raw membership (never
+  // displayMembership) so it stays visible while a preview is active -
+  // otherwise switching to "Member" would immediately hide the control that
+  // switched you there.
+  const viewingAs = membership?.is_site_admin && (
+    <div className="preview-as-role">
+      <label htmlFor="preview-as-role-select" className="sr-only">Viewing as:</label>
+      <select
+        id="preview-as-role-select"
+        value={previewRole ?? 'site_admin'}
+        onChange={(e) => {
+          const value = e.target.value;
+          setPreviewRole(value === 'group_admin' || value === 'member' ? value : null);
+        }}
+        className="group-select preview-as-role-select"
+        aria-label="Viewing as"
+      >
+        <option value="site_admin">Viewing as: Site Admin</option>
+        <option value="group_admin">Viewing as: Group Admin</option>
+        <option value="member">Viewing as: Member</option>
+      </select>
+    </div>
+  );
+  const viewingAsBanner = previewRole && membership?.is_site_admin && (
+    <div className="preview-as-role-banner" role="status">
+      <span>
+        Previewing as {previewRole === 'group_admin' ? 'Group Admin' : 'Member'} - you're still really a
+        site admin, this only changes what's shown.
+      </span>
+      <button
+        type="button"
+        className="preview-as-role-banner__exit"
+        onClick={() => setPreviewRole(null)}
+      >
+        Exit preview
+      </button>
+    </div>
+  );
+
+  if (newLook && (viewMode === 'activity' || viewMode === 'animals' || viewMode === 'schedule')) {
+    // Until the group after a switch has loaded, `group` is still the last one.
+    if (group.id !== Number(id)) return <SkeletonLoader variant="comment" count={5} />;
+    const viewingAsControl = viewingAs && <div className="nl-viewing-as">{viewingAs}{viewingAsBanner}</div>;
+    if (viewMode === 'schedule') {
+      return (
+        <SchedulePage
+          key={group.id}
+          groupId={group.id}
+          userId={user?.id ?? 0}
+          canManage={canManage}
+          viewingAs={viewingAsControl}
+        />
+      );
+    }
+    if (viewMode === 'animals') {
+      return <AnimalsPage key={group.id} groupId={group.id} canManage={canManage} viewingAs={viewingAsControl} />;
+    }
+    return (
+      <HomePage
+        key={group.id}
+        group={group}
+        canManage={canManage}
+        isMember={Boolean(displayMembership?.is_member || displayMembership?.is_site_admin)}
+        viewingAs={viewingAsControl}
+      />
+    );
+  }
+
+  // Without the tab strip a view is no longer a tab's panel.
+  const panelProps = (view: GroupView) => ({
+    id: `${view}-panel`,
+    ...(!newLook && { role: 'tabpanel', 'aria-labelledby': `${view}-tab` }),
+  });
 
   return (
     <div className="group-page">
@@ -703,50 +777,14 @@ const GroupPage: React.FC = () => {
               </select>
             </div>
           )}
-          {/* Preview-as-role control. Gated on the raw membership (never
-              displayMembership) so it stays visible while a preview is
-              active - otherwise switching to "Member" would immediately
-              hide the control that switched you there. */}
-          {membership?.is_site_admin && (
-            <div className="preview-as-role">
-              <label htmlFor="preview-as-role-select" className="sr-only">Viewing as:</label>
-              <select
-                id="preview-as-role-select"
-                value={previewRole ?? 'site_admin'}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setPreviewRole(value === 'group_admin' || value === 'member' ? value : null);
-                }}
-                className="group-select preview-as-role-select"
-                aria-label="Viewing as"
-              >
-                <option value="site_admin">Viewing as: Site Admin</option>
-                <option value="group_admin">Viewing as: Group Admin</option>
-                <option value="member">Viewing as: Member</option>
-              </select>
-            </div>
-          )}
+          {viewingAs}
         </div>
         <p className="group-description">{group.description}</p>
-        {previewRole && membership?.is_site_admin && (
-          <div className="preview-as-role-banner" role="status">
-            <span>
-              Previewing as {previewRole === 'group_admin' ? 'Group Admin' : 'Member'} - you're still really a
-              site admin, this only changes what's shown.
-            </span>
-            <button
-              type="button"
-              className="preview-as-role-banner__exit"
-              onClick={() => setPreviewRole(null)}
-            >
-              Exit preview
-            </button>
-          </div>
-        )}
+        {viewingAsBanner}
       </div>
 
-      {/* View Mode Tabs */}
-      <div className="group-tabs-outer">
+      {/* View Mode Tabs. With the new look, NewLookShell has them instead. */}
+      {!newLook && <div className="group-tabs-outer">
         <div className="group-tabs" role="tablist" aria-label="Group view modes" ref={tabsRef}>
           <button
             role="tab"
@@ -857,10 +895,12 @@ const GroupPage: React.FC = () => {
             ›
           </button>
         )}
-      </div>
+      </div>}
 
-      {/* Group Admin Quick Links - shown only to group admins (site admins already have nav bar) */}
-      {(displayMembership?.is_group_admin || displayMembership?.is_site_admin) && (
+      {/* Group Admin Quick Links. With the new look each action is on the page it
+          belongs to instead: Announcement on HomePage, Add animal on AnimalsPage, Upload
+          Script in ScriptsList, Manage tags in MorePage. */}
+      {!newLook && canManage && (
         <div className="group-admin-links" role="navigation" aria-label="Group administration links">
           <span className="group-admin-links__title">Quick Actions:</span>
           <Link to={`/groups/${id}/animals/new`} className="group-admin-link">
@@ -911,9 +951,7 @@ const GroupPage: React.FC = () => {
       {/* Activity Feed View */}
       {viewMode === 'activity' && (
         <div 
-          role="tabpanel"
-          id="activity-panel"
-          aria-labelledby="activity-tab"
+          {...panelProps('activity')}
           className="group-content"
         >
           {id && <GroupSearch groupId={Number(id)} />}
@@ -1196,9 +1234,7 @@ const GroupPage: React.FC = () => {
       {/* Animals Grid View */}
       {viewMode === 'animals' && (
         <div 
-          role="tabpanel"
-          id="animals-panel"
-          aria-labelledby="animals-tab"
+          {...panelProps('animals')}
           className="group-content"
         >
           <div className="animals-section">
@@ -1420,9 +1456,7 @@ const GroupPage: React.FC = () => {
       {/* Scripts View */}
       {viewMode === 'protocols' && group.has_protocols && (
         <div 
-          role="tabpanel"
-          id="protocols-panel"
-          aria-labelledby="protocols-tab"
+          {...panelProps('protocols')}
           className="group-content"
         >
           <ScriptsList 
@@ -1430,7 +1464,8 @@ const GroupPage: React.FC = () => {
             isGroupAdmin={displayMembership?.is_group_admin || displayMembership?.is_site_admin}
             showFormExternal={showProtocolForm}
             onShowFormChange={setShowProtocolForm}
-            hideAddButton={true}
+            // ScriptsList alone would show it to a site admin viewing as a member.
+            hideAddButton={!newLook || !canManage}
           />
         </div>
       )}
@@ -1438,9 +1473,7 @@ const GroupPage: React.FC = () => {
       {/* Members View */}
       {viewMode === 'members' && (displayMembership?.is_member || displayMembership?.is_site_admin) && (
         <div
-          role="tabpanel"
-          id="members-panel"
-          aria-labelledby="members-tab"
+          {...panelProps('members')}
           className="group-content"
         >
           <div className="members-section">
@@ -1640,9 +1673,7 @@ const GroupPage: React.FC = () => {
       {/* Documents View */}
       {viewMode === 'documents' && (displayMembership?.is_member || displayMembership?.is_site_admin) && (
         <div
-          role="tabpanel"
-          id="documents-panel"
-          aria-labelledby="documents-tab"
+          {...panelProps('documents')}
           className="group-content"
         >
           <div className="documents-section">
@@ -1758,9 +1789,7 @@ const GroupPage: React.FC = () => {
 
       {viewMode === 'schedule' && group.scheduling_enabled && (displayMembership?.is_member || displayMembership?.is_site_admin) && id && (
         <div
-          role="tabpanel"
-          id="schedule-panel"
-          aria-labelledby="schedule-tab"
+          {...panelProps('schedule')}
           className="group-content"
         >
           <ScheduleTab

@@ -156,6 +156,7 @@ const ProtocolViewer: React.FC<ProtocolViewerProps> = ({
               )}
             </div>
             <button
+              type="button"
               onClick={handleDownload}
               className="btn-download-protocol"
               aria-label="Download protocol document"
@@ -171,6 +172,7 @@ const ProtocolViewer: React.FC<ProtocolViewerProps> = ({
             </button>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="protocol-viewer-close"
             aria-label="Close protocol document"

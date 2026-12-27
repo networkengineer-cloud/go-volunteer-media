@@ -332,7 +332,7 @@ func main() {
 		protected.GET("/environment", handlers.GetEnvironment())
 
 		// User routes
-		protected.GET("/me", handlers.GetCurrentUser(db))
+		protected.GET("/me", handlers.GetCurrentUser(db, flags))
 		protected.GET("/users/:id/profile", handlers.GetUserProfile(db))
 		protected.PUT("/me/profile", handlers.UpdateCurrentUserProfile(db))
 		protected.GET("/email-preferences", handlers.GetEmailPreferences(db))
@@ -476,6 +476,7 @@ func main() {
 
 			// Updates routes
 			group.GET("/updates", handlers.GetUpdates(db))
+			group.GET("/updates/:updateId", handlers.GetUpdate(db))
 			group.POST("/updates", handlers.CreateUpdate(db, emailService, groupMeService, embedder))
 			group.DELETE("/updates/:updateId", handlers.DeleteUpdate(db))
 
@@ -519,6 +520,7 @@ func main() {
 			group.PATCH("/weekly-coverage-reminder", handlers.UpdateGroupWeeklyCoverageReminder(db))
 			group.GET("/schedule/me", handlers.GetMySchedule(db))
 			group.PUT("/schedule/me", handlers.UpdateMySchedule(db))
+			group.GET("/schedule/me/upcoming", handlers.GetMyUpcomingShifts(db))
 			group.GET("/schedule/me/pending", handlers.ListMyPendingScheduleChanges(db))
 			group.DELETE("/schedule/me/pending/:changeId", handlers.CancelMyPendingScheduleChange(db))
 			group.GET("/schedule/overview", handlers.GetGroupScheduleOverview(db))

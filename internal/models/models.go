@@ -282,7 +282,7 @@ type Update struct {
 	Title       string         `gorm:"not null" json:"title"`
 	Content     string         `gorm:"not null" json:"content"`
 	ImageURL    string         `json:"image_url"`
-	SendEmail   bool           `gorm:"default:false" json:"send_email"` // Records whether email dispatch was requested at creation time
+	SendEmail   bool           `gorm:"default:false" json:"send_email"` // Whether it was also emailed when it was posted
 	SendGroupMe bool           `gorm:"default:false" json:"send_groupme"`
 	User        User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
@@ -311,7 +311,8 @@ type AnimalComment struct {
 	AnimalID  uint             `gorm:"not null;index:idx_comment_animal_created" json:"animal_id"`
 	UserID    uint             `gorm:"not null;index" json:"user_id"`
 	Content   string           `gorm:"not null" json:"content"`
-	ImageURL  string           `json:"image_url"`
+	ImageURL  string           `json:"image_url"` // Always the first image, for clients that show one
+	ImageURLs ImageList        `gorm:"type:jsonb" json:"image_urls,omitempty"`
 	IsEdited  bool             `gorm:"default:false" json:"is_edited"`
 	Metadata  *SessionMetadata `gorm:"type:jsonb" json:"metadata,omitempty"`
 	Tags      []CommentTag     `gorm:"many2many:animal_comment_tags;" json:"tags,omitempty"`
@@ -359,9 +360,39 @@ type CommentHistory struct {
 	CommentID uint             `gorm:"not null;index:idx_comment_history_comment" json:"comment_id"`
 	Content   string           `gorm:"not null" json:"content"`
 	ImageURL  string           `json:"image_url"`
+	ImageURLs ImageList        `gorm:"type:jsonb" json:"image_urls,omitempty"`
 	Metadata  *SessionMetadata `gorm:"type:jsonb" json:"metadata,omitempty"`
 	EditedBy  uint             `gorm:"not null" json:"edited_by"` // User who authored this historical version
 	User      User             `gorm:"foreignKey:EditedBy" json:"user,omitempty"`
+}
+
+// ImageList is every image of a note that has more than one, in order. It is
+// NULL otherwise: the image_url column already says it all.
+type ImageList []string
+
+// Scan implements sql.Scanner. Postgres gives bytes, SQLite a string.
+func (l *ImageList) Scan(value interface{}) error {
+	*l = nil
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case []byte:
+		return json.Unmarshal(v, l)
+	case string:
+		return json.Unmarshal([]byte(v), l)
+	default:
+		return fmt.Errorf("cannot read an image list from %T", value)
+	}
+}
+
+// Value implements driver.Valuer. It returns text rather than bytes, so that
+// SQLite can search it.
+func (l ImageList) Value() (driver.Value, error) {
+	if len(l) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal([]string(l))
+	return string(b), err
 }
 
 // SessionMetadata stores structured session report data
@@ -517,7 +548,8 @@ type AnimalImage struct {
 	UpdatedAt        time.Time      `json:"updated_at"`
 	DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
 	AnimalID         *uint          `gorm:"index:idx_animal_image_animal;index:idx_animal_images_profile" json:"animal_id"` // Nullable for unlinked images
-	UserID           uint           `gorm:"not null;index" json:"user_id"`
+	UserID           uint           `gorm:"not null;index;uniqueIndex:idx_animal_images_upload_key,where:deleted_at IS NULL" json:"user_id"`
+	UploadKey        *string        `gorm:"uniqueIndex:idx_animal_images_upload_key,where:deleted_at IS NULL" json:"-"` // The app's own name for an upload, so that trying it again doesn't add it twice
 	ImageURL         string         `gorm:"not null" json:"image_url"`
 	ImageData        []byte         `gorm:"type:bytea" json:"-"`           // Binary image data stored in DB (null when using Azure)
 	MimeType         string         `gorm:"default:'image/jpeg'" json:"-"` // MIME type of the image

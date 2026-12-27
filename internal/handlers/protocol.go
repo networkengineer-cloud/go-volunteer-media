@@ -9,7 +9,6 @@ import (
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
-	"github.com/networkengineer-cloud/go-volunteer-media/internal/upload"
 	"gorm.io/gorm"
 )
 
@@ -23,9 +22,7 @@ type ProtocolRequest struct {
 // UploadProtocolImage handles secure protocol image uploads (group admin or site admin)
 func UploadProtocolImage(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx := c.Request.Context()
 		db := middleware.GetDB(c, db)
-		logger := middleware.GetLogger(c)
 		groupID := c.Param("id")
 
 		// Check for group admin or site admin access
@@ -39,44 +36,7 @@ func UploadProtocolImage(db *gorm.DB, storageProvider storage.Provider) gin.Hand
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
-
-		file, err := c.FormFile("image")
-		if err != nil {
-			logger.Error("Failed to get form file", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "No file uploaded"})
-			return
-		}
-
-		// Validate file upload (size, type, content)
-		if err := upload.ValidateImageUpload(file, upload.MaxImageSize); err != nil {
-			logger.Error("File validation failed", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file: " + err.Error()})
-			return
-		}
-
-		// Open the uploaded file
-		src, err := file.Open()
-		if err != nil {
-			logger.Error("Failed to open file", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read image"})
-			return
-		}
-		defer func() { _ = src.Close() }()
-
-		processed, err := processImageTo(ctx, src, maxBannerDimension)
-		if err != nil {
-			respondImageError(c, err)
-			return
-		}
-		imageURL, err := storeImage(ctx, db, storageProvider, userID, processed)
-		if err != nil {
-			logger.Error("Failed to upload image to storage", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload image"})
-			return
-		}
-
-		logger.WithField("url", imageURL).Info("Protocol image uploaded successfully")
-		c.JSON(http.StatusOK, gin.H{"url": imageURL})
+		uploadUnlinkedImage(c, db, storageProvider, userID)
 	}
 }
 

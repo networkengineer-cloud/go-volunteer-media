@@ -202,6 +202,8 @@ func sweepComments(db *gorm.DB, embedder Embedder) {
 	if err := models.NonDeletedAnimalCommentsQuery(db).
 		Select("animal_comments.id, animal_comments.updated_at, animal_comments.content").
 		Where("animal_comments.embedding IS NULL OR animal_comments.embedding_updated_at < animal_comments.updated_at").
+		// A note can be images only, which leaves nothing to embed.
+		Where("TRIM(animal_comments.content, ?) <> ''", blankChars).
 		Limit(sweepBatchSize).
 		Find(&dbRows).Error; err != nil {
 		telemetry.RecordError(span, fmt.Errorf("failed to query stale comment embeddings: %w", err), "query failed")

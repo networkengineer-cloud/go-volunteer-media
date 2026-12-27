@@ -63,6 +63,7 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 		&models.Announcement{},
 		&models.CommentTag{},
 		&models.AnimalComment{},
+		&models.AnimalImage{},
 		&models.SiteSetting{},
 		&models.Protocol{},
 		&models.AnimalTag{},

@@ -36,11 +36,12 @@ vi.mock('../api/client', () => ({
 // 'animals' view, while the 'activity' view tests further below can switch it
 // to 'view=activity' without needing a real navigation.
 const mockUseSearchParams = vi.fn();
+let mockGroupId = '1';
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return {
     ...actual,
-    useParams: () => ({ id: '1' }),
+    useParams: () => ({ id: mockGroupId }),
     useSearchParams: () => mockUseSearchParams(),
   };
 });
@@ -155,6 +156,36 @@ describe('GroupPage', () => {
   // fetch itself. Fixed by debouncing the search value and splitting the
   // once-per-visit fetches (preferences/group data/groups list, keyed only
   // on the group id) from the one place that triggers loadAnimals.
+  it('ignores an answer for the group that was left', async () => {
+    let answerFirst = () => {};
+    vi.mocked(groupsApi.getById).mockImplementation((groupId) =>
+      groupId === 1
+        ? new Promise((resolve) => {
+            answerFirst = () => resolve({ data: mockGroup } as AxiosResponse<Group>);
+          })
+        : Promise.resolve({ data: { ...mockGroup, id: 2, name: 'Second Group' } } as AxiosResponse<Group>),
+    );
+    const page = () => (
+      <BrowserRouter>
+        <AuthProvider>
+          <ToastProvider>
+            <GroupPage />
+          </ToastProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    );
+    const { rerender } = render(page());
+    try {
+      mockGroupId = '2';
+      rerender(page());
+      expect(await screen.findByRole('heading', { name: 'Second Group' })).toBeInTheDocument();
+      await act(async () => answerFirst());
+      expect(screen.getByRole('heading', { name: 'Second Group' })).toBeInTheDocument();
+    } finally {
+      mockGroupId = '1';
+    }
+  });
+
   describe('debounced search and one-time-per-visit data loading', () => {
     const DEBOUNCE_MS = 400; // must match GroupPage.tsx's NAME_SEARCH_DEBOUNCE_MS
 
@@ -826,6 +857,39 @@ describe('GroupPage', () => {
       expect(screen.getByText('fresh comment')).toBeInTheDocument();
       expect(screen.queryByText('stale comment')).not.toBeInTheDocument();
     });
+  });
+
+  describe('tab address', () => {
+    const openAt = (search: string) => {
+      const setSearchParams = vi.fn();
+      mockUseSearchParams.mockReturnValue([new URLSearchParams(search), setSearchParams]);
+      renderGroupPage();
+      return setSearchParams;
+    };
+    const selectedTab = async () => (await screen.findByRole('tab', { selected: true })).textContent;
+
+    beforeEach(() => {
+      vi.mocked(groupsApi.getActivityFeed).mockResolvedValue({
+        data: { items: [], total: 0, limit: 20, offset: 0, hasMore: false },
+      } as unknown as AxiosResponse);
+    });
+
+    it('writes the tab to the address when it changes, and not otherwise', async () => {
+      const setSearchParams = openAt('view=animals');
+      fireEvent.click(await screen.findByRole('tab', { name: /animals/i }));
+      expect(setSearchParams).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('tab', { name: /activity feed/i }));
+      expect(setSearchParams).toHaveBeenCalledExactlyOnceWith({ view: 'activity' });
+    });
+
+    it.each(['', 'view=nonsense', 'view=more', 'view=schedule', 'view=protocols'])(
+      'opens the activity feed for "%s" when the group has no such tab',
+      async (search) => {
+        openAt(search);
+        expect(await selectedTab()).toBe('Activity Feed');
+      },
+    );
   });
 
   describe('scheduling toggle', () => {

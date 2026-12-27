@@ -1,6 +1,6 @@
 ---
 name: dev-environment
-description: Set up, run, and manage the go-volunteer-media development environment. Covers all make commands, dev server URLs, Docker vs local-only workflows, database operations, seed data credentials, and environment variable configuration. Use when starting development, resetting the DB, or troubleshooting the dev stack.
+description: "Use when starting, seeding, resetting, or troubleshooting the go-volunteer-media dev stack, or when you need a make target, seed login, dev URL, or environment variable."
 argument-hint: [task: start | seed | reset-db | docker | env-vars]
 ---
 
@@ -36,11 +36,11 @@ Open `http://localhost:5173` in local mode or `http://localhost:8080` in Docker 
 | `make docker-stop` | `docker compose down` |
 | `make docker-logs` | `docker compose logs -f` |
 | `make db-start` | `docker compose up -d postgres_dev` |
-| `make db-stop` | `docker compose down postgres_dev` |
+| `make db-stop` | `docker compose down -v`: stops the **whole stack and deletes the database volumes**. To stop and keep the data: `docker compose stop postgres_dev` |
 | `make db-shell` | Open `psql` inside dev postgres container |
 | `make seed` | Run seed script (`cmd/seed/main.go`) |
 | `make seed-force` | Seed with `--force` flag (overwrites existing data) |
-| `make db-reseed` | Full reset: db-stop → db-start → seed |
+| `make db-reseed` | Full reset, **deletes all local data**: db-stop → db-start → seed |
 | `make test` | `go test -v ./...` |
 | `make lint` | Run `golangci-lint run` |
 | `make fmt` | `go fmt ./...` + `cd frontend && npm run lint -- --fix` |
@@ -112,8 +112,8 @@ make db-start                     # start the dev container
 go clean -testcache
 
 # Frontend dependencies out of sync
-cd frontend && rm -rf node_modules package-lock.json && npm install
+cd frontend && npm ci            # keep package-lock.json: it is committed
 
-# Full environment reset
+# Full environment reset (deletes all local data)
 make db-reseed
 ```

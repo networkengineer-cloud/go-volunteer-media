@@ -1,19 +1,16 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/upload"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // GetAnimalImages returns all images for an animal (authenticated users)
@@ -63,7 +60,6 @@ func GetAnimalImages(db *gorm.DB) gin.HandlerFunc {
 // Images are stored using the configured storage provider
 func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx := c.Request.Context()
 		db := middleware.GetDB(c, db)
 		logger := middleware.GetLogger(c)
 		groupID := c.Param("id")
@@ -84,6 +80,15 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		var animal models.Animal
 		if err := db.Where("id = ? AND group_id = ?", animalID, groupID).First(&animal).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Animal not found"})
+			return
+		}
+
+		uploadKey, ok := uploadKeyOf(c)
+		if !ok {
+			return
+		}
+		answer := func(image models.AnimalImage) { c.JSON(http.StatusOK, image) }
+		if answerRepeatedUpload(c, db, userIDUint, &animal.ID, uploadKey, answer) {
 			return
 		}
 
@@ -116,70 +121,18 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 			respondImageError(c, err)
 			return
 		}
-		imageData := processed.data
-
-		// Generate unique image identifier
-		imageUUID := uuid.New().String()
-
-		// Get caption from form (optional)
-		caption := c.PostForm("caption")
-
-		// Upload to storage provider
-		metadata := map[string]string{
-			"width":   strconv.Itoa(processed.width),
-			"height":  strconv.Itoa(processed.height),
-			"caption": caption,
-		}
-
-		storageURL, blobUUID, blobExt, err := storageProvider.UploadImage(ctx, imageData, "image/jpeg", metadata)
-		var imageURL string
-		var imageDataForDB []byte
-		var storageProviderName string
-		var blobIdentifier string
-
-		if err != nil {
-			// If storage provider upload fails, fall back to PostgreSQL
-			logger.WithFields(map[string]interface{}{
-				"error": err.Error(),
-			}).Warn("Failed to upload to storage provider, falling back to PostgreSQL")
-
-			imageURL = fmt.Sprintf("/api/images/%s", imageUUID)
-			imageDataForDB = imageData
-			storageProviderName = "postgres"
-			blobIdentifier = ""
-		} else {
-			// Successfully uploaded to storage provider
-			imageURL = storageURL
-			storageProviderName = storageProvider.Name()
-			if storageProviderName == storage.ProviderPostgres {
-				imageDataForDB = imageData // that provider leaves storing it to us
-			}
-			// Combine UUID and extension for identifier
-			blobIdentifier = blobUUID + blobExt
-		}
 
 		// Create database record
-		animalIDUint, _ := strconv.ParseUint(animalID, 10, 32)
-		animalIDVal := uint(animalIDUint)
-
-		animalImage := models.AnimalImage{
-			AnimalID:        &animalIDVal,
-			UserID:          userIDUint,
-			ImageURL:        imageURL,
-			ImageData:       imageDataForDB,
-			MimeType:        "image/jpeg",
-			Caption:         caption,
-			Width:           processed.width,
-			Height:          processed.height,
-			FileSize:        int64(len(imageData)),
-			StorageProvider: storageProviderName,
-			BlobIdentifier:  blobIdentifier,
-			BlobExtension:   blobExt,
-			CreatedAt:       time.Now(),
-			UpdatedAt:       time.Now(),
-		}
+		animalImage := storeImage(c, storageProvider, processed, c.PostForm("caption"))
+		animalImage.AnimalID = &animal.ID
+		animalImage.UserID = userIDUint
+		animalImage.UploadKey = uploadKey
 
 		if err := db.Create(&animalImage).Error; err != nil {
+			discardStoredImage(c, db, storageProvider, animalImage)
+			if answerRepeatedUpload(c, db, userIDUint, &animal.ID, uploadKey, answer) {
+				return
+			}
 			logger.Error("Failed to save image to database", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save image"})
 			return
@@ -191,9 +144,9 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		logger.WithFields(map[string]interface{}{
 			"image_id":         animalImage.ID,
 			"animal_id":        animalID,
-			"url":              imageURL,
-			"size":             len(imageData),
-			"storage_provider": storageProviderName,
+			"url":              animalImage.ImageURL,
+			"size":             animalImage.FileSize,
+			"storage_provider": animalImage.StorageProvider,
 		}).Info("Image uploaded and stored")
 
 		c.JSON(http.StatusOK, animalImage)
@@ -251,8 +204,14 @@ func DeleteAnimalImage(db *gorm.DB, storageProvider storage.Provider) gin.Handle
 			}
 		}
 
-		// Delete from database (soft delete)
-		if err := db.Delete(&animalImage).Error; err != nil {
+		// Delete from database (soft delete), and from the notes that show it
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Delete(&animalImage).Error; err != nil {
+				return err
+			}
+			return removeImageFromNotes(tx, *animalImage.AnimalID, animalImage.ImageURL)
+		})
+		if err != nil {
 			logger.Error("Failed to delete image record", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete image"})
 			return
@@ -293,6 +252,13 @@ func SetAnimalProfilePicture(db *gorm.DB) gin.HandlerFunc {
 				tx.Rollback()
 			}
 		}()
+
+		if err := lockProfileImages(tx, animalImage); err != nil {
+			tx.Rollback()
+			logger.Error("Failed to lock the profile pictures", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update profile picture"})
+			return
+		}
 
 		// Unset any existing profile picture for this animal
 		if err := tx.Model(&models.AnimalImage{}).
@@ -344,6 +310,16 @@ func SetAnimalProfilePicture(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// lockProfileImages locks an animal's profile picture and the one that is to
+// replace it. By id, as saving a note locks its images (see deletedImages), or
+// the two could wait for each other.
+func lockProfileImages(tx *gorm.DB, next models.AnimalImage) error {
+	var ids []uint
+	return tx.Model(&models.AnimalImage{}).Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
+		Where("animal_id = ? AND (is_profile_picture = ? OR id = ?)", next.AnimalID, true, next.ID).
+		Order("id").Pluck("id", &ids).Error
+}
+
 // SetAnimalProfilePictureGroupScoped sets an image as the animal's profile picture (group member access)
 // Group member endpoint - any member can set profile pictures for animals in their groups (recommended for group workflows)
 // PUT /api/groups/:groupId/animals/:animalId/images/:imageId/set-profile
@@ -391,6 +367,13 @@ func SetAnimalProfilePictureGroupScoped(db *gorm.DB) gin.HandlerFunc {
 				logger.WithField("panic", r).Warn("Panic recovered during profile picture update")
 			}
 		}()
+
+		if err := lockProfileImages(tx, animalImage); err != nil {
+			tx.Rollback()
+			logger.Error("Failed to lock the profile pictures", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update profile picture"})
+			return
+		}
 
 		// Unset any existing profile picture for this animal
 		if err := tx.Model(&models.AnimalImage{}).

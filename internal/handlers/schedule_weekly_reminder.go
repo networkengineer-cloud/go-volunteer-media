@@ -177,6 +177,7 @@ func sendWeeklyCoverageReminders(db *gorm.DB, emailService *email.Service, now t
 			log.Error("Failed to load open coverage requests for weekly reminder; this group's reminder is skipped this week", err)
 			continue
 		}
+		requests = withoutDeletedRequesters(requests)
 		if len(requests) == 0 {
 			continue
 		}

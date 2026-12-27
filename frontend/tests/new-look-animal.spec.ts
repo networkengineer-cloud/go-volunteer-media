@@ -1,0 +1,129 @@
+import { test, expect, type Page } from '@playwright/test';
+import { loginAsVolunteer } from './helpers/auth';
+import { busiestGroup } from './helpers/groups';
+
+/**
+ * An animal's page in the new look, and logging sessions from it. The rest of
+ * the rules are in AnimalPage.test.tsx.
+ *
+ * Notes are saved to the real API; a test removes what it saved.
+ */
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 860 };
+
+interface Listed { id: number; name: string; status: string }
+
+const token = (page: Page) => page.evaluate(() => localStorage.getItem('token'));
+
+async function openGroup(page: Page) {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), new_look_available: true } });
+  });
+  await loginAsVolunteer(page);
+  await page.goto('/settings');
+  const toggle = page.getByRole('checkbox', { name: 'Try the new look' });
+  await page.locator('label.toggle', { has: toggle }).click();
+  await expect(toggle).toBeChecked();
+  const group = await busiestGroup(page);
+  const response = await page.request.get(`/api/groups/${group}/animals?status=all`, { headers: { Authorization: `Bearer ${await token(page)}` } });
+  const animals = ((await response.json()) as Listed[]).filter((a) => a.status === 'available');
+  return { group, animals };
+}
+
+// Two animals per test, as tests run at the same time.
+const pick = (animals: Listed[], device: string) => (device === 'phone' ? animals.slice(0, 2) : animals.slice(2, 4));
+
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
+  test.describe(`new look: an animal on a ${device}`, () => {
+    test.use({ viewport });
+
+    test('two sessions are logged one after the other', async ({ page }) => {
+      const { group, animals } = await openGroup(page);
+      const [first, second] = pick(animals, device);
+      const created: string[] = [];
+      page.on('response', async (r) => {
+        if (r.request().method() === 'POST' && /\/comments$/.test(r.url()) && r.ok()) created.push(`${r.url()}/${(await r.json()).id}`);
+      });
+      const goal = `Lobby walk ${device} ${Date.now()}`;
+      const notes = page.getByRole('region', { name: 'Notes' }).getByRole('article');
+      const sheet = page.getByRole('dialog', { name: 'Log a session' });
+
+      try {
+        await page.goto(`/groups/${group}/animals/${first.id}/view`);
+        await page.getByRole('button', { name: 'Log a session' }).click();
+        await sheet.getByLabel('Start').fill('09:10');
+        await sheet.getByRole('button', { name: '45 min' }).click();
+        await sheet.getByLabel('Goal').fill(goal);
+        await sheet.getByText('Great', { exact: true }).click();
+        await sheet.getByRole('button', { name: 'Save session' }).click();
+
+        await expect(page.getByText(`Session saved for ${first.name}. It's at the top of the notes.`)).toBeVisible();
+        await expect(notes.first()).toContainText(goal);
+        await expect(notes.first()).toContainText('9:10 – 9:55 AM (45 min) · just now');
+        await expect(page).toHaveURL(new RegExp(`/animals/${first.id}/view$`));
+
+        await page.getByRole('list', { name: 'Animals' }).getByRole('button', { name: second.name, exact: true }).click();
+        await expect(sheet.getByText(`Picked after ${first.name}`)).toBeVisible();
+        await expect(sheet.getByLabel('Start')).toHaveValue('09:55');
+        await sheet.getByLabel('How did it go?').fill(`${goal} again`);
+        await sheet.getByRole('button', { name: 'Save session' }).click();
+
+        await expect(page).toHaveURL(new RegExp(`/animals/${second.id}/view$`));
+        await expect(notes.first()).toContainText(`${goal} again`);
+        await expect(page.getByText('Logged by you')).toHaveCount(2);
+
+        // It is over after a reload.
+        await page.reload();
+        await expect(notes.first()).toContainText(`${goal} again`);
+        await expect(page.getByText('Logged by you')).toHaveCount(0);
+        await page.goBack();
+        await expect(notes.first()).toContainText(goal);
+        await expect(page).toHaveURL(new RegExp(`/animals/${first.id}/view$`));
+      } finally {
+        const headers = { Authorization: `Bearer ${await token(page)}` };
+        for (const url of created) expect((await page.request.delete(url, { headers })).ok()).toBe(true);
+      }
+    });
+  });
+}
+
+test('new look: tabs on a phone, everything at once on desktop', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const { group, animals } = await openGroup(page);
+  const address = `/groups/${group}/animals/${animals[0].id}/view`;
+  await page.goto(address);
+  const tabs = page.getByRole('navigation', { name: animals[0].name });
+  const about = page.getByRole('region', { name: 'About' });
+  const notes = page.getByRole('region', { name: 'Notes' });
+
+  await expect(notes).toBeVisible();
+  await expect(about).toBeHidden();
+  await tabs.getByRole('link', { name: 'About' }).click();
+  await expect(page).toHaveURL(`${address}?tab=about`);
+  await expect(about).toBeVisible();
+  await expect(notes).toBeHidden();
+  await page.reload();
+  await expect(about).toBeVisible();
+
+  // Opened directly, so there is nothing of the app to go back to.
+  const direct = await page.context().newPage();
+  await direct.setViewportSize(PHONE);
+  await direct.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), new_look_available: true } });
+  });
+  await direct.goto(address);
+  await direct.getByRole('navigation', { name: animals[0].name }).getByRole('link', { name: 'About' }).click();
+  await direct.getByRole('banner').getByRole('button', { name: 'Back' }).click();
+  await expect(direct).toHaveURL(new RegExp(`/groups/${group}\\?view=animals$`));
+  await direct.close();
+
+  await page.setViewportSize(DESKTOP);
+  await expect(tabs).toBeHidden();
+  await expect(about).toBeVisible();
+  await expect(notes).toBeVisible();
+});

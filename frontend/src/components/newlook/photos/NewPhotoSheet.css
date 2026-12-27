@@ -1,0 +1,214 @@
+/* A photo before it is uploaded. On phones the editor fills the screen. */
+.nl-sheet .nl-photo-sheet__quiet {
+  color: var(--nl-text);
+}
+
+.nl-photo-sheet .nl-photo-sheet__preview {
+  --photo-height: min(396px, 48dvh);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--photo-height);
+  background: var(--nl-page);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.nl-photo-sheet .nl-photo-sheet__photo {
+  position: relative;
+  max-width: 100%;
+}
+
+/* Whole, whatever its shape. */
+.nl-photo-sheet .nl-photo-sheet__photo img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: var(--photo-height);
+  border-radius: 10px;
+}
+
+.nl-on-photo {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 3px 8px;
+  background: var(--nl-on-photo-bg);
+  border-radius: 6px;
+  color: var(--nl-on-photo-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.nl-photo-sheet .nl-photo-sheet__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.nl-photo-sheet .nl-photo-sheet__optional {
+  color: var(--nl-text-secondary);
+  font-weight: 400;
+}
+
+.nl-photo-sheet .nl-photo-sheet__steps {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--nl-heading);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nl-photo-sheet .nl-photo-sheet__steps .nl-button {
+  width: 44px;
+  padding: 0;
+}
+
+.nl-photo-sheet .nl-photo-sheet__steps .nl-text-button {
+  margin-left: auto;
+}
+
+.nl-photo-sheet .nl-photo-sheet__hint {
+  margin: 8px 0 0;
+  color: var(--nl-text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* --- The editor on phones --- */
+
+.nl-scrim .nl-photo-sheet--editing {
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding-top: 0;
+  background: var(--nl-page);
+  border-radius: 0;
+  animation: none;
+}
+
+/* Done and Reset are the ways out. */
+.nl-scrim .nl-photo-sheet--editing .nl-sheet__close {
+  display: none;
+}
+
+.nl-scrim .nl-photo-sheet--editing .nl-sheet__content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.nl-scrim .nl-photo-sheet--editing .nl-sheet__footer {
+  margin-top: 0;
+}
+
+.nl-photo-sheet--editing .nl-photo-sheet__tip {
+  bottom: 12px;
+  left: 50%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-weight: 400;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* --- Desktop: the photo beside the fields --- */
+
+@media (min-width: 900px) {
+  .nl-scrim .nl-photo-sheet {
+    max-width: 880px;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--nl-line);
+  }
+
+  .nl-scrim .nl-photo-sheet .nl-sheet__header {
+    min-height: 68px;
+    padding: 0 64px 0 20px;
+    border-bottom: 1px solid var(--nl-line);
+  }
+
+  .nl-scrim .nl-photo-sheet .nl-sheet__title {
+    font-size: 18px;
+  }
+
+  .nl-scrim .nl-photo-sheet .nl-sheet__close {
+    top: 12px;
+  }
+
+  .nl-scrim .nl-photo-sheet .nl-sheet__content {
+    margin: 0;
+    padding: 0;
+  }
+
+  .nl-photo-sheet .nl-photo-sheet__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    min-height: min(548px, calc(100dvh - 110px));
+  }
+
+  .nl-photo-sheet .nl-photo-sheet__stage {
+    display: flex;
+    background: var(--nl-page);
+    border-right: 1px solid var(--nl-line);
+  }
+
+  .nl-photo-sheet .nl-photo-sheet__preview {
+    --photo-height: calc(min(548px, 100dvh - 110px) - 64px);
+    position: sticky;
+    top: 0;
+    box-sizing: border-box;
+    flex: 1;
+    height: min(548px, calc(100dvh - 110px));
+    padding: 32px;
+    background: none;
+    border-radius: 0;
+  }
+
+  .nl-photo-sheet .nl-photo-sheet__side {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 20px;
+  }
+
+  .nl-photo-sheet .nl-photo-sheet__side textarea {
+    resize: vertical;
+  }
+
+  .nl-photo-sheet .nl-photo-sheet__edit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 14px 12px;
+    border: 1px solid var(--nl-line);
+    border-radius: 12px;
+  }
+
+  .nl-photo-sheet .nl-photo-sheet__edit-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin-bottom: -8px;
+    color: var(--nl-link);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .nl-scrim .nl-photo-sheet .nl-photo-sheet__buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+}

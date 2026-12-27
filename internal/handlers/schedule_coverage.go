@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -317,6 +318,12 @@ func groupCoverageRuns(requests []models.ShiftCoverageRequest, reopenedIDs map[u
 	return runs
 }
 
+// withoutDeletedRequesters drops the requests of deleted accounts, which stay
+// open although nobody has those shifts any more. RequestedByUser must be preloaded.
+func withoutDeletedRequesters(requests []models.ShiftCoverageRequest) []models.ShiftCoverageRequest {
+	return slices.DeleteFunc(requests, func(r models.ShiftCoverageRequest) bool { return r.RequestedByUser.ID == 0 })
+}
+
 // buildMultiRequesterCoverageContent groups requests by requester, in the
 // order each requester first appears, and renders one
 // buildCoverageRequestSummary paragraph per requester, joined into a single
@@ -449,7 +456,11 @@ func notifyGroupOfOpenCoverageRequests(rawDB *gorm.DB, emailService *email.Servi
 			}).Error("Coverage announcement: failed to load "+what, err)
 		}
 	}
-	logReadErr("requester", rawDB.First(&requester, targetUserID).Error)
+	err := rawDB.First(&requester, targetUserID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return // the account was deleted meanwhile: see withoutDeletedRequesters
+	}
+	logReadErr("requester", err)
 	logReadErr("group", rawDB.Select("name").First(&grp, groupIDUint).Error)
 	// Filtered to the claimed ids, so a request created after the claim is
 	// not in this message - it stays notified_at NULL and gets its own
@@ -541,7 +552,7 @@ func notifyGroupOfOpenCoverageRequestsForReopens(rawDB *gorm.DB, emailService *e
 				"request_ids":  ids,
 			}).Error("Reopen announcement: failed to load requests; they are stamped but will not be announced", err)
 		}
-		allOpenRequests = append(allOpenRequests, openRequests...)
+		allOpenRequests = append(allOpenRequests, withoutDeletedRequesters(openRequests)...)
 	}
 	if len(allOpenRequests) == 0 {
 		return
@@ -1800,7 +1811,9 @@ func notifyRequesterOfClaimBatch(db *gorm.DB, emailService *email.Service, group
 // claimed), but it reappears in their name on the Needs Coverage list and
 // the schedule overview exactly like a freshly-created request would, so
 // no other code path needs to know the difference. A group admin may also
-// reopen a claim on the claimant's behalf (e.g. an unresponsive volunteer).
+// reopen a claim on the claimant's behalf (e.g. an unresponsive volunteer),
+// and so may the original requester once the claimant's account is deleted:
+// nobody is coming then, and there is no claimant left to do it.
 func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeService *groupme.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		rawDB := db
@@ -1841,10 +1854,24 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 			c.JSON(http.StatusConflict, gin.H{"error": errRequestNotClaimed.Error()})
 			return
 		}
+		// Reopening tells the whole group, which is no use for a past day.
+		if reqRow.Date.Before(shelterclock.Today(shelterclock.Location(db))) {
+			c.JSON(http.StatusConflict, gin.H{"error": "This shift is in the past"})
+			return
+		}
 
 		isAdminCaller := callerCan(c, db, authz.ManageSchedule, groupIDParam)
 		isOwnClaim := reqRow.ClaimedByUserID != nil && *reqRow.ClaimedByUserID == callerUserID
-		if !isOwnClaim && !isAdminCaller {
+		claimantIsGone := false
+		if !isOwnClaim && !isAdminCaller && reqRow.RequestedByUserID == callerUserID && reqRow.ClaimedByUserID != nil {
+			var claimants int64
+			if err := db.Model(&models.User{}).Where("id = ?", *reqRow.ClaimedByUserID).Count(&claimants).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reopen coverage request"})
+				return
+			}
+			claimantIsGone = claimants == 0
+		}
+		if !isOwnClaim && !isAdminCaller && !claimantIsGone {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot reopen this coverage request"})
 			return
 		}
@@ -1856,8 +1883,8 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 		// Conditional update, gated on the state actually authorized above,
 		// closes the race with a concurrent cancel/reopen landing between the
 		// read above and this write, same technique used throughout this
-		// file. An admin may reopen any claimed request; a non-admin
-		// claimant may only reopen their own.
+		// file. An admin may reopen any claimed request; anyone else only
+		// while the claimant checked above still has it.
 		//
 		// notified_at is stamped (if still NULL) in this same UPDATE, so the
 		// row never becomes open-and-unannounced, not even for a moment. A
@@ -1878,7 +1905,7 @@ func ReopenCoverageRequest(db *gorm.DB, emailService *email.Service, groupMeServ
 				Updates(reopenUpdates)
 		} else {
 			result = db.Model(&models.ShiftCoverageRequest{}).
-				Where("id = ? AND claimed_by_user_id = ? AND status = ?", reqRow.ID, callerUserID, models.CoverageRequestClaimed).
+				Where("id = ? AND claimed_by_user_id = ? AND status = ?", reqRow.ID, *reqRow.ClaimedByUserID, models.CoverageRequestClaimed).
 				Updates(reopenUpdates)
 		}
 		if result.Error != nil {
@@ -2039,6 +2066,7 @@ func SendCoverageReminder(db *gorm.DB, emailService *email.Service, groupMeServi
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load coverage requests"})
 			return
 		}
+		openRequests = withoutDeletedRequesters(openRequests)
 
 		if len(openRequests) == 0 {
 			c.JSON(http.StatusOK, sendCoverageReminderResponse{Message: "No open coverage requests to remind about."})

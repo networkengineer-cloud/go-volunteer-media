@@ -1,0 +1,165 @@
+/*
+ * Reading and writing an announcement in the new look. .nl-announcement outranks
+ * index.css, which styles all buttons, inputs and headings.
+ */
+.nl-announcement {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-announcement__from {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.nl-announcement__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: var(--nl-okay-bg);
+  border-radius: 50%;
+  color: var(--nl-okay-text);
+}
+
+.nl-announcement .nl-announcement__author {
+  display: block;
+  color: var(--nl-heading);
+  font-size: 16px;
+}
+
+.nl-announcement .nl-announcement__title,
+.nl-announcement .nl-announcement__heading {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 24px;
+  letter-spacing: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.nl-announcement .nl-announcement__text {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.nl-announcement .nl-announcement__image {
+  align-self: flex-start;
+  max-width: 100%;
+  max-height: 70vh;
+  border-radius: 12px;
+}
+
+.nl-announcement .nl-text-button {
+  align-self: flex-start;
+}
+
+.nl-announcement .nl-announcement__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-announcement .nl-announcement__message p {
+  margin: 0;
+}
+
+/* --- Writing one --- */
+
+.nl-bar .nl-announcement__who {
+  align-self: center;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  color: var(--nl-header-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.nl-announcement__restored {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nl-announcement .nl-field__input {
+  background: var(--nl-card);
+}
+
+.nl-announcement textarea.nl-field__input {
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.nl-announcement__problem {
+  color: var(--nl-danger-text);
+  font-weight: 600;
+}
+
+.nl-announcement .nl-announcement__photo {
+  align-self: flex-start;
+}
+
+.nl-announcement .nl-switch {
+  border-bottom: 1px solid var(--nl-line);
+}
+
+.nl-announcement .nl-switch:last-child {
+  border-bottom: none;
+}
+
+.nl-announcement__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.nl-announcement .nl-announcement__footer .nl-button {
+  min-height: 50px;
+  font-size: 16px;
+}
+
+@media (max-width: 899px) {
+  /* The header above has it. This one is for screen readers. */
+  .nl-announcement .nl-announcement__heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 900px) {
+  .nl-announcement {
+    padding: 28px 32px;
+  }
+
+  .nl-announcement__footer {
+    flex-direction: row;
+    align-items: center;
+    text-align: left;
+  }
+
+  .nl-announcement .nl-announcement__footer .nl-button {
+    min-height: 44px;
+    padding: 0 20px;
+    font-size: 15px;
+  }
+}

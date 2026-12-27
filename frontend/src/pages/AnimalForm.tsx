@@ -12,6 +12,9 @@ import AgePicker from '../components/AgePicker';
 import Button from '../components/Button';
 import Modal from '../components/Modal';
 import ImageEditor from '../components/ImageEditor';
+import AnimalFormPage from '../components/newlook/animalForm/AnimalFormPage';
+import { useAuth } from '../hooks/useAuth';
+import { useNewLook } from '../hooks/useNewLook';
 import './Form.css';
 
 // Resolves the birth date to submit: an explicitly-set estimated_birth_date wins,
@@ -32,7 +35,7 @@ function extractApiErrorMessage(error: unknown, fallback: string): string {
   return (error as { response?: { data?: { error?: string } } }).response?.data?.error || fallback;
 }
 
-const AnimalForm: React.FC = () => {
+const TodaysAnimalForm: React.FC = () => {
   const { groupId, id } = useParams<{ groupId: string; id: string }>();
   const navigate = useNavigate();
   const toast = useToast();
@@ -1607,6 +1610,14 @@ const AnimalForm: React.FC = () => {
       )}
     </div>
   );
+};
+
+const AnimalForm: React.FC = () => {
+  const { groupId, id } = useParams();
+  const { user } = useAuth();
+  if (!useNewLook()) return <TodaysAnimalForm />;
+  // Starts over for another animal or account.
+  return <AnimalFormPage key={`${user?.public_id} ${groupId} ${id}`} groupId={Number(groupId)} animalId={id ? Number(id) : undefined} />;
 };
 
 export default AnimalForm;

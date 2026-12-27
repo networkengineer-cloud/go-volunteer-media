@@ -398,6 +398,16 @@ var newColumns = []struct {
 		"ALTER TABLE announcements ADD COLUMN IF NOT EXISTS group_id bigint",
 		"CREATE INDEX IF NOT EXISTS idx_announcements_group_id ON announcements(group_id)",
 	}},
+	{"animal_comments", "image_urls", []string{
+		"ALTER TABLE animal_comments ADD COLUMN IF NOT EXISTS image_urls jsonb",
+	}},
+	{"comment_histories", "image_urls", []string{
+		"ALTER TABLE comment_histories ADD COLUMN IF NOT EXISTS image_urls jsonb",
+	}},
+	{"animal_images", "upload_key", []string{
+		"ALTER TABLE animal_images ADD COLUMN IF NOT EXISTS upload_key text",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_animal_images_upload_key ON animal_images(user_id, upload_key) WHERE deleted_at IS NULL",
+	}},
 }
 
 // addColumnsToBusyTables adds newColumns to an existing Postgres database.

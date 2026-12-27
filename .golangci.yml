@@ -2,8 +2,8 @@ version: "2"
 
 # Used by the PR Checks workflow (.github/workflows/pr-checks.yml), which runs
 # with --new-from-rev so only issues introduced by the PR are reported.
-# Existing code has ~105 findings; see
-# docs/VOLUNTEER_SYSTEM_ROADMAP.md (AR-24) before tightening this.
+# Existing code had ~105 findings when this was added, so linting everything
+# would fail until those are fixed.
 
 run:
   timeout: 5m
