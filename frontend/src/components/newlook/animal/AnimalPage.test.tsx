@@ -211,6 +211,73 @@ describe('AnimalPage: bite quarantine', () => {
   });
 });
 
+describe('AnimalPage: past quarantines', () => {
+  const incident = (id: number, start: string, end: string | null, details = '') => ({
+    id, animal_id: 5, start_date: `${start}T00:00:00Z`, end_date: end && `${end}T00:00:00Z`, incident_details: details, created_at: '',
+  });
+  const withPast = (...bq_incidents: ReturnType<typeof incident>[]) => {
+    animals[1] = animal(5, 'Juniper', { arrival_date: '2026-10-26T00:00:00Z', bq_incidents });
+  };
+  const desktop = () => vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+
+  it('has no line for an animal without any', async () => {
+    withPast();
+    renderPage();
+    await screen.findByText('Note 1');
+    expect(screen.queryByText(/past quarantine/)).not.toBeInTheDocument();
+  });
+
+  it('counts them and names the month of the latest', async () => {
+    withPast(incident(1, '2025-03-04', '2025-03-14'), incident(2, '2026-11-03', '2026-11-13'), incident(3, '2024-01-02', null));
+    renderPage();
+    expect(await screen.findByRole('button', { name: '3 past quarantines · Nov 2026' })).toBeInTheDocument();
+  });
+
+  it('opens them in a sheet on phones, newest first', async () => {
+    withPast(incident(1, '2025-12-28', '2026-01-07'), incident(2, '2026-11-03', '2026-11-13', 'Nipped a hand.'));
+    renderPage();
+    const line = await screen.findByRole('button', { name: '2 past quarantines · Nov 2026' });
+    await userEvent.click(line);
+    const sheet = within(screen.getByRole('dialog', { name: 'Past bite quarantines' }));
+    expect(sheet.getByText('These quarantines are over. They stay here as background for handling Juniper.')).toBeInTheDocument();
+    expect(sheet.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Nov 3 – Nov 13, 202610 daysNipped a hand.',
+      'Dec 28, 2025 – Jan 7, 202610 days, during an earlier stay',
+    ]);
+    expect(sheet.getByText('The same history is under About.')).toBeInTheDocument();
+    await userEvent.click(sheet.getByText('Close'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(line).toHaveFocus();
+  });
+
+  it('says when the end is not known, and when it was an earlier stay', async () => {
+    withPast(incident(1, '2026-11-03', null), incident(2, '2025-05-06', null), incident(3, '2026-11-01', '2026-11-01'), incident(4, '2026-10-30', '2026-10-31'));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /past quarantines/ }));
+    expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Nov 3, 2026 – end date unknown',
+      'Nov 1 – Nov 1, 2026Same day',
+      'Oct 30 – Oct 31, 20261 day',
+      'May 6, 2025 – end date unknownDuring an earlier stay',
+    ]);
+  });
+
+  it('opens in place on desktop, closed at first', async () => {
+    desktop();
+    withPast(incident(1, '2026-11-03', '2026-11-13'));
+    renderPage();
+    const line = await screen.findByText('1 past quarantine · Nov 2026');
+    const fold = line.closest('details')!;
+    expect(fold).not.toHaveAttribute('open');
+    await userEvent.click(line);
+    expect(fold).toHaveAttribute('open');
+    expect(within(fold).getByText('Nov 3 – Nov 13, 2026')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/This quarantine is over/)).not.toBeInTheDocument();
+  });
+});
+
 describe('AnimalPage: notes', () => {
   it('filters and sorts, and keeps both in the address', async () => {
     renderPage();

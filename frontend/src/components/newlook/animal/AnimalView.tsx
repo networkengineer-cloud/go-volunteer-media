@@ -26,6 +26,7 @@ import AnimalTabs from './AnimalTabs';
 import { StatusPill, TagPill } from '../Pills';
 import { animalFacts, hasFiles } from './facts';
 import LogAnother from './LogAnother';
+import PastQuarantines from './PastQuarantines';
 import QuarantineCard from './QuarantineCard';
 
 interface AnimalViewProps {
@@ -254,6 +255,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
               <li><StatusPill status={animal.status} /></li>
               {animal.tags?.map((tag) => <li key={tag.id}><TagPill tag={tag} /></li>)}
             </ul>
+            <PastQuarantines animal={animal} />
           </div>
           {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}
         </section>

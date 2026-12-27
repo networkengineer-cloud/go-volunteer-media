@@ -48,3 +48,39 @@ export const weekdayDate = (date: string) =>
 // Whether there is a Scripts tab.
 export const hasFiles = (animal: Animal, group: Group | null) =>
   Boolean(group?.has_protocols || animal.protocol_document_url || animal.scripts?.length);
+
+const written = (date: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(`${isoDay(date)}T00:00:00`).toLocaleDateString('en-US', options);
+const DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+const DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...DAY, year: 'numeric' };
+
+// "10 days, during an earlier stay"
+function quarantineNote(start: string, end: string | null, arrival?: string): string {
+  const days = end ? daysBetween(start, end) : -1;
+  const length = days < 0 ? '' : days === 0 ? 'Same day' : `${days} ${days === 1 ? 'day' : 'days'}`;
+  if (!arrival || isoDay(start) >= isoDay(arrival)) return length;
+  return length ? `${length}, during an earlier stay` : 'During an earlier stay';
+}
+
+// "Nov 3 – Nov 13, 2026"
+function quarantineDates(start: string, end: string | null): string {
+  if (!end) return `${written(start, DAY_AND_YEAR)} – end date unknown`;
+  const sameYear = start.slice(0, 4) === end.slice(0, 4);
+  return `${written(start, sameYear ? DAY : DAY_AND_YEAR)} – ${written(end, DAY_AND_YEAR)}`;
+}
+
+// The quarantines that are over, newest first, and a line that sums them up.
+export function pastQuarantines(animal: Animal) {
+  const incidents = [...(animal.bq_incidents ?? [])].sort((a, b) => b.start_date.localeCompare(a.start_date));
+  if (incidents.length === 0) return undefined;
+  const count = `${incidents.length} past ${incidents.length === 1 ? 'quarantine' : 'quarantines'}`;
+  return {
+    summary: `${count} · ${written(incidents[0].start_date, { month: 'short', year: 'numeric' })}`,
+    quarantines: incidents.map(({ id, start_date, end_date, incident_details }) => ({
+      id,
+      dates: quarantineDates(start_date, end_date),
+      note: quarantineNote(start_date, end_date, animal.arrival_date),
+      details: incident_details,
+    })),
+  };
+}
