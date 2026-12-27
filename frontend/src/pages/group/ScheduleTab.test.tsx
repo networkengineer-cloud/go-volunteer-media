@@ -204,6 +204,7 @@ describe('ScheduleTab', () => {
   it('does not show the volunteer picker for a non-admin member', async () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
+    await screen.findByRole('table', { name: /weekly shift schedule/i });
     expect(screen.queryByLabelText(/viewing schedule for/i)).not.toBeInTheDocument();
   });
 
@@ -477,14 +478,14 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
+    // The weekend's terminal slot (3:00-4:30pm) is still a live, clickable cell.
+    expect(await screen.findByRole('cell', { name: 'Sun 3:00–4:30 PM' })).toBeInTheDocument();
     // Disabled cells stay real `role="cell"` elements (marked
     // aria-disabled) rather than `role="presentation"`, so every row in the
     // ARIA table exposes the same number of cells - see the next test for a
     // dedicated check of that ARIA contract.
     expect(screen.queryByRole('cell', { name: /Sun 4:00 PM/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('cell', { name: /Sun 5:00 PM/ })).not.toBeInTheDocument();
-    // The weekend's terminal slot (3:00-4:30pm) is still a live, clickable cell.
-    expect(await screen.findByRole('cell', { name: 'Sun 3:00–4:30 PM' })).toBeInTheDocument();
     // Weekdays keep their full range including the terminal slot.
     expect(screen.getByRole('cell', { name: 'Mon 5:00–6:30 PM' })).toBeInTheDocument();
   });
@@ -587,10 +588,11 @@ describe('ScheduleTab', () => {
     renderScheduleTab(false);
     await waitFor(() => expect(scheduleApi.getMine).toHaveBeenCalled());
 
+    const save = await screen.findByRole('button', { name: /save schedule/i });
     // Never rendered as an interactive, checked toggle.
     expect(screen.queryByRole('cell', { name: /Sat 5:00 PM/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
+    fireEvent.click(save);
 
     await waitFor(() => {
       expect(scheduleApi.updateMine).toHaveBeenCalledWith(1, []);
@@ -629,7 +631,7 @@ describe('ScheduleTab', () => {
 
     renderScheduleTab(true);
     await waitFor(() => expect(groupsApi.getMembers).toHaveBeenCalledWith(1));
-    fireEvent.change(screen.getByLabelText(/viewing schedule for/i), { target: { value: '42' } });
+    fireEvent.change(await screen.findByLabelText(/viewing schedule for/i), { target: { value: '42' } });
     await screen.findByRole('cell', { name: 'Fri 4:00 PM' });
     fireEvent.click(screen.getByRole('button', { name: /save schedule/i }));
     await waitFor(() => expect(scheduleApi.updateForMember).toHaveBeenCalled());
