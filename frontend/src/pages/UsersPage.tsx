@@ -661,8 +661,8 @@ const TodaysUsers: React.FC = () => {
           ...editData,
           // The server keeps the one there is, which can be newer than this page.
           username: isOwnUsernameFixed ? undefined : editData.username,
-          hide_email: editUser.hide_email ?? false,
-          hide_phone_number: editUser.hide_phone_number ?? false,
+          // No hide_email or hide_phone_number: they aren't on this page, and
+          // without them the server keeps what someone chose in Settings.
         });
       } else if (isAdmin) {
         await usersApi.update(editUser.id, editData);

@@ -715,6 +715,10 @@ describe('UsersPage', () => {
     await userEvent.type(screen.getByLabelText('First Name'), 'Jo');
     await userEvent.click(screen.getByRole('button', { name: /^(save|update)/i }));
     await waitFor(() => expect(authApi.updateCurrentUserProfile).toHaveBeenCalledWith(expect.objectContaining({ first_name: 'Jo' })));
-    expect(vi.mocked(authApi.updateCurrentUserProfile).mock.calls[0][0].username).toBeUndefined();
+    const sent = vi.mocked(authApi.updateCurrentUserProfile).mock.calls[0][0];
+    expect(sent.username).toBeUndefined();
+    // This page doesn't know whether they hide their contact details.
+    expect(sent).not.toHaveProperty('hide_email');
+    expect(sent).not.toHaveProperty('hide_phone_number');
   });
 });
