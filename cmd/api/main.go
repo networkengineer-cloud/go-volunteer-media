@@ -577,8 +577,9 @@ func main() {
 		// Group admin or site admin script management routes
 		groupAdminScripts := protected.Group("/groups/:id/scripts")
 		{
-			groupAdminScripts.POST("", handlers.CreateScript(db, storageProvider))
-			groupAdminScripts.PUT("/:scriptId", handlers.UpdateScript(db, storageProvider))
+			// Like documents, scripts can be up to 20 MB.
+			groupAdminScripts.POST("", middleware.MaxRequestBodySize(25*1024*1024), handlers.CreateScript(db, storageProvider))
+			groupAdminScripts.PUT("/:scriptId", middleware.MaxRequestBodySize(25*1024*1024), handlers.UpdateScript(db, storageProvider))
 			groupAdminScripts.DELETE("/:scriptId", handlers.DeleteScript(db, storageProvider))
 		}
 
