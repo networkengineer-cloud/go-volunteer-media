@@ -165,6 +165,11 @@ func TestSweepComments_ExcludesCommentsOnDeletedAnimal(t *testing.T) {
 		t.Fatalf("create comment on animal to be deleted: %v", err)
 	}
 
+	photos := models.AnimalComment{AnimalID: keptAnimal.ID, UserID: user.ID, ImageURL: "/api/images/photo"}
+	if err := tx.Create(&photos).Error; err != nil {
+		t.Fatalf("create comment without text: %v", err)
+	}
+
 	// Soft-delete, exactly as DeleteAnimal does.
 	if err := tx.Delete(&deletedAnimal).Error; err != nil {
 		t.Fatalf("soft-delete animal: %v", err)
@@ -179,6 +184,10 @@ func TestSweepComments_ExcludesCommentsOnDeletedAnimal(t *testing.T) {
 	var orphanedEmbeddingIsNull bool
 	assert.NoError(t, tx.Raw("SELECT embedding IS NULL FROM animal_comments WHERE id = ?", orphanedComment.ID).Scan(&orphanedEmbeddingIsNull).Error)
 	assert.True(t, orphanedEmbeddingIsNull, "expected the comment on the deleted animal to be excluded from the sweep, not embedded")
+
+	var photosEmbeddingIsNull bool
+	assert.NoError(t, tx.Raw("SELECT embedding IS NULL FROM animal_comments WHERE id = ?", photos.ID).Scan(&photosEmbeddingIsNull).Error)
+	assert.True(t, photosEmbeddingIsNull, "expected a comment without text never to be sent to be embedded")
 }
 
 func TestSweepUpdates_EmbedsRowsWithNullEmbedding(t *testing.T) {

@@ -374,10 +374,9 @@ func TestCreateAnimalComment(t *testing.T) {
 					{Key: "animalId", Value: "1"},
 				}
 			},
-			requestBody: AnimalCommentRequest{
-				ImageURL: "/api/images/6f1c2b7e-3d2a-4a56-9c1e-0b8f5a1d2c3e",
-			},
+			requestBody:    AnimalCommentRequest{},
 			expectedStatus: http.StatusBadRequest,
+			expectedError:  "content is required",
 		},
 		{
 			name: "not found when animal doesn't exist",

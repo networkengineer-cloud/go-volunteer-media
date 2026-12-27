@@ -34,7 +34,10 @@ const orphanedImages = `
 		  )
 		  AND NOT EXISTS (
 		    SELECT 1 FROM animal_comments
-		    WHERE animal_comments.image_url = animal_images.image_url AND animal_comments.deleted_at IS NULL
+		    WHERE animal_comments.deleted_at IS NULL
+		      AND (animal_comments.image_url = animal_images.image_url
+		        -- A note's later images are in a JSON list; the quotes match a whole address
+		        OR CAST(animal_comments.image_urls AS TEXT) LIKE '%"' || animal_images.image_url || '"%')
 		  )
 		  AND NOT EXISTS (
 		    SELECT 1 FROM groups

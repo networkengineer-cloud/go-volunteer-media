@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -24,10 +26,80 @@ var sessionTimePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 var sessionDatePattern = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$`)
 
 type AnimalCommentRequest struct {
-	Content  string                  `json:"content" binding:"required"`
-	ImageURL string                  `json:"image_url"`
-	TagIDs   []uint                  `json:"tag_ids"`  // Array of tag IDs to attach
-	Metadata *models.SessionMetadata `json:"metadata"` // Optional structured session data
+	Content  string `json:"content"` // Required unless the note has an image
+	ImageURL string `json:"image_url"`
+	// Every image in order. When sent, ImageURL is ignored; older clients
+	// leave it out and only know the first image.
+	ImageURLs *[]string               `json:"image_urls"`
+	TagIDs    []uint                  `json:"tag_ids"`  // Array of tag IDs to attach
+	Metadata  *models.SessionMetadata `json:"metadata"` // Optional structured session data
+}
+
+// maxNoteImages is how many images one note can hold.
+const maxNoteImages = 10
+
+// noteImages is the images a note has now.
+func noteImages(note models.AnimalComment) []string {
+	if len(note.ImageURLs) > 0 {
+		return note.ImageURLs
+	}
+	if note.ImageURL != "" {
+		return []string{note.ImageURL}
+	}
+	return nil
+}
+
+// setNoteImages applies the request's images to note, which is empty for a new
+// one. A request it refuses leaves note unchanged, and it returns what to tell the
+// caller.
+func setNoteImages(note *models.AnimalComment, req AnimalCommentRequest) string {
+	current := noteImages(*note)
+
+	var wanted []string
+	switch {
+	case req.ImageURLs != nil:
+		wanted = *req.ImageURLs
+	case req.ImageURL == note.ImageURL:
+		wanted = current
+	default:
+		// An older client replaced or removed the first image. It never saw
+		// the others, so they stay.
+		if req.ImageURL != "" {
+			wanted = []string{req.ImageURL}
+		}
+		if len(current) > 1 {
+			wanted = append(wanted, current[1:]...)
+		}
+	}
+
+	var images []string
+	for _, url := range wanted {
+		if url == "" {
+			return "an image address is empty"
+		}
+		// An older note may keep the images it has.
+		if !slices.Contains(current, url) && !isUploadedImage(url) {
+			return errImageNotUploaded
+		}
+		if !slices.Contains(images, url) {
+			images = append(images, url)
+		}
+		if len(images) > maxNoteImages {
+			return fmt.Sprintf("a note can have at most %d images", maxNoteImages)
+		}
+	}
+	if req.Content == "" && len(images) == 0 {
+		return "content is required"
+	}
+
+	note.ImageURL, note.ImageURLs = "", nil
+	if len(images) > 0 {
+		note.ImageURL = images[0]
+	}
+	if len(images) > 1 {
+		note.ImageURLs = images
+	}
+	return ""
 }
 
 // validateSessionMetadata validates the structured session metadata field lengths
@@ -351,16 +423,15 @@ func CreateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
-		if req.ImageURL != "" && !isUploadedImage(req.ImageURL) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": errImageNotUploaded})
-			return
-		}
 		comment := models.AnimalComment{
 			AnimalID: uint(aid),
 			UserID:   userIDUint,
 			Content:  req.Content,
-			ImageURL: req.ImageURL,
 			Metadata: req.Metadata,
+		}
+		if problem := setNoteImages(&comment, req); problem != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": problem})
+			return
 		}
 
 		if err := db.Create(&comment).Error; err != nil {
@@ -455,9 +526,10 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		// never via dangerouslySetInnerHTML, so the frontend handles XSS prevention.
 		sanitizeSessionMetadata(req.Metadata)
 
-		// An older note may keep the image it has.
-		if req.ImageURL != "" && req.ImageURL != comment.ImageURL && !isUploadedImage(req.ImageURL) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": errImageNotUploaded})
+		// Changes a copy, so that the history below still gets the old images.
+		updated := comment
+		if problem := setNoteImages(&updated, req); problem != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": problem})
 			return
 		}
 
@@ -469,6 +541,7 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 			CommentID: comment.ID,
 			Content:   comment.Content,
 			ImageURL:  comment.ImageURL,
+			ImageURLs: comment.ImageURLs,
 			Metadata:  comment.Metadata,
 			EditedBy:  comment.UserID,
 		}
@@ -484,8 +557,8 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		oldContent := comment.Content
 
 		// Update comment fields
+		comment = updated
 		comment.Content = req.Content
-		comment.ImageURL = req.ImageURL
 		comment.IsEdited = true
 		comment.Metadata = req.Metadata
 
@@ -502,7 +575,15 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		// always bumps updated_at regardless of which fields changed, so
 		// without this the sweep would see the row as stale on its very next
 		// tick and re-embed the exact unchanged content anyway.
-		if comment.Content != oldContent {
+		if comment.Content != oldContent && embedding.IsBlank(comment.Content) {
+			// Nothing to embed, and search must not keep matching the old text.
+			// The column is only there on Postgres.
+			if rawDB.Name() == "postgres" {
+				if err := embedding.ClearEmbedding(rawDB, "animal_comments", comment.ID); err != nil {
+					log.Printf("Failed to clear comment embedding: %v", err)
+				}
+			}
+		} else if comment.Content != oldContent {
 			embedCommentAsync(rawDB, embedder, comment)
 		} else if embedding.Usable(embedder) {
 			if err := embedding.TouchEmbeddingTimestamp(rawDB, "animal_comments", comment.ID, comment.UpdatedAt); err != nil {

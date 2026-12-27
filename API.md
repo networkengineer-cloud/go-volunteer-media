@@ -64,3 +64,38 @@ Permanently deletes a video and its Azure blobs. Only the uploader or a site adm
 ```
 
 **Errors:** `403` not owner or admin · `404` video or animal not found
+
+---
+
+## Animal Notes
+
+### Create or edit a note
+
+```
+POST /api/groups/:id/animals/:animalId/comments
+PUT  /api/groups/:id/animals/:animalId/comments/:commentId
+```
+
+Requires group membership; only the author may edit a note.
+
+**Request**
+```json
+{
+  "content": "Calm on the walk",
+  "image_urls": ["/api/images/<uuid>", "/api/images/<uuid>"],
+  "tag_ids": [1],
+  "metadata": { "session_rating": 4 }
+}
+```
+
+| Field | Notes |
+|-------|-------|
+| `content` | Required unless the note has at least one image |
+| `image_urls` | The complete list of images in order, at most 10; `[]` removes them all. Each must be an uploaded image, or on edit one the note already has. Repeats are dropped |
+| `image_url` | The first image, for clients that only know one. Ignored when `image_urls` is sent (`null` counts as not sent) |
+
+When an edit sends no `image_urls`, `image_url` changes only the first image: the current value keeps every image, another replaces the first, and `""` removes the first so that the next one takes its place.
+
+**Response** `201 Created` or `200 OK` with the note. `image_url` is always the first image (or `""`). `image_urls` lists them all, and is present only when there is more than one. The activity feed and the edit history (`.../comments/:commentId/history`) return the same two fields.
+
+**Errors:** `400` no text and no image, too many images, an empty or external address · `403` access denied · `404` animal or note not found

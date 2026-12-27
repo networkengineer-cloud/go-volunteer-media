@@ -33,6 +33,7 @@ type ActivityItem struct {
 	Content        string                  `json:"content"`
 	Title          string                  `json:"title,omitempty"` // For announcements
 	ImageURL       string                  `json:"image_url,omitempty"`
+	ImageURLs      models.ImageList        `json:"image_urls,omitempty"`      // Notes with more than one image
 	AnimalID       *uint                   `json:"animal_id,omitempty"`       // For comments
 	Animal         *models.Animal          `json:"animal,omitempty"`          // For comments
 	Tags           []models.CommentTag     `json:"tags,omitempty"`            // For comments
@@ -511,6 +512,7 @@ func GetGroupActivityFeed(db *gorm.DB) gin.HandlerFunc {
 						User:      comment.User.AsAuthor(),
 						Content:   comment.Content,
 						ImageURL:  comment.ImageURL,
+						ImageURLs: comment.ImageURLs,
 						AnimalID:  &comment.AnimalID,
 						Animal:    &animal,
 						Tags:      comment.Tags,

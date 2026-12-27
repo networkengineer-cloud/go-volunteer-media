@@ -374,6 +374,33 @@ func TestGetAnimal_Success(t *testing.T) {
 	}
 }
 
+func TestGetAnimal_CountsMediaWithoutDeleted(t *testing.T) {
+	db := setupAnimalTestDB(t)
+	user, group := createAnimalTestUser(t, db, "counter", "counter@example.com", false)
+	animal := createTestAnimal(t, db, group.ID, "Biscuit", "Dog")
+	for _, url := range []string{"/img/1.jpg", "/img/2.jpg", "/img/deleted.jpg"} {
+		db.Create(&models.AnimalImage{AnimalID: &animal.ID, UserID: user.ID, ImageURL: url})
+	}
+	db.Where("image_url = ?", "/img/deleted.jpg").Delete(&models.AnimalImage{})
+	db.Create(&models.AnimalVideo{AnimalID: animal.ID, UserID: user.ID, VideoURL: "/vid/1.mp4", ThumbnailURL: "/img/t.jpg"})
+
+	c, w := setupAnimalTestContext(user.ID, false)
+	c.Params = gin.Params{
+		{Key: "id", Value: fmt.Sprintf("%d", group.ID)},
+		{Key: "animalId", Value: fmt.Sprintf("%d", animal.ID)},
+	}
+	c.Request = httptest.NewRequest("GET", "/", nil)
+	GetAnimal(db)(c)
+
+	var got animalListItem
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.ID != animal.ID || got.ImageCount == nil || *got.ImageCount != 2 || got.VideoCount == nil || *got.VideoCount != 1 {
+		t.Errorf("expected the animal with 2 images and 1 video, got %s", w.Body.String())
+	}
+}
+
 // TestGetAnimal_NotFound tests retrieving a non-existent animal
 func TestGetAnimal_NotFound(t *testing.T) {
 	db := setupAnimalTestDB(t)

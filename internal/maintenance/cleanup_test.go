@@ -31,6 +31,8 @@ func TestCleanupOrphanedImages(t *testing.T) {
 		{ImageURL: "group card", CreatedAt: old},
 		{ImageURL: "group banner", CreatedAt: old},
 		{ImageURL: "protocol", CreatedAt: old},
+		{ImageURL: "note, second", CreatedAt: old},
+		{ImageURL: "deleted note, second", CreatedAt: old},
 		{ImageURL: "unused", CreatedAt: old},
 		{ImageURL: "unused, new", CreatedAt: time.Now()},
 	} {
@@ -39,6 +41,10 @@ func TestCleanupOrphanedImages(t *testing.T) {
 	require.NoError(t, db.Create(&models.Update{Title: "a", ImageURL: "announcement"}).Error)
 	require.NoError(t, db.Create(&models.SiteSetting{Key: "hero_image_url", Value: "hero"}).Error)
 	require.NoError(t, db.Create(&models.AnimalComment{Content: "n", ImageURL: "note"}).Error)
+	require.NoError(t, db.Create(&models.AnimalComment{ImageURL: "note", ImageURLs: models.ImageList{"note", "note, second"}}).Error)
+	gone := models.AnimalComment{ImageURL: "note", ImageURLs: models.ImageList{"note", "deleted note, second"}}
+	require.NoError(t, db.Create(&gone).Error)
+	require.NoError(t, db.Delete(&gone).Error)
 	require.NoError(t, db.Create(&models.Group{Name: "g", ImageURL: "group card", HeroImageURL: "group banner"}).Error)
 	require.NoError(t, db.Create(&models.Protocol{Title: "p", ImageURL: "protocol"}).Error)
 	deleted := models.Update{Title: "b", ImageURL: "deleted announcement"}
@@ -47,9 +53,9 @@ func TestCleanupOrphanedImages(t *testing.T) {
 
 	count, err := CleanupOrphanedImages(db, 7)
 	require.NoError(t, err)
-	assert.Equal(t, int64(2), count)
+	assert.Equal(t, int64(3), count)
 
 	var left []string
 	require.NoError(t, db.Model(&models.AnimalImage{}).Order("id").Pluck("image_url", &left).Error)
-	assert.Equal(t, []string{"animal", "announcement", "hero", "note", "group card", "group banner", "protocol", "unused, new"}, left)
+	assert.Equal(t, []string{"animal", "announcement", "hero", "note", "group card", "group banner", "protocol", "note, second", "unused, new"}, left)
 }
