@@ -308,14 +308,14 @@ func TestUploadGroupDocument(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
-			name: "title of 200 characters that take 400 bytes returns 201",
+			name: "title and description as long as allowed, in characters, returns 201",
 			setupUser: func(db *gorm.DB, group *models.Group) (uint, bool) {
 				u := &models.User{Username: "upaccents", Email: "upaccents@test.com", Password: "x"}
 				db.Create(u)
 				addUserToGroupForDocTest(db, u.ID, group.ID, true)
 				return u.ID, false
 			},
-			fields:         map[string]string{"title": strings.Repeat("é", 200), "description": strings.Repeat("é", 500)},
+			fields:         map[string]string{"title": strings.Repeat("é", 200), "description": strings.Repeat("é\r\n", 250)},
 			fileFieldName:  "file",
 			filename:       "doc.pdf",
 			fileContent:    minimalPDF,

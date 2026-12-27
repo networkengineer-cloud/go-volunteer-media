@@ -81,7 +81,8 @@ func UploadGroupDocument(db *gorm.DB, storageProvider storage.Provider, converte
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Title must be between 2 and 200 characters"})
 			return
 		}
-		description := c.PostForm("description")
+		// Forms send a line break as two characters.
+		description := strings.ReplaceAll(c.PostForm("description"), "\r\n", "\n")
 		if utf8.RuneCountInString(description) > 500 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Description must be 500 characters or fewer"})
 			return
