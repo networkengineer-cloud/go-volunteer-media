@@ -67,6 +67,11 @@ func lateRGB(jpegFile []byte, after string) []byte {
 
 func TestProcessImage(t *testing.T) {
 	small := image.Rect(0, 0, 1, 1)
+	// Go 1.25 can't decode these kinds of subsampling at all; later versions can.
+	unusualSampling := errProgressiveTooLarge
+	if _, err := jpeg.DecodeConfig(bytes.NewReader(progressiveJPEG(16, 16, 0x22, 0x21, 0x11))); err != nil {
+		unusualSampling = errInvalidImage
+	}
 	for name, tt := range map[string]struct {
 		data []byte
 		want error
@@ -84,8 +89,8 @@ func TestProcessImage(t *testing.T) {
 			lateRGB(jpegHeaders(0xC0, 6000, 5000, []byte{1, 2, 3}, 0x11, 0x11, 0x11), "\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x00"), errImageTooLarge},
 		"RGB by component names, 30 MP": {
 			lateRGB(jpegHeaders(0xC0, 6000, 5000, []byte("RGB"), 0x11, 0x11, 0x11), ""), errImageTooLarge},
-		"progressive, more color than brightness, 17 MP": {progressiveJPEG(4250, 4000, 0x11, 0x41, 0x41), errProgressiveTooLarge},
-		"progressive, odd sampling, 23 MP":               {progressiveJPEG(5750, 4000, 0x22, 0x21, 0x11), errProgressiveTooLarge},
+		"progressive, more color than brightness, 17 MP": {progressiveJPEG(4250, 4000, 0x11, 0x41, 0x41), unusualSampling},
+		"progressive, odd sampling, 23 MP":               {progressiveJPEG(5750, 4000, 0x22, 0x21, 0x11), unusualSampling},
 		// Within the limit, so they get as far as the missing picture data.
 		"YCbCr, 48 MP": {
 			lateRGB(jpegHeaders(0xC0, 8000, 6000, []byte{1, 2, 3}, 0x22, 0x11, 0x11), "\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x01"), errInvalidImage},
