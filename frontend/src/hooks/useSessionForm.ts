@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import {
   latestSessionDraft, moveSessionDraft, newSessionDraftKey, readSessionDraft, removeUnownedSessionDrafts,
   sessionDraftPrefix, storeSessionDraft,
 } from '../utils/sessionDraft';
+import { readUnsentNote, storeUnsentNote, unsentNoteKey } from '../utils/unsentNote';
 import { useAuth } from './useAuth';
 
 export type FormMode = 'quick' | 'structured';
@@ -22,6 +23,7 @@ export interface SessionFormOptions {
   // Keeps a session that wasn't sent as a draft: also when the form goes away
   // without a word, like on Back, when sending it fails, and when a quick note
   // is sent instead of it. There are no drafts before an animal is picked.
+  // A quick note is only kept through keepQuickNote.
   keepUnsent?: boolean;
   // Whether there are photos to send along, which the form's user looks after.
   hasPhotos?: boolean;
@@ -350,6 +352,37 @@ export function useSessionForm({
   const discard = () => {
     sessionState.current = 'discarded';
     discardDraft();
+    forgetQuickNote();
+  };
+
+  // The text of a quick note that couldn't be sent comes back by itself.
+  const quickNoteKey = keepUnsent && !isEditMode && publicId && animalId !== undefined ? unsentNoteKey(publicId, animalId) : null;
+  // Where the text in this form is kept, if it is.
+  const ownQuickNote = useRef<string | null>(null);
+  const forgetQuickNote = () => {
+    if (ownQuickNote.current) localStorage.removeItem(ownQuickNote.current);
+    ownQuickNote.current = null;
+  };
+  // Before it is painted, so that the field isn't empty at first.
+  useLayoutEffect(() => {
+    if (mode !== 'quick' || !quickNoteKey || commentText) return;
+    const kept = readUnsentNote(quickNoteKey);
+    if (!kept) return;
+    ownQuickNote.current = quickNoteKey;
+    setCommentText(kept.text);
+    // Not again when they erase it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, quickNoteKey]);
+  const changeCommentText = (text: string) => {
+    if (!text) forgetQuickNote();
+    setCommentText(text);
+  };
+  const keepQuickNote = (animalName: string, told: boolean) => {
+    if (mode !== 'quick' || !quickNoteKey || !commentText.trim()) return;
+    if (ownQuickNote.current !== quickNoteKey) forgetQuickNote(); // it was for another animal
+    const other = ownQuickNote.current ? null : readUnsentNote(quickNoteKey);
+    ownQuickNote.current = quickNoteKey;
+    storeUnsentNote(quickNoteKey, { text: other ? `${other.text}\n\n${commentText}` : commentText, animalName, told });
   };
 
   // Auto-tag logic
@@ -487,7 +520,10 @@ export function useSessionForm({
       saveUnsent(); // if the login has expired, the page goes next
       throw error;
     }
-    if (mode === 'quick' && keepUnsent) return; // the session is kept on closing
+    if (mode === 'quick' && keepUnsent) {
+      forgetQuickNote();
+      return; // the session is kept on closing
+    }
     
     // Clear draft on successful submission (but only if not editing)
     if (!isEditMode) {
@@ -546,7 +582,7 @@ export function useSessionForm({
 
   return {
     isEditMode, mode, setMode, handleModeToggle, tab, setTab,
-    commentText, setCommentText, commentImage, setCommentImage,
+    commentText, setCommentText: changeCommentText, keepQuickNote, commentImage, setCommentImage,
     sessionGoal, setSessionGoal, sessionOutcome, setSessionOutcome,
     behaviorNotes, setBehaviorNotes, medicalNotes, setMedicalNotes,
     sessionRating, setSessionRating, otherNotes, setOtherNotes,

@@ -548,7 +548,8 @@ type AnimalImage struct {
 	UpdatedAt        time.Time      `json:"updated_at"`
 	DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
 	AnimalID         *uint          `gorm:"index:idx_animal_image_animal;index:idx_animal_images_profile" json:"animal_id"` // Nullable for unlinked images
-	UserID           uint           `gorm:"not null;index" json:"user_id"`
+	UserID           uint           `gorm:"not null;index;uniqueIndex:idx_animal_images_upload_key,where:deleted_at IS NULL" json:"user_id"`
+	UploadKey        *string        `gorm:"uniqueIndex:idx_animal_images_upload_key,where:deleted_at IS NULL" json:"-"` // The app's own name for an upload, so that trying it again doesn't add it twice
 	ImageURL         string         `gorm:"not null" json:"image_url"`
 	ImageData        []byte         `gorm:"type:bytea" json:"-"`           // Binary image data stored in DB (null when using Azure)
 	MimeType         string         `gorm:"default:'image/jpeg'" json:"-"` // MIME type of the image

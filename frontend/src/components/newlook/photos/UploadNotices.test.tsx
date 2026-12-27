@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter } from 'react-router-dom';
+import { storeUnsentNote, unsentNoteKey } from '../../../utils/unsentNote';
 
 const api = vi.hoisted(() => ({ uploadImageToGallery: vi.fn(), setProfilePicture: vi.fn() }));
 const kept = vi.hoisted(() => ({ keepPhoto: vi.fn(), forgetPhoto: vi.fn(), holdPhoto: vi.fn(), keptPhotos: vi.fn() }));
@@ -73,6 +74,18 @@ afterEach(() => {
 });
 
 describe('UploadNotices', () => {
+  it('tells once about a quick note that was stopped, and only its author', async () => {
+    storeUnsentNote(unsentNoteKey('me', 5), { text: 'Ate well', animalName: 'Juniper', told: false });
+    storeUnsentNote(unsentNoteKey('other', 5), { text: 'Slept', animalName: 'Rex', told: false });
+    const { unmount } = renderAt('/groups/7');
+    expect(await screen.findByText(/^Your note for Juniper wasn't saved\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Rex/)).not.toBeInTheDocument();
+    unmount();
+    renderAt('/groups/7');
+    expect(screen.queryByText(/Juniper/)).not.toBeInTheDocument();
+    localStorage.clear();
+  });
+
   it('tells on another page how many went through, and forgets them', async () => {
     renderAt('/groups/7');
     await add(2);

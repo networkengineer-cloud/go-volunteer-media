@@ -30,6 +30,8 @@ interface SessionFormProps extends Omit<SessionFormOptions, 'keepUnsent'> {
   photoField?: React.ReactNode;
   // Runs before the note is sent. What is typed still counts as unsent then.
   beforeSubmit?: () => Promise<void>;
+  // When it couldn't be sent. `keepText` keeps a quick note on this device.
+  onFailed?: (keepText: (animalName: string, told: boolean) => void) => void;
   // Tells the sheet what to put in its heading.
   onShown: (mode: FormMode, date: string) => void;
   ref: React.Ref<SessionFormHandle>;
@@ -79,7 +81,7 @@ const TextField: React.FC<TextFieldProps> = ({ label, value, onChange, limit, ro
 // The new look's form for a session or a quick note. Today's SessionReportForm
 // shares its logic, in useSessionForm.
 const SessionForm: React.FC<SessionFormProps> = ({
-  id, submitting, animalField, animalError, quarantined, startHint, photoField, beforeSubmit, onShown, ref, ...options
+  id, submitting, animalField, animalError, quarantined, startHint, photoField, beforeSubmit, onFailed, onShown, ref, ...options
 }) => {
   const form = useSessionForm({ ...options, keepUnsent: true });
   const { mode, sessionDate, sessionStartTime: start, sessionEndTime: end, isEditMode } = form;
@@ -127,7 +129,7 @@ const SessionForm: React.FC<SessionFormProps> = ({
     }
     setProblem({});
     // The sheet has told what went wrong; the form keeps what was typed.
-    (beforeSubmit ? beforeSubmit().then(() => form.handleSubmit(e)) : form.handleSubmit(e)).catch(() => {});
+    (beforeSubmit ? beforeSubmit().then(() => form.handleSubmit(e)) : form.handleSubmit(e)).catch(() => onFailed?.(form.keepQuickNote));
   };
 
   let problem: string | undefined;

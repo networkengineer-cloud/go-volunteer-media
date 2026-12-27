@@ -97,32 +97,51 @@ func setNoteImages(note *models.AnimalComment, req AnimalCommentRequest) string 
 	return ""
 }
 
-// dropDeletedImages leaves out images that were deleted while the form was open,
-// so that they don't come back into the note as broken ones.
-func dropDeletedImages(db *gorm.DB, note models.AnimalComment, req *AnimalCommentRequest) error {
+// errNoteImages is why setNoteImages refused a note's images, for the caller to read.
+type errNoteImages string
+
+func (e errNoteImages) Error() string { return string(e) }
+
+// deletedImages tells which images of req are deleted by now. The others can't be
+// deleted until tx ends. Images come before notes, as in DeleteAnimalImage, or
+// the two could wait for each other.
+func deletedImages(tx *gorm.DB, req AnimalCommentRequest) ([]string, error) {
 	sent := []string{req.ImageURL}
 	if req.ImageURLs != nil {
 		sent = *req.ImageURLs
 	}
 	if len(sent) == 0 || (len(sent) == 1 && sent[0] == "") {
-		return nil
+		return nil, nil
+	}
+	// Not limited to the deleted ones: that would skip one being deleted right now.
+	var images []models.AnimalImage
+	if err := tx.Unscoped().Clauses(clause.Locking{Strength: "SHARE"}).
+		Select("id", "image_url", "deleted_at").
+		Where("image_url IN ?", sent[:min(len(sent), maxNoteImages+1)]).
+		Order("id").Find(&images).Error; err != nil {
+		return nil, err
 	}
 	var deleted []string
-	if err := db.Unscoped().Model(&models.AnimalImage{}).
-		Where("image_url IN ? AND deleted_at IS NOT NULL", sent[:min(len(sent), maxNoteImages+1)]).
-		Pluck("image_url", &deleted).Error; err != nil {
-		return err
+	for _, image := range images {
+		if image.DeletedAt.Valid {
+			deleted = append(deleted, image.ImageURL)
+		}
 	}
+	return deleted, nil
+}
+
+// dropImages leaves out images that were deleted while the form was open, so
+// that they don't come back into the note as broken ones.
+func dropImages(note models.AnimalComment, req *AnimalCommentRequest, deleted []string) {
 	if len(deleted) == 0 {
-		return nil
+		return
 	}
 	if req.ImageURLs == nil {
 		req.ImageURL = note.ImageURL // the one it showed is gone, so nothing changes
-		return nil
+		return
 	}
-	left := slices.DeleteFunc(slices.Clone(sent), func(url string) bool { return slices.Contains(deleted, url) })
+	left := slices.DeleteFunc(slices.Clone(*req.ImageURLs), func(url string) bool { return slices.Contains(deleted, url) })
 	req.ImageURLs = &left
-	return nil
 }
 
 func storeNoteImages(note *models.AnimalComment, images []string) {
@@ -141,6 +160,7 @@ func removeImageFromNotes(db *gorm.DB, animalID uint, url string) error {
 	var notes []models.AnimalComment
 	if err := db.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("animal_id = ?", animalID).
 		Where("image_url = ? OR CAST(image_urls AS TEXT) LIKE ?", url, `%"`+url+`"%`).
+		Order("id"). // so that two deletions don't wait for each other
 		Find(&notes).Error; err != nil {
 		return err
 	}
@@ -488,16 +508,22 @@ func CreateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 			Content:  req.Content,
 			Metadata: req.Metadata,
 		}
-		if err := dropDeletedImages(db, comment, &req); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create comment"})
+		err = db.Transaction(func(tx *gorm.DB) error {
+			deleted, err := deletedImages(tx, req)
+			if err != nil {
+				return err
+			}
+			dropImages(comment, &req, deleted)
+			if problem := setNoteImages(&comment, req); problem != "" {
+				return errNoteImages(problem)
+			}
+			return tx.Create(&comment).Error
+		})
+		if problem := errNoteImages(""); errors.As(err, &problem) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": problem.Error()})
 			return
 		}
-		if problem := setNoteImages(&comment, req); problem != "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": problem})
-			return
-		}
-
-		if err := db.Create(&comment).Error; err != nil {
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create comment"})
 			return
 		}
@@ -589,47 +615,61 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		// never via dangerouslySetInnerHTML, so the frontend handles XSS prevention.
 		sanitizeSessionMetadata(req.Metadata)
 
-		if err := dropDeletedImages(db, comment, &req); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update comment"})
-			return
-		}
-		// Changes a copy, so that the history below still gets the old images.
-		updated := comment
-		if problem := setNoteImages(&updated, req); problem != "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": problem})
-			return
-		}
-
-		// Save current version to history before updating
-		// EditedBy records who authored this version (which is now being replaced)
-		// On first edit: comment.UserID (original author)
-		// On subsequent edits: comment.UserID (previous editor who is now in history)
-		history := models.CommentHistory{
-			CommentID: comment.ID,
-			Content:   comment.Content,
-			ImageURL:  comment.ImageURL,
-			ImageURLs: comment.ImageURLs,
-			Metadata:  comment.Metadata,
-			EditedBy:  comment.UserID,
-		}
-		if err := db.Create(&history).Error; err != nil {
-			// Log error but don't fail the update
-			log.Printf("Failed to save comment history: %v", err)
-		}
-
-		// Captured before the mutation below so it can be compared against
-		// the post-save content to decide whether re-embedding is actually
+		// The content before, to decide below whether re-embedding is actually
 		// necessary — a metadata/image-only edit doesn't change the embedded
 		// text at all.
-		oldContent := comment.Content
+		var oldContent string
+		err := db.Transaction(func(tx *gorm.DB) error {
+			deleted, err := deletedImages(tx, req)
+			if err != nil {
+				return err
+			}
+			// As it is now, and nobody else changes it until this is done.
+			var current models.AnimalComment
+			if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).First(&current, comment.ID).Error; err != nil {
+				return err
+			}
+			comment = current
+			dropImages(comment, &req, deleted)
+			// Changes a copy, so that the history below still gets the old images.
+			updated := comment
+			if problem := setNoteImages(&updated, req); problem != "" {
+				return errNoteImages(problem)
+			}
 
-		// Update comment fields
-		comment = updated
-		comment.Content = req.Content
-		comment.IsEdited = true
-		comment.Metadata = req.Metadata
+			// Save current version to history before updating
+			// EditedBy records who authored this version (which is now being replaced)
+			// On first edit: comment.UserID (original author)
+			// On subsequent edits: comment.UserID (previous editor who is now in history)
+			history := models.CommentHistory{
+				CommentID: comment.ID,
+				Content:   comment.Content,
+				ImageURL:  comment.ImageURL,
+				ImageURLs: comment.ImageURLs,
+				Metadata:  comment.Metadata,
+				EditedBy:  comment.UserID,
+			}
+			// In a transaction of its own, so that the update can go on without it
+			if err := tx.Transaction(func(tx *gorm.DB) error { return tx.Create(&history).Error }); err != nil {
+				log.Printf("Failed to save comment history: %v", err)
+			}
 
-		if err := db.Save(&comment).Error; err != nil {
+			oldContent = comment.Content
+			comment = updated
+			comment.Content = req.Content
+			comment.IsEdited = true
+			comment.Metadata = req.Metadata
+			return tx.Save(&comment).Error
+		})
+		if problem := errNoteImages(""); errors.As(err, &problem) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": problem.Error()})
+			return
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Comment not found"})
+			return
+		}
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update comment"})
 			return
 		}

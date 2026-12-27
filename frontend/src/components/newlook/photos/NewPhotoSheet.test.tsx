@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '../../../contexts/ToastContext';
 import NewPhotoSheet from './NewPhotoSheet';
@@ -47,6 +47,17 @@ afterEach(() => {
 });
 
 describe('NewPhotoSheet: one photo', () => {
+  it('is read only once while the caption is typed', async () => {
+    let read = () => {};
+    vi.mocked(makePicture).mockImplementation((source) =>
+      new Promise((resolve) => { read = () => resolve({ blob: source, width: 300, height: 400 }); }));
+    renderSheet();
+    await userEvent.type(caption(), 'Lobby walk');
+    await act(async () => read());
+    await shown();
+    expect(makePicture).toHaveBeenCalledOnce();
+  });
+
   it('uploads it whole, with its caption and as the main photo', async () => {
     const { onUpload } = renderSheet();
     expect(screen.getByRole('dialog', { name: 'New photo · Juniper' })).toBeInTheDocument();

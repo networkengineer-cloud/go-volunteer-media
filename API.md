@@ -100,4 +100,6 @@ When an edit sends no `image_urls`, `image_url` changes only the first image: th
 
 Deleting one of the animal's images also takes it out of the animal's notes. A note that had nothing else is deleted with it.
 
+Image uploads (`POST /api/groups/:id/animals/:animalId/images` and `POST /api/animals/upload-image`) take an optional `upload_key` of up to 100 characters, a name of the client's own for the upload. Sending it again with the same key returns the image from the first time instead of adding it twice.
+
 **Errors:** `400` no text and no image, too many images, an empty or external address · `403` access denied · `404` animal or note not found

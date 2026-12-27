@@ -941,9 +941,11 @@ export const animalsApi = {
     api.put<Animal>('/groups/' + groupId + '/animals/' + id, data),
   delete: (groupId: number, id: number) =>
     api.delete('/groups/' + groupId + '/animals/' + id),
-  uploadImage: (file: File, options?: { timeout?: number }) => {
+  // An upload that is tried again with the same uploadKey isn't added twice.
+  uploadImage: (file: File, options?: { timeout?: number; uploadKey?: string }) => {
     const formData = new FormData();
     formData.append('image', file);
+    if (options?.uploadKey) formData.append('upload_key', options.uploadKey);
     return api.post<{ url: string }>('/animals/upload-image', formData, { timeout: options?.timeout });
   },
   // Image gallery API
@@ -954,10 +956,11 @@ export const animalsApi = {
     animalId: number,
     file: File,
     caption?: string,
-    options?: { timeout?: number; onProgress?: (fraction: number) => void },
+    options?: { timeout?: number; uploadKey?: string; onProgress?: (fraction: number) => void },
   ) => {
     const formData = new FormData();
     formData.append('image', file);
+    if (options?.uploadKey) formData.append('upload_key', options.uploadKey);
     if (caption) formData.append('caption', caption);
     return api.post<AnimalImage>('/groups/' + groupId + '/animals/' + animalId + '/images', formData, {
       timeout: options?.timeout,

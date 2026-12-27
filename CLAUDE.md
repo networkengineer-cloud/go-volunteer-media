@@ -136,7 +136,8 @@ before touching authorization.
   `PhotoGallery`, which picks between the two looks. Every new photo goes through
   `photos/picture.ts`, which turns it upright and shrinks it in the browser: the
   server ignores the EXIF orientation. `photos/uploads.ts` uploads outside the
-  pages, and `photos/keptPhotos.ts` keeps what isn't uploaded yet in IndexedDB.
+  pages, and `photos/keptPhotos.ts` keeps what isn't uploaded yet in IndexedDB. An upload is tried again
+  with the same `uploadKey`, or the photo can be there twice.
   A photo opens in `photos/PhotoViewer`. A note has all its photos in
   `image_urls` and the first in `image_url`, which is the only one today's look
   shows: read them with `noteImages`.

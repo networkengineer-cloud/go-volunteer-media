@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -378,6 +379,9 @@ func checkTruncation(t *testing.T, f *toolFixture) {
 		CreatedAt: time.Date(2026, 7, 2, 17, 0, 0, 0, time.UTC)}).Error)
 	animal, err = c.getAnimal(getAnimalInput{AnimalID: pip.ID})
 	must(t, err)
+	if data, err := json.Marshal(animal.Animal.Notes[0]); err != nil || !strings.Contains(string(data), `"more_photos":[`) {
+		t.Errorf("a note's later photos aren't in the answer: %s, %v", data, err)
+	}
 	photos := append([]string{animal.Animal.Notes[0].Photo}, animal.Animal.Notes[0].More...)
 	if want := []string{c.link(images[0]), c.link(images[1]), c.link(images[2])}; !slices.Equal(photos, want) {
 		t.Errorf("a note's photos: got %v, want %v", photos, want)

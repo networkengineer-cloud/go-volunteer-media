@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import { animalCommentsApi, animalsApi, commentTagsApi } from '../../../api/client';
 import type { Animal } from '../../../api/client';
 import { ToastProvider } from '../../../contexts/ToastContext';
+import { readUnsentNote, unsentNoteKey } from '../../../utils/unsentNote';
 import { makePicture } from '../photos/picture';
 import { addFailedUploads } from '../photos/uploads';
 import NoteSheet from './NoteSheet';
@@ -38,12 +39,13 @@ const quick: NoteTask = { kind: 'quick', animal: juniper };
 const onSaved = vi.fn();
 const onClose = vi.fn();
 const openSheet = async (task: NoteTask = quick, props: Partial<ComponentProps<typeof NoteSheet>> = {}) => {
-  render(
+  const view = render(
     <ToastProvider>
       <NoteSheet groupId={7} task={task} onSaved={onSaved} onDeleted={() => {}} onClose={onClose} {...props} />
     </ToastProvider>,
   );
   await screen.findByRole('group', { name: 'Photos' });
+  return view;
 };
 const jpeg = (name: string) => new File([name], `${name}.jpg`, { type: 'image/jpeg' });
 const addPhotos = async (count: number) => {
@@ -114,13 +116,40 @@ describe('NoteSheet: photos of a new note', () => {
       new Promise((resolve) => { uploaded = () => resolve({ data: { image_url: '/api/images/1' } } as never); }));
     await openSheet();
     await userEvent.type(screen.getByLabelText('Note'), 'Ate well');
-    await addPhotos(1);
+    await addPhotos(2);
     await save();
+    await waitFor(() => expect(animalsApi.uploadImageToGallery).toHaveBeenCalled());
     localStorage.setItem('token', token(2));
     await act(async () => uploaded());
 
     expect(animalCommentsApi.create).not.toHaveBeenCalled();
-    expect(addFailedUploads).not.toHaveBeenCalled();
+    expect(animalsApi.uploadImageToGallery).toHaveBeenCalledOnce();
+    // Its author finds the text and the photo that is left when they are back.
+    expect(readUnsentNote(unsentNoteKey('me', 5))).toEqual({ text: 'Ate well', animalName: 'Juniper', told: false });
+    expect(addFailedUploads).toHaveBeenCalledWith(
+      { publicId: 'me', groupId: 7, animalId: 5, animalName: 'Juniper' }, [expect.objectContaining({ asMain: false })],
+      'You were signed out.', false,
+    );
+  });
+
+  it('is kept when it could not be saved after they left the page', async () => {
+    let fail = () => {};
+    vi.mocked(animalCommentsApi.create).mockImplementation(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')); }));
+    const { rerender } = await openSheet();
+    await userEvent.type(screen.getByLabelText('Note'), 'Ate well');
+    await save();
+    await waitFor(() => expect(animalCommentsApi.create).toHaveBeenCalled());
+    rerender(<ToastProvider>{null}</ToastProvider>);
+    await act(async () => fail());
+    expect(screen.getByText("Your note for Juniper couldn't be saved. Write a quick note again to restore it.")).toBeInTheDocument();
+    expect(readUnsentNote(unsentNoteKey('me', 5))).toMatchObject({ text: 'Ate well', told: true });
+
+    vi.mocked(animalCommentsApi.create).mockImplementation(() => answer({ id: 100, animal_id: 5 }));
+    await openSheet();
+    expect(screen.getByLabelText('Note')).toHaveValue('Ate well');
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(readUnsentNote(unsentNoteKey('me', 5))).toBeNull();
   });
 
   it("uses the plain upload when they aren't to go to the animal's photos", async () => {
@@ -145,8 +174,9 @@ describe('NoteSheet: photos of a new note', () => {
     expect(sent().imageUrls).toEqual(['/api/images/1']);
     expect(addFailedUploads).toHaveBeenCalledWith(
       { publicId: 'me', groupId: 7, animalId: 5, animalName: 'Juniper' },
-      [expect.objectContaining({ caption: '', asMain: false })],
+      [expect.objectContaining({ caption: '', asMain: false, id: vi.mocked(animalsApi.uploadImageToGallery).mock.calls[0][4]?.uploadKey })],
       'Something went wrong.',
+      undefined,
     );
     expect(screen.getByText("Saved, but the photo didn't upload. Try again on Juniper's photos page.")).toBeInTheDocument();
   });

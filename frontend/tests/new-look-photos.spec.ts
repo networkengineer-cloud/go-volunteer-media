@@ -247,6 +247,55 @@ test.describe('new look: photos on a phone', () => {
     }
   });
 
+  test('a photo is there once when only the answer got lost', async ({ page }) => {
+    const { group, animals: [, , animal] } = await openGroup(page);
+    const cleanUp = cleanUpAfter(page);
+    const caption = `Lost answer ${Date.now()}`;
+    try {
+      await page.route(UPLOADS, async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await route.fetch();
+        return route.abort();
+      });
+      await page.goto(photosPage(group, animal));
+      await choose(page, 'Add photos', [asFile(await jpeg(page, 600, 800))]);
+      const sheet = page.getByRole('dialog', { name: `New photo · ${animal.name}` });
+      await sheet.getByLabel('Caption').fill(caption);
+      await sheet.getByRole('button', { name: 'Upload photo' }).click();
+      const failed = page.getByRole('alert').filter({ hasText: 'kept on this phone' });
+      await expect(failed).toContainText('The connection dropped.');
+      expect((await stored(page, group, animal)).filter((i) => i.caption === caption)).toHaveLength(1);
+
+      await page.unroute(UPLOADS);
+      await failed.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByRole('status').filter({ hasText: `Photo added to ${animal.name}.` })).toBeVisible();
+      expect((await stored(page, group, animal)).filter((i) => i.caption === caption)).toHaveLength(1);
+    } finally {
+      await cleanUp();
+    }
+  });
+
+  test("other people's photos don't stay on the device for more than 30 days", async ({ page }) => {
+    const { group, animals: [animal] } = await openGroup(page);
+    const inStore = (add: [string, string, number][]) => page.evaluate((add) => new Promise<string[]>((resolve, reject) => {
+      const request = indexedDB.open('unsentPhotos', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('photos', { keyPath: 'id' });
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const store = request.result.transaction('photos', 'readwrite').objectStore('photos');
+        for (const [id, publicId, days] of add) store.put({ id, publicId, addedAt: Date.now() - days * 24 * 60 * 60 * 1000 });
+        const ids = store.getAllKeys();
+        ids.onsuccess = () => {
+          request.result.close();
+          resolve(ids.result as string[]);
+        };
+      };
+    }), add);
+    await inStore([['old', 'someone-else', 31], ['recent', 'someone-else', 29]]);
+    await page.goto(photosPage(group, animal));
+    await expect.poll(() => inStore([])).toEqual(['recent']);
+  });
+
   test('a session is saved when one of its photos fails, which can be tried again', async ({ page }) => {
     const { group, animals: [animal] } = await openGroup(page);
     const cleanUp = cleanUpAfter(page);

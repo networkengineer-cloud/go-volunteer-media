@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { AnimalComment } from '../../../api/client';
 import { sessionDraftPrefix } from '../../../utils/sessionDraft';
+import { readUnsentNote, storeUnsentNote, unsentNoteKey } from '../../../utils/unsentNote';
 import SessionForm from './SessionForm';
 import type { SessionFormHandle } from './SessionForm';
 
@@ -135,6 +136,58 @@ describe('SessionForm: a session that was not sent', () => {
     expect(drafts()).toEqual(['Yard time']);
   });
 
+});
+
+describe('SessionForm: a quick note that was not sent', () => {
+  const key = unsentNoteKey('me', 5);
+  const keep = (text: string) => storeUnsentNote(key, { text, animalName: 'Rex', told: true });
+  const onFailed = (keepText: (animalName: string, told: boolean) => void) => keepText('Rex', true);
+
+  it('is kept when sending fails, and forgotten once sent', async () => {
+    onSubmit.mockRejectedValueOnce(new Error('offline'));
+    render(form({ initialMode: 'quick', onFailed }));
+    type('Note', 'Ate well');
+    await submit();
+    expect(readUnsentNote(key)?.text).toBe('Ate well');
+    await submit();
+    expect(readUnsentNote(key)).toBeNull();
+  });
+
+  it('comes back in a quick note, but stays out of a session', () => {
+    keep('Ate well');
+    render(form());
+    expect(ref.current!.isDirty()).toBe(false);
+    act(() => ref.current!.toggleMode());
+    expect(screen.getByLabelText('Note')).toHaveValue('Ate well');
+    ref.current!.discard();
+    expect(readUnsentNote(key)).toBeNull();
+  });
+
+  it('is forgotten when erased', () => {
+    keep('Ate well');
+    render(form({ initialMode: 'quick' }));
+    type('Note', '');
+    expect(readUnsentNote(key)).toBeNull();
+  });
+
+  it('does not replace another one, and moves along to another animal', async () => {
+    onSubmit.mockRejectedValue(new Error('offline'));
+    const { rerender } = render(form({ initialMode: 'quick', onFailed, animalId: 6 }));
+    type('Note', 'Slept');
+    await submit();
+    keep('Ate well');
+    rerender(form({ initialMode: 'quick', onFailed }));
+    expect(screen.getByLabelText('Note')).toHaveValue('Slept');
+    await submit();
+    expect(readUnsentNote(unsentNoteKey('me', 6))).toBeNull();
+    expect(readUnsentNote(key)?.text).toBe('Ate well\n\nSlept');
+  });
+
+  it("doesn't come back in a note being edited", () => {
+    keep('Ate well');
+    render(form({ editingComment: { id: 1, content: 'Hello', image_url: '' } as unknown as AnimalComment }));
+    expect(screen.getByLabelText('Note')).toHaveValue('Hello');
+  });
 });
 
 describe('SessionForm: an animal in bite quarantine', () => {

@@ -116,6 +116,24 @@ describe('uploading', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('sends it under the same key when tried again, also one that a note tried before', async () => {
+    const list = mine();
+    await add(photo('one'));
+    await act(async () => sent[0].fail());
+    act(() => uploads.retryUploads([list.current[0].id]));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await act(async () => sent[1].succeed(11));
+    await act(() => uploads.addFailedUploads(target, [{ ...photo('two'), id: 'tried-5' }], 'offline'));
+    await act(() => uploads.addFailedUploads(target, [{ ...photo('two'), id: 'tried-5' }], 'offline')); // the same one
+    expect(list.current.filter(({ caption }) => caption === 'two')).toHaveLength(1);
+    act(() => uploads.retryUploads(['tried-5']));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    const keys = api.uploadImageToGallery.mock.calls.map(([, , , , options]) => options.uploadKey);
+    expect(keys).toEqual([keys[0], keys[0], 'tried-5']);
+    expect(keys[0]).toBeTruthy();
+    await act(async () => sent[2].succeed(12));
+  });
+
   it('makes it the main photo when asked', async () => {
     const list = mine();
     await add(photo('one', true));

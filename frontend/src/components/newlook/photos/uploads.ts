@@ -44,6 +44,8 @@ export interface PhotoTarget {
 }
 
 export interface NewPhoto {
+  // From newUploadId, if it was tried before.
+  id?: string;
   picture: Picture;
   caption: string;
   asMain: boolean;
@@ -68,6 +70,10 @@ const find = (id: string) => uploads.find((upload) => upload.id === id);
 const update = (id: string, changes: Partial<Upload>) =>
   publish(uploads.map((upload) => (upload.id === id ? { ...upload, ...changes } : upload)));
 
+// The server knows an upload by its id, so that trying it again doesn't add the
+// photo twice when only the answer got lost.
+export const newUploadId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+
 // Why a photo wasn't uploaded, for people.
 export function whyNot(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -85,6 +91,7 @@ async function send(upload: Upload) {
   try {
     ({ data: image } = await animalsApi.uploadImageToGallery(groupId, animalId, file, caption || undefined, {
       timeout: TIMEOUT_MS,
+      uploadKey: id,
       onProgress: (progress) => update(id, { progress }),
     }));
   } catch (error) {
@@ -131,8 +138,7 @@ async function sendAll() {
 }
 
 async function add(target: PhotoTarget, photos: NewPhoto[], changes: Partial<Upload>) {
-  const added = photos.map(({ picture, caption, asMain }): Upload => {
-    const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  const added = photos.filter(({ id }) => !id || !find(id)).map(({ id = newUploadId(), picture, caption, asMain }): Upload => {
     files.set(id, picture.blob);
     tokens.set(id, localStorage.getItem('token'));
     return {
@@ -160,8 +166,8 @@ async function add(target: PhotoTarget, photos: NewPhoto[], changes: Partial<Upl
 export const addUploads = (target: PhotoTarget, photos: NewPhoto[]) => add(target, photos, {});
 
 // Photos that were already tried, with a session. `told` says that the person knows.
-export const addFailedUploads = (target: PhotoTarget, photos: NewPhoto[], problem: string) =>
-  add(target, photos, { status: 'failed', problem, told: true });
+export const addFailedUploads = (target: PhotoTarget, photos: NewPhoto[], problem: string, told = true) =>
+  add(target, photos, { status: 'failed', problem, told });
 
 export function retryUploads(ids: string[]) {
   const again = uploads.filter((upload) => ids.includes(upload.id) && upload.status === 'failed');

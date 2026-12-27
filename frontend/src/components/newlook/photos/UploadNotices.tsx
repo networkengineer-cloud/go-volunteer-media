@@ -1,11 +1,13 @@
 import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '../../../hooks/useToast';
+import { tellUnsentNotes } from '../../../utils/unsentNote';
 import { markTold, removeUploads, restoreUploads, useUploads } from './uploads';
 import type { Upload } from './uploads';
 
 // Tells how the uploads went to people who are on another page by then. The
-// animal's photos page tells it itself.
+// animal's photos page tells it itself. Also tells about quick notes that were
+// stopped because their author signed out.
 const UploadNotices: React.FC<{ publicId: string }> = ({ publicId }) => {
   const toast = useToast();
   const { pathname } = useLocation();
@@ -13,7 +15,10 @@ const UploadNotices: React.FC<{ publicId: string }> = ({ publicId }) => {
 
   useEffect(() => {
     restoreUploads(publicId);
-  }, [publicId]);
+    for (const name of tellUnsentNotes(publicId)) {
+      toast.showError(`Your note for ${name} wasn't saved. Write a quick note for ${name} to get its text back.`);
+    }
+  }, [publicId, toast]);
 
   useEffect(() => {
     const isHere = ({ groupId, animalId }: Upload) => pathname === `/groups/${groupId}/animals/${animalId}/photos`;

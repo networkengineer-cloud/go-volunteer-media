@@ -14,11 +14,11 @@ import BottomSheet from '../BottomSheet';
 import ConfirmFooter from '../ConfirmFooter';
 import { shortDate } from '../noteTime';
 import { makePicture } from '../photos/picture';
-import { addFailedUploads } from '../photos/uploads';
+import { addFailedUploads, newUploadId } from '../photos/uploads';
 import { problemOf } from '../problemOf';
 import { forgetDeleted, rememberEdited, rememberSaved } from './justSaved';
 import { lastSessionDay } from './lastSessionDay';
-import { isUnsent, MAX_NOTE_PHOTOS, uploadNotePhotos } from './notePhotos';
+import { isUnsent, MAX_NOTE_PHOTOS, uploadKeyOf, uploadNotePhotos } from './notePhotos';
 import type { NotePhoto } from './notePhotos';
 import PhotoField from './PhotoField';
 import SessionForm from './SessionForm';
@@ -141,7 +141,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
         const picture = await makePicture(file);
         const url = URL.createObjectURL(picture.blob);
         photoUrls.current.push(url);
-        setPhotos((before) => (before.length < MAX_NOTE_PHOTOS ? [...before, { key: url, url, picture }] : before));
+        setPhotos((before) => (before.length < MAX_NOTE_PHOTOS ? [...before, { key: newUploadId(), url, picture }] : before));
       } catch (error) {
         console.error('Failed to read the photo:', error);
         toast.showError("That photo can't be opened here. Try saving it as a JPEG first.");
@@ -175,17 +175,25 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
     }
   };
 
+  const about = animalName ?? 'the animal';
+  // For the animal's photos page, where they can be tried again.
+  const keepPhotos = (left: NotePhoto[], problem: string, told?: boolean) => {
+    if (!user || animalId === undefined || left.length === 0) return;
+    addFailedUploads(
+      { publicId: user.public_id, groupId, animalId, animalName: about },
+      left.map((photo) => ({ id: uploadKeyOf(photo, animalId), picture: photo.picture!, caption: '', asMain: false })),
+      problem,
+      told,
+    );
+  };
+
   // The note is saved, but without these.
-  const tellFailedPhotos = (about: string) => {
+  const tellFailedPhotos = () => {
     const { failed, problem } = uploaded.current;
-    if (failed.length === 0 || animalId === undefined) return;
+    if (failed.length === 0) return;
     const it = failed.length === 1 ? 'the photo' : `${failed.length} photos`;
-    if (alsoAdd && user) {
-      addFailedUploads(
-        { publicId: user.public_id, groupId, animalId, animalName: about },
-        failed.map(({ picture }) => ({ picture: picture!, caption: '', asMain: false })),
-        problem,
-      );
+    if (alsoAdd) {
+      keepPhotos(failed, problem);
       toast.showWarning(`Saved, but ${it} didn't upload. Try again on ${about}'s photos page.`);
     } else {
       toast.showWarning(`Saved, but ${it} didn't upload. To try again, edit the note and add ${failed.length === 1 ? 'it' : 'them'} once more.`);
@@ -207,7 +215,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
         if (note) rememberEdited(user.public_id, data);
         else rememberSaved(user.public_id, groupId, data, chosen?.name ?? '', mode === 'structured', isEarlier);
       }
-      tellFailedPhotos(animalName ?? 'the animal');
+      tellFailedPhotos();
       if (isOpen.current) onSaved(data, mode);
       // They went to another page meanwhile, and stay there.
       else toast.showSuccess(note ? 'Changes saved' : mode === 'quick' ? 'Note saved' : 'Session saved');
@@ -219,13 +227,22 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
           : problemOf(error, "Couldn't save the note. Please try again."));
       } else {
         const what = note ? 'Your changes' : mode === 'quick' ? 'Your note' : 'Your session';
-        const about = chosen ? ` for ${chosen.name}` : '';
-        toast.showError(`${what}${about} couldn't be saved.${!note && mode === 'structured' ? ' Log a session again to restore it.' : ''}`);
+        const again = mode === 'structured' ? 'Log a session' : 'Write a quick note';
+        toast.showError(`${what}${chosen ? ` for ${chosen.name}` : ''} couldn't be saved.${!note && content ? ` ${again} again to restore it.` : ''}`);
       }
       throw error; // so the form keeps what was typed
     } finally {
       setBusy(false);
     }
+  };
+
+  // The form is still there with everything in it, unless they left or signed out.
+  const keepForLater = (keepText: (animalName: string, told: boolean) => void) => {
+    const isThem = isStillThem();
+    keepText(about, isThem);
+    if ((isThem && isOpen.current) || !alsoAdd || animalId === undefined) return;
+    const left = photos.filter((photo) => isUnsent(photo) && !uploadedBefore.current.has(uploadKeyOf(photo, animalId)));
+    keepPhotos(left, isThem ? uploaded.current.problem : 'You were signed out.', false);
   };
 
   const deleteNote = async () => {
@@ -333,6 +350,7 @@ const NoteSheet: React.FC<NoteSheetProps> = ({ groupId, task, animals = null, hi
           onShown={onShown}
           hasPhotos={photos.length > 0}
           beforeSubmit={uploadPhotos}
+          onFailed={keepForLater}
           photoField={
             <PhotoField
               photos={photos}

@@ -82,6 +82,15 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 			return
 		}
 
+		uploadKey, ok := uploadKeyOf(c)
+		if !ok {
+			return
+		}
+		if earlier := earlierUpload(db, userIDUint, &animal.ID, uploadKey); earlier != nil {
+			c.JSON(http.StatusOK, earlier)
+			return
+		}
+
 		// Get uploaded file
 		file, err := c.FormFile("image")
 		if err != nil {
@@ -116,8 +125,14 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		animalImage := storeImage(c, storageProvider, processed, c.PostForm("caption"))
 		animalImage.AnimalID = &animal.ID
 		animalImage.UserID = userIDUint
+		animalImage.UploadKey = uploadKey
 
 		if err := db.Create(&animalImage).Error; err != nil {
+			if earlier := earlierUpload(db, userIDUint, &animal.ID, uploadKey); earlier != nil {
+				discardStoredImage(c, storageProvider, animalImage)
+				c.JSON(http.StatusOK, earlier)
+				return
+			}
 			logger.Error("Failed to save image to database", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save image"})
 			return
