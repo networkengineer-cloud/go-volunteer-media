@@ -1,13 +1,9 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
@@ -63,7 +59,6 @@ func GetAnimalImages(db *gorm.DB) gin.HandlerFunc {
 // Images are stored using the configured storage provider
 func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx := c.Request.Context()
 		db := middleware.GetDB(c, db)
 		logger := middleware.GetLogger(c)
 		groupID := c.Param("id")
@@ -116,66 +111,11 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 			respondImageError(c, err)
 			return
 		}
-		imageData := processed.data
-
-		// Generate unique image identifier
-		imageUUID := uuid.New().String()
-
-		// Get caption from form (optional)
-		caption := c.PostForm("caption")
-
-		// Upload to storage provider
-		metadata := map[string]string{
-			"width":   strconv.Itoa(processed.width),
-			"height":  strconv.Itoa(processed.height),
-			"caption": caption,
-		}
-
-		storageURL, blobUUID, blobExt, err := storageProvider.UploadImage(ctx, imageData, "image/jpeg", metadata)
-		var imageURL string
-		var imageDataForDB []byte
-		var storageProviderName string
-		var blobIdentifier string
-
-		if err != nil {
-			// If storage provider upload fails, fall back to PostgreSQL
-			logger.WithFields(map[string]interface{}{
-				"error": err.Error(),
-			}).Warn("Failed to upload to storage provider, falling back to PostgreSQL")
-
-			imageURL = fmt.Sprintf("/api/images/%s", imageUUID)
-			imageDataForDB = imageData
-			storageProviderName = "postgres"
-			blobIdentifier = ""
-		} else {
-			// Successfully uploaded to storage provider
-			imageURL = storageURL
-			imageDataForDB = nil // Don't store in DB when using external storage
-			storageProviderName = storageProvider.Name()
-			// Combine UUID and extension for identifier
-			blobIdentifier = blobUUID + blobExt
-		}
 
 		// Create database record
-		animalIDUint, _ := strconv.ParseUint(animalID, 10, 32)
-		animalIDVal := uint(animalIDUint)
-
-		animalImage := models.AnimalImage{
-			AnimalID:        &animalIDVal,
-			UserID:          userIDUint,
-			ImageURL:        imageURL,
-			ImageData:       imageDataForDB,
-			MimeType:        "image/jpeg",
-			Caption:         caption,
-			Width:           processed.width,
-			Height:          processed.height,
-			FileSize:        int64(len(imageData)),
-			StorageProvider: storageProviderName,
-			BlobIdentifier:  blobIdentifier,
-			BlobExtension:   blobExt,
-			CreatedAt:       time.Now(),
-			UpdatedAt:       time.Now(),
-		}
+		animalImage := storeImage(c, storageProvider, processed, c.PostForm("caption"))
+		animalImage.AnimalID = &animal.ID
+		animalImage.UserID = userIDUint
 
 		if err := db.Create(&animalImage).Error; err != nil {
 			logger.Error("Failed to save image to database", err)
@@ -189,9 +129,9 @@ func UploadAnimalImageToGallery(db *gorm.DB, storageProvider storage.Provider) g
 		logger.WithFields(map[string]interface{}{
 			"image_id":         animalImage.ID,
 			"animal_id":        animalID,
-			"url":              imageURL,
-			"size":             len(imageData),
-			"storage_provider": storageProviderName,
+			"url":              animalImage.ImageURL,
+			"size":             animalImage.FileSize,
+			"storage_provider": animalImage.StorageProvider,
 		}).Info("Image uploaded and stored")
 
 		c.JSON(http.StatusOK, animalImage)

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { updatesApi, groupsApi, type Group } from '../api/client';
+import { animalsApi, updatesApi, groupsApi, type Group } from '../api/client';
 import { useToast } from '../hooks/useToast';
 import './AnnouncementForm.css';
 
@@ -50,7 +50,8 @@ const AnnouncementForm: React.FC<AnnouncementFormProps> = ({ groupId, onSuccess,
 
     setUploading(true);
     try {
-      const res = await groupsApi.uploadImage(file);
+      // The upload for groups is for site admins only.
+      const res = await animalsApi.uploadImage(file);
       setImageUrl(res.data.url);
       toast.showSuccess('Image uploaded successfully!');
     } catch (error) {

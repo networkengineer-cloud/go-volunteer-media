@@ -351,6 +351,10 @@ func CreateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "User context not found"})
 			return
 		}
+		if req.ImageURL != "" && !isUploadedImage(req.ImageURL) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errImageNotUploaded})
+			return
+		}
 		comment := models.AnimalComment{
 			AnimalID: uint(aid),
 			UserID:   userIDUint,
@@ -450,6 +454,12 @@ func UpdateAnimalComment(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFu
 		// No server-side escaping needed: metadata is rendered as React text nodes (JSX),
 		// never via dangerouslySetInnerHTML, so the frontend handles XSS prevention.
 		sanitizeSessionMetadata(req.Metadata)
+
+		// An older note may keep the image it has.
+		if req.ImageURL != "" && req.ImageURL != comment.ImageURL && !isUploadedImage(req.ImageURL) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errImageNotUploaded})
+			return
+		}
 
 		// Save current version to history before updating
 		// EditedBy records who authored this version (which is now being replaced)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	_ "image/gif" // Register GIF format
 	"image/jpeg"
 	_ "image/png" // Register PNG format
@@ -96,6 +97,13 @@ func processImage(ctx context.Context, src io.ReadSeeker) (*processedImage, erro
 		} else {
 			img = resize.Resize(0, maxImageDimension, img, resize.Lanczos3)
 		}
+	}
+	if o, ok := img.(interface{ Opaque() bool }); !ok || !o.Opaque() {
+		// A JPEG can't be transparent, and would show black there.
+		onWhite := image.NewRGBA(img.Bounds())
+		draw.Draw(onWhite, onWhite.Bounds(), image.White, image.Point{}, draw.Src)
+		draw.Draw(onWhite, onWhite.Bounds(), img, img.Bounds().Min, draw.Over)
+		img = onWhite
 	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {

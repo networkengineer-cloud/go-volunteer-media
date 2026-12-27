@@ -101,6 +101,11 @@ func CreateUpdate(db *gorm.DB, emailService *email.Service, groupMeService *grou
 			return
 		}
 
+		if req.ImageURL != "" && !isUploadedImage(req.ImageURL) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errImageNotUploaded})
+			return
+		}
+
 		gid, err := strconv.ParseUint(groupID, 10, 32)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid group ID"})

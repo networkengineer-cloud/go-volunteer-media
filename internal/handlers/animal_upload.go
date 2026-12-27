@@ -239,7 +239,6 @@ func serveBlob(c *gin.Context, blob *storage.Blob, fallbackType string) {
 // Used for profile picture uploads before animal is fully created
 func UploadAnimalImageSimple(db *gorm.DB, storageProvider storage.Provider) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx := c.Request.Context()
 		db := middleware.GetDB(c, db)
 		logger := middleware.GetLogger(c)
 
@@ -258,102 +257,111 @@ func UploadAnimalImageSimple(db *gorm.DB, storageProvider storage.Provider) gin.
 			return
 		}
 
-		file, err := c.FormFile("image")
-		if err != nil {
-			logger.Error("Failed to get form file", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "No file uploaded"})
-			return
-		}
-
-		// Validate file upload (size, type, content)
-		if err := upload.ValidateImageUpload(file, upload.MaxImageSize); err != nil {
-			logger.Error("File validation failed", err)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file: " + err.Error()})
-			return
-		}
-
-		// Open the uploaded file
-		src, err := file.Open()
-		if err != nil {
-			logger.Error("Failed to open uploaded file", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process file"})
-			return
-		}
-		defer func() { _ = src.Close() }()
-
-		processed, err := processImage(c.Request.Context(), src)
-		if err != nil {
-			respondImageError(c, err)
-			return
-		}
-		imageData := processed.data
-
-		// Generate unique image identifier
-		imageUUID := uuid.New().String()
-
-		// Upload to storage provider
-		metadata := map[string]string{
-			"width":  strconv.Itoa(processed.width),
-			"height": strconv.Itoa(processed.height),
-		}
-
-		storageURL, blobUUID, blobExt, err := storageProvider.UploadImage(ctx, imageData, "image/jpeg", metadata)
-		var imageURL string
-		var imageDataForDB []byte
-		var storageProviderName string
-		var blobIdentifier string
-
-		if err != nil {
-			// If storage provider upload fails, fall back to PostgreSQL
-			logger.WithFields(map[string]interface{}{
-				"error": err.Error(),
-			}).Warn("Failed to upload to storage provider, falling back to PostgreSQL")
-
-			imageURL = fmt.Sprintf("/api/images/%s", imageUUID)
-			imageDataForDB = imageData
-			storageProviderName = "postgres"
-			blobIdentifier = ""
-		} else {
-			// Successfully uploaded to storage provider
-			imageURL = storageURL
-			storageProviderName = storageProvider.Name()
-			if storageProviderName == storage.ProviderPostgres {
-				imageDataForDB = imageData // this provider stores nothing itself
-			}
-			// Combine UUID and extension for identifier
-			blobIdentifier = blobUUID + blobExt
-		}
-
-		// Create image record in database with AnimalID = nil (will be linked later)
-		animalImage := models.AnimalImage{
-			AnimalID:        nil, // Will be linked when animal is created/updated
-			UserID:          userID,
-			ImageURL:        imageURL,
-			ImageData:       imageDataForDB,
-			MimeType:        "image/jpeg",
-			Width:           processed.width,
-			Height:          processed.height,
-			FileSize:        int64(len(imageData)),
-			StorageProvider: storageProviderName,
-			BlobIdentifier:  blobIdentifier,
-			BlobExtension:   blobExt,
-			CreatedAt:       time.Now(),
-			UpdatedAt:       time.Now(),
-		}
-
-		if err := db.Create(&animalImage).Error; err != nil {
-			logger.Error("Failed to save image to database", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save image"})
-			return
-		}
-
-		logger.WithFields(map[string]interface{}{
-			"image_id":         animalImage.ID,
-			"url":              imageURL,
-			"size":             len(imageData),
-			"storage_provider": storageProviderName,
-		}).Info("Image uploaded and stored (unlinked)")
-
-		c.JSON(http.StatusOK, gin.H{"url": imageURL})
+		uploadUnlinkedImage(c, db, storageProvider, userID)
 	}
+}
+
+// uploadUnlinkedImage stores the request's "image" for userID and answers with its
+// URL. The image belongs to no animal, so whatever goes on to use it needs an
+// exception in maintenance.CleanupOrphanedImages. The caller checks access first.
+func uploadUnlinkedImage(c *gin.Context, db *gorm.DB, storageProvider storage.Provider, userID uint) {
+	logger := middleware.GetLogger(c)
+
+	file, err := c.FormFile("image")
+	if err != nil {
+		logger.Error("Failed to get form file", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "No file uploaded"})
+		return
+	}
+
+	// Validate file upload (size, type, content)
+	if err := upload.ValidateImageUpload(file, upload.MaxImageSize); err != nil {
+		logger.Error("File validation failed", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file: " + err.Error()})
+		return
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		logger.Error("Failed to open uploaded file", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process file"})
+		return
+	}
+	defer func() { _ = src.Close() }()
+
+	processed, err := processImage(c.Request.Context(), src)
+	if err != nil {
+		respondImageError(c, err)
+		return
+	}
+
+	record := storeImage(c, storageProvider, processed, "")
+	record.UserID = userID
+	if err := db.Create(&record).Error; err != nil {
+		logger.Error("Failed to save image to database", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save image"})
+		return
+	}
+
+	logger.WithFields(map[string]interface{}{
+		"image_id":         record.ID,
+		"url":              record.ImageURL,
+		"size":             record.FileSize,
+		"storage_provider": record.StorageProvider,
+	}).Info("Image uploaded and stored (unlinked)")
+
+	c.JSON(http.StatusOK, gin.H{"url": record.ImageURL})
+}
+
+// storeImage gives an image to the storage provider and returns the record that
+// ServeImage needs to find it, for the caller to complete and save. The record
+// holds the image itself when the provider failed or keeps nothing (postgres).
+func storeImage(c *gin.Context, storageProvider storage.Provider, processed *processedImage, caption string) models.AnimalImage {
+	record := models.AnimalImage{
+		MimeType: "image/jpeg",
+		Caption:  caption,
+		Width:    processed.width,
+		Height:   processed.height,
+		FileSize: int64(len(processed.data)),
+	}
+	metadata := map[string]string{
+		"width":  strconv.Itoa(processed.width),
+		"height": strconv.Itoa(processed.height),
+	}
+	if caption != "" {
+		metadata["caption"] = caption
+	}
+
+	url, blobUUID, blobExt, err := storageProvider.UploadImage(c.Request.Context(), processed.data, record.MimeType, metadata)
+	if err != nil {
+		middleware.GetLogger(c).WithFields(map[string]interface{}{
+			"error": err.Error(),
+		}).Warn("Failed to upload to storage provider, falling back to PostgreSQL")
+		record.ImageURL = uploadedImagePath + uuid.New().String()
+		record.StorageProvider = storage.ProviderPostgres
+		record.ImageData = processed.data
+		return record
+	}
+
+	record.ImageURL = url
+	record.StorageProvider = storageProvider.Name()
+	record.BlobIdentifier = blobUUID + blobExt
+	record.BlobExtension = blobExt
+	if record.StorageProvider == storage.ProviderPostgres {
+		record.ImageData = processed.data
+	}
+	return record
+}
+
+// uploadedImagePath is where ServeImage serves uploaded images, before their UUID.
+const uploadedImagePath = "/api/images/"
+
+// errImageNotUploaded tells the caller that isUploadedImage refused their image.
+const errImageNotUploaded = "Please upload the image instead of linking to it"
+
+// isUploadedImage reports whether url is an image uploaded to this site. One from
+// anywhere else would tell that site who opened the page.
+func isUploadedImage(url string) bool {
+	id, ok := strings.CutPrefix(url, uploadedImagePath)
+	return ok && uuid.Validate(id) == nil
 }
