@@ -4,6 +4,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useSwitchGroup } from '../../hooks/useSwitchGroup';
 import { useTheme } from '../../hooks/useTheme';
 import type { Group } from '../../api/client';
+import type { ThemePreference } from '../../contexts/ThemeContext';
 import type { GroupView } from '../../utils/groupView';
 import './MenuRows.css';
 
@@ -46,12 +47,16 @@ export const SwitchGroupRow: React.FC<SwitchGroupRowProps> = ({ groupId, groups,
 };
 
 export const ThemeRow: React.FC = () => {
-  const { theme, toggleTheme } = useTheme();
+  const { preference, setPreference } = useTheme();
   return (
-    <button type="button" className="nl-row" onClick={toggleTheme}>
+    <label className="nl-row">
       Theme
-      <span className="nl-row__value">{theme === 'dark' ? 'Dark' : 'Light'}</span>
-    </button>
+      <select className="nl-row__select" value={preference} onChange={(e) => setPreference(e.target.value as ThemePreference)}>
+        <option value="system">Follow system</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
   );
 };
 

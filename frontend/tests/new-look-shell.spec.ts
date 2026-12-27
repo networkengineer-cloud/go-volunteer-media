@@ -218,10 +218,17 @@ test.describe('new look on a phone', () => {
     const group = await openGroup(page);
     await nav(page).getByRole('link', { name: 'More' }).click();
 
-    const theme = page.getByRole('button', { name: 'Theme' });
-    const before = await theme.innerText();
-    await theme.click();
-    await expect(theme).not.toHaveText(before);
+    const theme = page.getByRole('combobox', { name: 'Theme' });
+    const dark = page.locator('html[data-theme="dark"]');
+    await theme.selectOption('Dark');
+    await expect(dark).toHaveCount(1);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await theme.selectOption('Light');
+    await expect(dark).toHaveCount(0);
+    await theme.selectOption('Follow system');
+    await expect(dark).toHaveCount(1);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(dark).toHaveCount(0);
 
     const picker = page.getByRole('combobox', { name: 'Switch group' });
     const other = await picker.locator(`option:not([value="${group}"])`).first().getAttribute('value');
@@ -397,7 +404,7 @@ test.describe('new look on desktop', () => {
     await button.click();
     await expect(members).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Switch group' })).toHaveValue(group);
-    await expect(header(page).getByRole('button', { name: 'Theme' })).toBeVisible();
+    await expect(header(page).getByRole('combobox', { name: 'Theme' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(members).toBeHidden();
     await expect(button).toBeFocused();
