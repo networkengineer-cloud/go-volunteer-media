@@ -373,6 +373,27 @@ describe('Settings', () => {
       expect(localStorage).toHaveLength(0);
     });
 
+    it('waits until changes are saved, which the other page would lose', async () => {
+      signedInAs(ann, true);
+      vi.mocked(authApi.updateCurrentUserProfile).mockResolvedValue({ data: {} } as never);
+      const user = userEvent.setup();
+      renderSettings();
+      await user.type(await screen.findByLabelText('First Name'), 'Ann');
+      await user.click(await findSwitch());
+      expect(await screen.findByText(/save your changes first/i)).toBeInTheDocument();
+      expect(await findSwitch()).not.toBeChecked();
+      expect(localStorage).toHaveLength(0);
+
+      await user.click(screen.getByRole('button', { name: 'Save Profile' }));
+      await screen.findByText('Profile updated successfully!');
+      await user.type(screen.getByLabelText('Current Password'), 'x');
+      await user.click(await findSwitch());
+      expect(await findSwitch()).not.toBeChecked();
+      await user.clear(screen.getByLabelText('Current Password'));
+      await user.click(await findSwitch());
+      expect(await findSwitch()).toBeChecked();
+    });
+
     it('is gone after logout, and the next person sees only their own', async () => {
       const App = () => {
         const { isAuthenticated, login, logout } = useAuth();

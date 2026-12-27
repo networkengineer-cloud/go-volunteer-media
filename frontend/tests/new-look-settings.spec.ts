@@ -17,15 +17,17 @@ const headers = async (page: Page) => ({ Authorization: `Bearer ${await page.eva
 for (const [device, viewport] of Object.entries(SIZES)) {
   test.describe(`new look: My settings on a ${device}`, () => {
     test.use({ viewport });
-    test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-
-    test('opens at the switch, and keeps what is saved', async ({ page }) => {
+    test.beforeEach(async ({ page }) => {
       await page.route('**/api/me', async (route) => {
         const response = await route.fetch();
         await route.fulfill({ response, json: { ...(await response.json()), new_look_available: true } });
       });
       await loginAsVolunteer(page);
       await turnOnNewLook(page);
+    });
+    test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+    test('opens at the switch, and keeps what is saved', async ({ page }) => {
       await expect(page.getByRole('switch', { name: 'Try the new look' })).toBeFocused();
 
       const before = await (await page.request.get('/api/me', { headers: await headers(page) })).json();
@@ -48,6 +50,21 @@ for (const [device, viewport] of Object.entries(SIZES)) {
           data: { first_name, last_name, email, phone_number, hide_email, hide_phone_number },
         });
       }
+    });
+
+    test('says in view why nothing happened', async ({ page }) => {
+      const alert = page.getByRole('alert');
+      await page.route('**/api/me/profile', (route) => route.fulfill({ status: 500, json: { error: 'server is busy' } }));
+      await page.getByRole('textbox', { name: 'First name' }).fill('Someone');
+      await page.locator('label', { has: page.getByRole('switch', { name: 'Try the new look' }) }).click();
+      await expect(alert).toContainText('Save your changes first');
+      await expect(alert).toBeInViewport({ ratio: 1 });
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.getByRole('button', { name: 'Save changes' }).click();
+      await expect(alert).toContainText('Server is busy');
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('textbox', { name: 'First name' })).toHaveValue('Someone');
     });
   });
 }

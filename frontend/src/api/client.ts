@@ -606,13 +606,14 @@ export const authApi = {
   // Shares the same endpoint as usersApi.resetPassword. When changing your own
   // password, current_password is verified server-side; admin resets omit it.
   // The change ends every session, so the response carries a new token for this
-  // one.
+  // one, unless they logged out here or someone else logged in meanwhile.
   changePassword: async (userId: number, currentPassword: string, newPassword: string) => {
+    const token = localStorage.getItem('token');
     const response = await api.post<{ message: string; token?: string }>(`/users/${userId}/reset-password`, {
       current_password: currentPassword,
       new_password: newPassword,
     });
-    if (response.data.token) {
+    if (response.data.token && localStorage.getItem('token') === token) {
       localStorage.setItem('token', response.data.token);
     }
     return response;

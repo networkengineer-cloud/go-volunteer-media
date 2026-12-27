@@ -146,6 +146,23 @@ describe('AuthContext', () => {
     });
   });
 
+  describe('updateUser', () => {
+    it('changes only what it is given, and only for the person it is about', async () => {
+      const ann = { id: 1, public_id: 'ann', username: 'ann', first_name: 'Ann', email: 'ann@example.com', is_admin: true };
+      vi.mocked(authApi.login).mockResolvedValue({ data: { token: 't', user: ann } } as never);
+      const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+      const { updateUser } = result.current;
+      act(() => updateUser('ann', { first_name: 'Nobody' }));
+      expect(result.current.user).toBeNull();
+
+      await act(() => result.current.login('ann', 'password'));
+      act(() => updateUser('ben', { first_name: 'Ben' }));
+      expect(result.current.user).toEqual(ann);
+      act(() => updateUser('ann', { first_name: 'Anna', show_length_of_stay: true }));
+      expect(result.current.user).toEqual({ ...ann, first_name: 'Anna', show_length_of_stay: true });
+    });
+  });
+
   describe('logout', () => {
     it('should logout successfully and clear token', async () => {
       // First login

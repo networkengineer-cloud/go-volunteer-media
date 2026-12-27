@@ -1,4 +1,4 @@
-import React, { useContext, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { authApi } from '../../../api/client';
 import type { User } from '../../../api/client';
@@ -28,6 +28,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
   const toast = useToast();
   const isOpen = useIsOpen();
   const formRef = useRef<HTMLFormElement>(null);
+  const saveRef = useRef<HTMLDivElement>(null);
 
   // What the server has, to compare with.
   const [saved, setSaved] = useState(() => draftOf(user));
@@ -43,6 +44,11 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
   const preferencesChanged = hasChanged(draft, saved, PREFERENCES);
   const isChanged = profileChanged || preferencesChanged;
   const state = saving ? '' : isChanged ? 'Not saved yet' : justSaved ? 'Saved' : '';
+
+  // The notices are beside the Save button, which can be off the screen.
+  useEffect(() => {
+    if (failures.length > 0 || mustSaveFirst) saveRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [failures, mustSaveFirst]);
 
   const change = (changes: Partial<SettingsDraft>) => {
     // Not by disabling the fields, which would lose the place on the page.
@@ -65,27 +71,35 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
     updateUser(user.public_id, now);
   };
 
-  const saveProfile = async () => {
+  // A request holds all of its part, so what they didn't change here goes as the
+  // server has it now. Another tab or device can have changed that.
+  const withLatest = async (): Promise<SettingsDraft> => {
+    const { data } = await authApi.getCurrentUser();
+    if (data.public_id !== user.public_id) throw new Error('Someone else is signed in now');
+    const changed = Object.entries(draft).filter(([field, value]) => value !== saved[field as keyof SettingsDraft]);
+    return { ...draftOf(data), ...Object.fromEntries(changed) };
+  };
+
+  const saveProfile = async ({ first_name, last_name, email, phone_number, hide_email, hide_phone_number }: SettingsDraft) => {
     const { data } = await authApi.updateCurrentUserProfile({
-      first_name: draft.first_name.trim(),
-      last_name: draft.last_name.trim(),
-      email: draft.email.trim(),
-      phone_number: draft.phone_number.trim(),
-      hide_email: draft.hide_email,
-      hide_phone_number: draft.hide_phone_number,
+      first_name: first_name.trim(),
+      last_name: last_name.trim(),
+      email: email.trim(),
+      phone_number: phone_number.trim(),
+      hide_email,
+      hide_phone_number,
     });
     isStored({
       first_name: data.first_name ?? '',
       last_name: data.last_name ?? '',
       email: data.email,
       phone_number: data.phone_number ?? '',
-      hide_email: draft.hide_email,
-      hide_phone_number: draft.hide_phone_number,
+      hide_email,
+      hide_phone_number,
     });
   };
 
-  const savePreferences = async () => {
-    const { email_notifications_enabled, show_length_of_stay } = draft;
+  const savePreferences = async ({ email_notifications_enabled, show_length_of_stay }: SettingsDraft) => {
     await authApi.updateEmailPreferences(email_notifications_enabled, show_length_of_stay);
     isStored({ email_notifications_enabled, show_length_of_stay });
   };
@@ -102,31 +116,31 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
     setProblems({});
     setSaving(true);
     // The API has them apart, so one can fail and the other not.
-    const parts: [boolean, () => Promise<void>, string][] = [
+    const parts: [boolean, (now: SettingsDraft) => Promise<void>, string][] = [
       [profileChanged, saveProfile, "Your profile and who sees it weren't saved."],
       [preferencesChanged, savePreferences, "Your choices for emails and days at shelter weren't saved."],
     ];
-    const failed: string[] = [];
-    let emailProblem = '';
+    const failed: { message: string; reason: string }[] = [];
+    const latest = isChanged ? withLatest() : null;
     await Promise.all(parts.map(async ([isNeeded, savePart, message]) => {
-      if (!isNeeded) return;
+      if (!isNeeded || !latest) return;
       try {
-        await savePart();
+        await savePart(await latest);
       } catch (error) {
         console.error('Failed to save settings:', error);
-        const reason = whyNot(error);
-        failed.push(`${message} ${reason}`);
-        if (/email address is already in use/i.test(reason)) emailProblem = reason;
+        failed.push({ message, reason: whyNot(error) });
       }
     }));
     if (!isOpen.current) {
-      if (failed.length > 0) toast.showError(failed.join(' '));
+      if (failed.length > 0) toast.showError(failed.map(({ message, reason }) => `${message} ${reason}`).join(' '));
       return;
     }
+    const taken = failed.find(({ reason }) => /email address is already in use/i.test(reason));
     setSaving(false);
-    setFailures(failed);
+    setMustSaveFirst(false);
+    setFailures(failed.filter((failure) => failure !== taken).map(({ message, reason }) => `${message} ${reason}`));
     setJustSaved(failed.length === 0);
-    if (emailProblem) showProblems({ email: emailProblem });
+    if (taken) showProblems({ email: taken.reason });
   };
 
   const leaveNewLook = () => {
@@ -138,6 +152,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
   const text = (field: 'first_name' | 'last_name' | 'email' | 'phone_number') => ({
     name: field,
     value: draft[field],
+    readOnly: saving,
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => change({ [field]: e.target.value }),
   });
   const choice = (field: 'hide_email' | 'hide_phone_number' | (typeof PREFERENCES)[number]) => ({
@@ -149,7 +164,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
     <>
       <form
         ref={formRef}
-        className="nl-settings__form"
+        className={`nl-settings__form ${saving ? 'nl-settings__form--saving' : ''}`}
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -196,9 +211,6 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
             />
           </div>
         )}
-        {mustSaveFirst && (
-          <Notice tone="okay" role="alert"><p>Save your changes first. Switching back would lose them.</p></Notice>
-        )}
 
         <div className="nl-rows">
           <ThemeRow />
@@ -208,10 +220,13 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched }) => {
           </button>
         </div>
 
-        {failures.length > 0 && (
-          <Notice tone="danger" role="alert">{failures.map((failure) => <p key={failure}>{failure}</p>)}</Notice>
-        )}
-        <div className="nl-settings__save">
+        <div ref={saveRef} className="nl-settings__save">
+          {mustSaveFirst && (
+            <Notice tone="okay" role="alert"><p>Save your changes first. Switching back would lose them.</p></Notice>
+          )}
+          {failures.length > 0 && (
+            <Notice tone="danger" role="alert">{failures.map((failure) => <p key={failure}>{failure}</p>)}</Notice>
+          )}
           <span role="status" className="nl-settings__state">{state}</span>
           <button type="submit" className="nl-button nl-button--main" aria-disabled={saving || undefined}>
             {saving ? 'Saving…' : 'Save changes'}

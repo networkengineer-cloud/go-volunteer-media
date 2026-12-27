@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useCallback, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { authApi } from '../api/client';
 import type { User } from '../api/client';
@@ -194,9 +194,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser((current) => current && { ...current, default_group_id: groupId });
   };
 
-  const updateUser = (publicId: string, changes: Partial<User>) => {
+  // Always the same function, so that effects and loads can depend on it.
+  const updateUser = useCallback((publicId: string, changes: Partial<User>) => {
     setUser((current) => (current?.public_id === publicId ? { ...current, ...changes } : current));
-  };
+  }, []);
 
   const retryLoading = () => {
     setIsLoading(true);

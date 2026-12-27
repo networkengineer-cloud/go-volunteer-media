@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import axios from 'axios';
 import { authApi } from '../../../api/client';
 import type { User } from '../../../api/client';
 import { useToast } from '../../../hooks/useToast';
@@ -59,7 +60,7 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
   const formRef = useRef<HTMLFormElement>(null);
   const [passwords, setPasswords] = useState<Record<PasswordName, string>>({ current: '', next: '', again: '' });
   const [problems, setProblems] = useState<Partial<Record<PasswordName, string>>>({});
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState<{ title: string; reason: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const { current, next, again } = passwords;
 
@@ -81,10 +82,13 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
 
   const save = async () => {
     if (saving) return;
-    setFailure('');
+    setFailure(null);
     if (!current) return showProblem('current', 'Enter your current password.');
-    if (next.length < 8) return showProblem('next', 'Use at least 8 characters.');
-    if (next.length > 72) return showProblem('next', 'Use at most 72 characters.');
+    // The server counts characters for the least, and bytes for the most.
+    if ([...next].length < 8) return showProblem('next', 'Use at least 8 characters.');
+    if (new TextEncoder().encode(next).length > 72) {
+      return showProblem('next', 'This is too long. Use at most 72 characters, or fewer with accents or emoji.');
+    }
     if (next === current) return showProblem('next', 'This is your current password. Choose another one.');
     if (next !== again) return showProblem('again', DIFFERENT);
     setProblems({});
@@ -95,14 +99,18 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
       if (isOpen.current) onClose();
     } catch (error) {
       console.error('Failed to change the password:', error);
-      const reason = whyNot(error);
+      const isUnknown = axios.isAxiosError(error) && !error.response;
+      const title = isUnknown ? 'Your password may have changed.' : "Your password wasn't changed.";
+      const reason = isUnknown
+        ? 'The connection dropped before we heard back. If you have to log in, try the new password first.'
+        : whyNot(error);
       if (!isOpen.current) {
-        toast.showError(`Your password wasn't changed. ${reason}`);
+        toast.showError(`${title} ${reason}`);
         return;
       }
       setSaving(false);
       if (/current password/i.test(reason)) showProblem('current', reason);
-      else setFailure(reason);
+      else setFailure({ title, reason });
     }
   };
 
@@ -116,7 +124,7 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
       onClose={onClose}
       title="Change password"
       footer={
-        <button type="submit" form="nl-password-form" className="nl-button nl-button--main" disabled={saving}>
+        <button type="submit" form="nl-password-form" className="nl-button nl-button--main nl-settings__save-password" aria-disabled={saving || undefined}>
           {saving ? 'Saving…' : 'Save password'}
         </button>
       }
@@ -147,7 +155,7 @@ const PasswordSheet: React.FC<{ user: User; onClose: () => void }> = ({ user, on
           label="Type it again"
           autoComplete="new-password"
         />
-        {failure && <Notice tone="danger" title="Your password wasn't changed." role="alert"><p>{failure}</p></Notice>}
+        {failure && <Notice tone="danger" title={failure.title} role="alert"><p>{failure.reason}</p></Notice>}
       </form>
     </BottomSheet>
   );

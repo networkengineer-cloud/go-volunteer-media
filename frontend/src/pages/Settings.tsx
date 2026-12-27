@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../api/client';
 import SettingsPage from '../components/newlook/settings/SettingsPage';
@@ -26,7 +26,7 @@ const EyeOffIcon = () => (
   </svg>
 );
 
-const TodaysSettings: React.FC = () => {
+const TodaysSettings: React.FC<{ justSwitched: boolean }> = ({ justSwitched }) => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -54,6 +54,17 @@ const TodaysSettings: React.FC = () => {
   // response loaded below, not useAuth(), so a flag change shows on opening Settings.
   const [newLookPublicId, setNewLookPublicId] = useState<string | null>(null);
   const [newLook, setNewLook] = useState(false);
+  // What the server has, to tell whether switching to the new look would lose something.
+  const saved = useRef<Record<string, string | boolean>>({});
+  const profile = {
+    first_name: firstName,
+    last_name: lastName,
+    email,
+    phone_number: phoneNumber,
+    hide_email: hideEmail,
+    hide_phone_number: hidePhoneNumber,
+  };
+  const preferences = { emailNotificationsEnabled, showLengthOfStay };
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -95,6 +106,16 @@ const TodaysSettings: React.FC = () => {
       setShowLengthOfStay(prefsRes.data.show_length_of_stay || false);
       setNewLookPublicId(userRes.data.new_look_available ? userRes.data.public_id : null);
       setNewLook(newLookChosen(userRes.data));
+      saved.current = {
+        first_name: userRes.data.first_name || '',
+        last_name: userRes.data.last_name || '',
+        email: userRes.data.email,
+        phone_number: userRes.data.phone_number || '',
+        hide_email: userRes.data.hide_email || false,
+        hide_phone_number: userRes.data.hide_phone_number || false,
+        emailNotificationsEnabled: prefsRes.data.email_notifications_enabled || false,
+        showLengthOfStay: prefsRes.data.show_length_of_stay || false,
+      };
       setError('');
     } catch (err: unknown) {
       console.error('Failed to load settings:', err);
@@ -119,14 +140,8 @@ const TodaysSettings: React.FC = () => {
     setSuccess('');
 
     try {
-      await authApi.updateCurrentUserProfile({
-        first_name: firstName,
-        last_name: lastName,
-        email,
-        phone_number: phoneNumber,
-        hide_email: hideEmail,
-        hide_phone_number: hidePhoneNumber,
-      });
+      await authApi.updateCurrentUserProfile(profile);
+      saved.current = { ...saved.current, ...profile };
       showToast('Profile updated successfully!', 'success');
     } catch (err: unknown) {
       console.error('Failed to save profile:', err);
@@ -144,6 +159,7 @@ const TodaysSettings: React.FC = () => {
 
     try {
       await authApi.updateEmailPreferences(emailNotificationsEnabled, showLengthOfStay);
+      saved.current = { ...saved.current, ...preferences };
       showToast('Email preferences saved successfully!', 'success');
     } catch (err: unknown) {
       console.error('Failed to save preferences:', err);
@@ -161,6 +177,7 @@ const TodaysSettings: React.FC = () => {
 
     try {
       await authApi.updateEmailPreferences(emailNotificationsEnabled, showLengthOfStay);
+      saved.current = { ...saved.current, ...preferences };
       showToast('Display preferences saved successfully!', 'success');
     } catch (err: unknown) {
       console.error('Failed to save display preferences:', err);
@@ -172,6 +189,11 @@ const TodaysSettings: React.FC = () => {
   };
 
   const handleNewLookChange = (publicId: string, on: boolean) => {
+    const isUnsaved = Object.entries({ ...profile, ...preferences }).some(([field, value]) => value !== saved.current[field]);
+    if (on && (isUnsaved || currentPassword || newPassword || confirmPassword)) {
+      showToast('Save your changes first. Switching would lose them.', 'error');
+      return;
+    }
     if (saveNewLookChoice(publicId, on)) {
       setNewLook(on);
     } else {
@@ -556,6 +578,7 @@ const TodaysSettings: React.FC = () => {
                     id="new-look"
                     type="checkbox"
                     checked={newLook}
+                    autoFocus={justSwitched}
                     onChange={(e) => handleNewLookChange(newLookPublicId, e.target.checked)}
                   />
                   <span className="toggle-slider"></span>
@@ -719,8 +742,10 @@ const TodaysSettings: React.FC = () => {
 
 const Settings: React.FC = () => {
   const newLook = useNewLook();
-  const [startedWith] = useState(newLook);
-  return newLook ? <SettingsPage justSwitched={!startedWith} /> : <TodaysSettings />;
+  // Whether the look was switched here, which keeps the focus on the switch.
+  const [shown, setShown] = useState({ newLook, justSwitched: false });
+  if (shown.newLook !== newLook) setShown({ newLook, justSwitched: true });
+  return newLook ? <SettingsPage justSwitched={shown.justSwitched} /> : <TodaysSettings justSwitched={shown.justSwitched} />;
 };
 
 export default Settings;

@@ -101,6 +101,35 @@ describe('SettingsPage', () => {
     expect(api.updateEmailPreferences).not.toHaveBeenCalled();
   });
 
+  it('leaves alone what another tab or device changed since', async () => {
+    await open();
+    api.getCurrentUser.mockImplementation(() => answer({ ...ann, phone_number: '555.0199', hide_email: true, email_notifications_enabled: true }));
+    await userEvent.click(toggle('Hide my phone number'));
+    await userEvent.click(toggle('Show days at shelter on cards'));
+    await press('Save changes');
+    await waitFor(() => expect(status()).toBe('Saved'));
+    expect(api.updateCurrentUserProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ phone_number: '555.0199', hide_email: true, hide_phone_number: false }),
+    );
+    expect(api.updateEmailPreferences).toHaveBeenCalledWith(true, false);
+    expect(box('Phone')).toHaveValue('555.0199');
+    expect(toggle('Hide my email from other volunteers')).toBeChecked();
+  });
+
+  it('saves nothing to the account of someone else who logged in meanwhile', async () => {
+    await open();
+    await retype('First name', 'Anna');
+    api.getCurrentUser.mockImplementation(() => answer({ ...ann, id: 8, public_id: 'ben' }));
+    await press('Save changes');
+    expect(await screen.findByRole('alert')).toHaveTextContent("weren't saved");
+    expect(api.updateCurrentUserProfile).not.toHaveBeenCalled();
+  });
+
+  it('gives the rest of the app the choices it loaded', async () => {
+    await open();
+    expect(mocks.updateUser).toHaveBeenCalledWith('ann', expect.objectContaining({ show_length_of_stay: true }));
+  });
+
   it('says which part failed, keeps it, and sends only that again', async () => {
     api.updateEmailPreferences.mockImplementationOnce(() => refusal(500, 'server is busy'));
     await open();
@@ -125,6 +154,7 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(box('Email')).toHaveAccessibleDescription('Email address is already in use.'));
     expect(box('Email')).toHaveFocus();
     expect(box('Email')).toHaveValue('ben@example.com');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
   it('checks the email and phone before it sends anything', async () => {
@@ -143,6 +173,17 @@ describe('SettingsPage', () => {
     expect(api.updateCurrentUserProfile).toHaveBeenCalledWith(expect.objectContaining({ email: 'ann@home.org', phone_number: '(123) 456-7890' }));
   });
 
+  it.each([
+    ['Email', 'ann@home', /look like an email/],
+    ['Phone', '+1 ( 555 ) 100 - 0003', /20 characters/],
+  ])('refuses the %s %s, as the server does', async (name, text, problem) => {
+    await open();
+    await retype(name, text);
+    await press('Save changes');
+    expect(box(name)).toHaveAccessibleDescription(problem);
+    expect(api.updateCurrentUserProfile).not.toHaveBeenCalled();
+  });
+
   it('keeps what is on the page as it was sent while it saves, and saves once', async () => {
     let finish: (result: unknown) => void = () => {};
     api.updateCurrentUserProfile.mockImplementation(() => new Promise((resolve) => { finish = resolve; }) as never);
@@ -150,11 +191,15 @@ describe('SettingsPage', () => {
     await retype('First name', 'Anna');
     await press('Save changes');
     await press('Saving…');
+    expect(box('First name')).toHaveAttribute('readonly');
     await userEvent.type(box('First name'), 'bel');
+    await userEvent.click(toggle(/Try the new look/));
+    expect(screen.getByRole('alert')).toHaveTextContent('Save your changes first.');
     expect(box('First name')).toHaveValue('Anna');
     expect(api.updateCurrentUserProfile).toHaveBeenCalledTimes(1);
     finish({ data: { ...ann, first_name: 'Anna' } });
     await waitFor(() => expect(status()).toBe('Saved'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('says in a toast that a save failed after leaving the page', async () => {
@@ -215,6 +260,8 @@ describe('Change password', () => {
     ['', 'long enough', 'long enough', 'Current password', /Enter your current password/],
     ['old password', 'short', 'short', 'New password', /at least 8/i],
     ['old password', 'x'.repeat(73), 'x'.repeat(73), 'New password', /at most 72/],
+    ['old password', 'é'.repeat(40), 'é'.repeat(40), 'New password', /at most 72/],
+    ['old password', '🐕'.repeat(4), '🐕'.repeat(4), 'New password', /at least 8/i],
     ['old password', 'old password', 'old password', 'New password', /Choose another/],
     ['old password', 'long enough', 'long enoug', 'Type it again', /doesn't match/],
   ])('refuses %j, %j, %j', async (current, next, again, label, problem) => {
@@ -249,6 +296,16 @@ describe('Change password', () => {
     expect(field('New password')).toHaveValue('long enough');
     await press('Save password');
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent("Your password wasn't changed.Server is busy.");
+  });
+
+  it("doesn't say it wasn't changed when the answer got lost, and keeps the focus", async () => {
+    api.changePassword.mockImplementation(() => Promise.reject(new AxiosError('offline')) as never);
+    await openSheet();
+    await fill('old password', 'long enough', 'long enough');
+    await press('Save password');
+    const sheet = within(screen.getByRole('dialog'));
+    expect(await sheet.findByRole('alert')).toHaveTextContent(/may have changed.*try the new password first/);
+    expect(sheet.getByRole('button', { name: 'Save password' })).toHaveFocus();
   });
 
   it('says how it went after the sheet is closed', async () => {

@@ -37,11 +37,12 @@ const isPhoneNumber = (phone: string) => /^(\+?1)?\d{10}$/.test(phone.replace(/[
 export function problemsOf(draft: SettingsDraft, saved: SettingsDraft): Problems {
   const problems: Problems = {};
   if (!draft.email.trim()) problems.email = 'Enter your email address.';
-  else if (!/^\S+@\S+$/.test(draft.email.trim())) problems.email = "This doesn't look like an email address.";
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim())) problems.email = "This doesn't look like an email address.";
   // One that an admin saved in another form doesn't keep you from changing the rest.
   const phone = draft.phone_number.trim();
-  if (phone && phone !== saved.phone_number && !isPhoneNumber(phone)) {
-    problems.phone_number = 'Enter all 10 digits, like (123) 456-7890.';
+  if (phone && phone !== saved.phone_number) {
+    if (!isPhoneNumber(phone)) problems.phone_number = 'Enter all 10 digits, like (123) 456-7890.';
+    else if (phone.length > 20) problems.phone_number = 'Leave out some spaces or dashes. It can have 20 characters.';
   }
   return problems;
 }

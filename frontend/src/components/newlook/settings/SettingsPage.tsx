@@ -1,7 +1,9 @@
 import React, { useCallback, useState } from 'react';
 import { authApi } from '../../../api/client';
+import { useAuth } from '../../../hooks/useAuth';
 import SkeletonLoader from '../../SkeletonLoader';
 import { useLoad } from '../useLoad';
+import { draftOf } from './draft';
 import SettingsForm from './SettingsForm';
 import '../controls.css';
 import './Settings.css';
@@ -14,8 +16,14 @@ interface SettingsPageProps {
 // My settings in the new look.
 const SettingsPage: React.FC<SettingsPageProps> = ({ justSwitched }) => {
   const [version, setVersion] = useState(0);
-  // Not useAuth's user, which can be as old as the last reload.
-  const { data: user, failed } = useLoad(useCallback(async () => (await authApi.getCurrentUser()).data, []), version);
+  const { updateUser } = useAuth();
+  // useAuth's user can be as old as the last reload, so it gets what is loaded here.
+  const load = useCallback(async () => {
+    const { data } = await authApi.getCurrentUser();
+    updateUser(data.public_id, draftOf(data));
+    return data;
+  }, [updateUser]);
+  const { data: user, failed } = useLoad(load, version);
 
   return (
     <div className="nl-page nl-settings">
