@@ -64,7 +64,7 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
               Pick from {name}'s photos
             </button>
           )}
-          {!imageUrl && <span className="nl-field__hint">Photos stay whole. JPG, PNG or GIF, up to {PICTURE_MAX_MB} MB.</span>}
+          {!imageUrl && <span className="nl-field__hint">Photos stay whole. JPG, PNG, GIF or WebP, up to {PICTURE_MAX_MB} MB.</span>}
         </div>
       </div>
       {animalId !== undefined && picking && (

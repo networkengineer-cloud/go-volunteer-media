@@ -5,6 +5,8 @@ import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import SkeletonLoader from '../components/SkeletonLoader';
+import NewLookTags from '../components/newlook/admin/tags/TagsPage';
+import { useNewLook } from '../hooks/useNewLook';
 import './AdminAnimalTagsPage.css';
 
 type AnimalTag = ApiAnimalTag;
@@ -341,7 +343,7 @@ const SkillTagFormModal: React.FC<SkillTagFormModalProps> = ({ isOpen, editingTa
   );
 };
 
-const AdminAnimalTagsPage: React.FC = () => {
+const TodaysTags: React.FC = () => {
   // Groups state
   const [groups, setGroups] = useState<Group[]>([]);
   // ?group= and ?tab=member are where it opens, from the members of a group.
@@ -897,5 +899,7 @@ const AdminAnimalTagsPage: React.FC = () => {
     </div>
   );
 };
+
+const AdminAnimalTagsPage: React.FC = () => (useNewLook() ? <NewLookTags /> : <TodaysTags />);
 
 export default AdminAnimalTagsPage;

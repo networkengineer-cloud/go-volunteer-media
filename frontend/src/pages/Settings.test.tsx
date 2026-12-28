@@ -157,6 +157,15 @@ describe('Settings', () => {
       await waitFor(() => {
         expect(screen.getByText(/failed to load settings/i)).toBeInTheDocument();
       });
+      // An empty form would be saved over what the server has.
+      expect(screen.queryByRole('button', { name: 'Save Profile' })).not.toBeInTheDocument();
+
+      vi.mocked(authApi.getEmailPreferences).mockResolvedValue({
+        data: { email_notifications_enabled: false, show_length_of_stay: false },
+      } as AxiosResponse<{ email_notifications_enabled: boolean; show_length_of_stay: boolean }>);
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('button', { name: 'Save Profile' })).toBeInTheDocument();
+      expect(screen.queryByText(/failed to load settings/i)).not.toBeInTheDocument();
     });
   });
 

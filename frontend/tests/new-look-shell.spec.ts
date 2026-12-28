@@ -348,7 +348,10 @@ test('new look: no page is wider than a phone', async ({ page }) => {
     [`/groups/${group}?view=animals`, page.locator('.nl-animals__row').first()],
     [`/groups/${group}/announcements/new`, page.getByRole('switch', { name: /Email/ })],
     ['/admin/groups', page.locator('.nl-groups__row').first()],
-    ['/admin/animals', page.getByRole('button', { name: 'Export Animals' })],
+    ['/admin/animals', page.locator('.nl-admin-animals__row').first()],
+    ['/admin/animal-tags', page.getByRole('navigation', { name: 'Kinds of tags' })],
+    ['/admin/site-settings', page.getByRole('button', { name: 'Save settings' })],
+    ['/admin/api-tokens', page.getByRole('heading', { name: 'API tokens' })],
   ];
   for (const [address, content] of pages) {
     await page.goto(address);

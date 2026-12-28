@@ -18,6 +18,22 @@ type AnimalTagRequest struct {
 	Color    string `json:"color" binding:"required"`
 }
 
+// freeAnimalTagName removes what a deleted tag of that name left behind. The
+// database keeps deleted tags and allows each name once in a group, so without
+// this a name could never be used again.
+func freeAnimalTagName(tx *gorm.DB, groupID uint, name string) error {
+	var ids []uint
+	if err := tx.Unscoped().Model(&models.AnimalTag{}).
+		Where("group_id = ? AND name = ? AND deleted_at IS NOT NULL", groupID, name).
+		Pluck("id", &ids).Error; err != nil || len(ids) == 0 {
+		return err
+	}
+	if err := tx.Exec("DELETE FROM animal_animal_tags WHERE animal_tag_id IN ?", ids).Error; err != nil {
+		return err
+	}
+	return tx.Unscoped().Delete(&models.AnimalTag{}, ids).Error
+}
+
 // GetAnimalTags returns all animal tags for a specific group
 // Route: GET /api/groups/:id/animal-tags
 func GetAnimalTags(db *gorm.DB) gin.HandlerFunc {
@@ -74,7 +90,12 @@ func CreateAnimalTag(db *gorm.DB) gin.HandlerFunc {
 			Color:    req.Color,
 		}
 
-		if err := db.Create(&tag).Error; err != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			if err := freeAnimalTagName(tx, tag.GroupID, tag.Name); err != nil {
+				return err
+			}
+			return tx.Create(&tag).Error
+		}); err != nil {
 			logger.Error("Failed to create animal tag", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create animal tag"})
 			return
@@ -122,7 +143,12 @@ func UpdateAnimalTag(db *gorm.DB) gin.HandlerFunc {
 		tag.Category = req.Category
 		tag.Color = req.Color
 
-		if err := db.Save(&tag).Error; err != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			if err := freeAnimalTagName(tx, tag.GroupID, tag.Name); err != nil {
+				return err
+			}
+			return tx.Save(&tag).Error
+		}); err != nil {
 			logger.Error("Failed to update animal tag", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update animal tag"})
 			return

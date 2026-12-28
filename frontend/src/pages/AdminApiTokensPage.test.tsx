@@ -6,6 +6,7 @@ import type { AxiosResponse } from 'axios';
 import AdminApiTokensPage from './AdminApiTokensPage';
 import { apiTokensApi } from '../api/client';
 
+vi.mock('../hooks/useNewLook', () => ({ useNewLook: () => false }));
 vi.mock('../api/client', () => ({
   apiTokensApi: {
     list: vi.fn(),

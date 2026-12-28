@@ -1,0 +1,237 @@
+/*
+ * The admins' list of animals. What it shares with other lists is in
+ * ListPage.css and Admin.css.
+ */
+.nl-list .nl-admin-animals__tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.nl-admin-animals__tiles .nl-admin__tile {
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 12px;
+}
+
+.nl-admin-animals__tiles .nl-admin__tile dt {
+  font-size: 12px;
+}
+
+.nl-admin-animals__tiles .nl-admin__tile dd {
+  font-size: 18px;
+}
+
+/* --- One animal --- */
+
+.nl-list .nl-admin-animals__row {
+  padding: 8px 12px 8px 0;
+}
+
+.nl-list .nl-admin-animals__row--selected,
+.nl-list .nl-admin-animals__row--selected:has(.nl-list__open:hover) {
+  background: var(--nl-saved-bg);
+}
+
+/* Above the link, which covers the row. */
+.nl-page .nl-tick.nl-admin-animals__tick {
+  z-index: 1;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  justify-content: center;
+  width: 46px;
+  margin-right: -12px;
+  padding: 0;
+}
+
+.nl-admin-animals .nl-animal-photo {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+}
+
+.nl-admin-animals__row .nl-pill {
+  flex: none;
+}
+
+/* --- What is selected, and what to do with it --- */
+
+.nl-admin-animals__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+  box-sizing: border-box;
+  background: var(--nl-saved-bg);
+}
+
+.nl-admin-animals__bar strong {
+  flex: 1;
+  color: var(--nl-saved-text);
+  font-size: 16px;
+}
+
+.nl-admin-animals__hidden {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.nl-admin-animals__changes {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-page .nl-admin-animals__archive {
+  color: var(--nl-danger-text);
+}
+
+@media (max-width: 899px) {
+  /* In place of the bottom nav, which it covers. */
+  .nl-admin-animals__bar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 101;
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--nl-link);
+  }
+
+  .nl-admin-animals__changes {
+    width: 100%;
+  }
+
+  .nl-page .nl-admin-animals__changes .nl-button {
+    padding: 0 14px;
+  }
+
+  .nl-page .nl-admin-animals__changes .nl-button--main {
+    flex: 1;
+  }
+
+  /* Room to scroll the last animal clear of it. */
+  .nl-admin-animals--selecting {
+    padding-bottom: 72px;
+  }
+}
+
+.nl-admin-animals__problems {
+  margin: 0;
+  padding-left: 18px;
+}
+
+@media (min-width: 900px) {
+  .nl-admin-animals__files {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .nl-list .nl-admin-animals__tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .nl-admin-animals__tiles .nl-admin__tile {
+    padding: 12px 14px;
+  }
+
+  .nl-admin-animals__tiles .nl-admin__tile dd {
+    font-size: 24px;
+  }
+
+  .nl-admin-animals__look {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--nl-control-border);
+    border-radius: 12px;
+  }
+
+  .nl-page .nl-admin-animals__look button {
+    padding: 0 14px;
+    background: none;
+    border: none;
+    border-radius: 0;
+    color: var(--nl-text);
+    font: inherit;
+    font-weight: 600;
+  }
+
+  .nl-page .nl-admin-animals__look button[aria-pressed='true'] {
+    background: var(--nl-line);
+    color: var(--nl-heading);
+  }
+
+  .nl-page .nl-admin-animals__look button:focus-visible {
+    outline: 2px solid var(--nl-link);
+    outline-offset: -3px;
+  }
+
+  /* In sight wherever the list is scrolled to. */
+  .nl-admin-animals__bar {
+    position: sticky;
+    top: 72px;
+    z-index: 2;
+    padding: 8px 12px 8px 16px;
+    border: 1px solid var(--nl-link);
+    border-radius: 12px;
+  }
+
+  .nl-admin-animals__bar strong {
+    flex: none;
+  }
+
+  .nl-admin-animals__changes {
+    margin-left: auto;
+  }
+
+  .nl-list .nl-admin-animals__cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nl-list .nl-admin-animals__cards .nl-admin-animals__row {
+    flex-wrap: wrap;
+    background: var(--nl-card);
+    border: 1px solid var(--nl-line);
+    border-radius: 14px;
+  }
+
+  .nl-list .nl-admin-animals__cards .nl-admin-animals__row--selected {
+    background: var(--nl-saved-bg);
+    border-color: var(--nl-link);
+  }
+
+  .nl-admin-animals .nl-admin-animals__table th:first-child {
+    width: 46px;
+  }
+
+  .nl-admin-animals .nl-admin-animals__table th:nth-child(2) {
+    width: 30%;
+  }
+
+  .nl-admin-animals .nl-admin-animals__table th:nth-child(4) {
+    width: 25%;
+  }
+
+  .nl-admin-animals .nl-admin-animals__table :is(th, td):first-child {
+    padding: 0;
+  }
+
+  .nl-admin-animals__table .nl-tick.nl-admin-animals__tick {
+    margin: 0;
+  }
+
+  .nl-admin-animals__status {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    align-items: flex-start;
+  }
+}

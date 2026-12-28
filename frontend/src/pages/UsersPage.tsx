@@ -170,6 +170,12 @@ const TodaysUsers: React.FC = () => {
               // User is in multiple groups, merge group arrays
               const existing = userMap.get(u.id)!;
               existing.groups = [...new Set([...(existing.groups || []), ...(u.groups || [])])];
+              // Only the groups someone manages give all of these. What is empty
+              // here is saved as empty by the edit form.
+              existing.email ||= u.email;
+              existing.phone_number ||= u.phone_number;
+              existing.last_login ||= u.last_login;
+              existing.requires_password_setup ||= u.requires_password_setup;
             } else {
               userMap.set(u.id, u);
             }

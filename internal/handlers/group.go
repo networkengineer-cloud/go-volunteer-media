@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
+	"github.com/networkengineer-cloud/go-volunteer-media/internal/database"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/middleware"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/models"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/storage"
@@ -179,7 +180,17 @@ func CreateGroup(db *gorm.DB) gin.HandlerFunc {
 			GroupMeEnabled: req.GroupMeEnabled,
 		}
 
-		if err := db.Create(&group).Error; err != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&group).Error; err != nil {
+				return err
+			}
+			animalTags := database.DefaultAnimalTags(group.ID)
+			if err := tx.Create(&animalTags).Error; err != nil {
+				return err
+			}
+			noteTags := database.DefaultCommentTags(group.ID)
+			return tx.Create(&noteTags).Error
+		}); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create group"})
 			return
 		}

@@ -156,3 +156,11 @@ export const MinusIcon = () => (
     <path d="M5 12h14" />
   </Icon>
 );
+
+export const KeyIcon = () => (
+  <Icon>
+    <circle cx="8" cy="15" r="4.5" />
+    <path d="M11.2 11.8 20 3" />
+    <path d="m16 7 3 3" />
+  </Icon>
+);

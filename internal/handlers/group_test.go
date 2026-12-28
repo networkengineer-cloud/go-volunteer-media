@@ -30,7 +30,7 @@ func setupGroupTestDB(t *testing.T) *gorm.DB {
 	}
 
 	// Run migrations
-	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.ShiftSlot{}, &models.ShiftCoverageRequest{}, &models.PendingScheduleChange{})
+	err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.ShiftSlot{}, &models.ShiftCoverageRequest{}, &models.PendingScheduleChange{}, &models.AnimalTag{}, &models.CommentTag{})
 	if err != nil {
 		t.Fatalf("Failed to run migrations: %v", err)
 	}
@@ -377,6 +377,13 @@ func TestCreateGroup(t *testing.T) {
 				var dbGroup models.Group
 				if err := db.First(&dbGroup, group.ID).Error; err != nil {
 					t.Errorf("Group not found in database: %v", err)
+				}
+				var tags int64
+				if err := db.Model(&models.AnimalTag{}).Where("group_id = ?", group.ID).Count(&tags).Error; err != nil || tags != 7 {
+					t.Errorf("Expected the 7 default animal tags, got %d (%v)", tags, err)
+				}
+				if err := db.Model(&models.CommentTag{}).Where("group_id = ? AND is_system", group.ID).Count(&tags).Error; err != nil || tags != 2 {
+					t.Errorf("Expected the 2 built-in note tags, got %d (%v)", tags, err)
 				}
 			},
 		},

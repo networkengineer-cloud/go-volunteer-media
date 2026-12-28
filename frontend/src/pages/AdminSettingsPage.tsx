@@ -4,9 +4,11 @@ import './AdminSettingsPage.css';
 import SiteSettingsTab from '../components/admin/SiteSettingsTab';
 import AnnouncementsTab from '../components/admin/AnnouncementsTab';
 import DeveloperTab from '../components/admin/DeveloperTab';
+import NewLookSite from '../components/newlook/admin/site/SitePage';
 import api from '../api/client';
+import { useNewLook } from '../hooks/useNewLook';
 
-const AdminSettingsPage: React.FC = () => {
+const TodaysSettings: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'site' | 'announcements' | 'developer'>(
     searchParams.get('tab') === 'announcements' ? 'announcements' : 'site',
@@ -78,5 +80,7 @@ const AdminSettingsPage: React.FC = () => {
     </div>
   );
 };
+
+const AdminSettingsPage: React.FC = () => (useNewLook() ? <NewLookSite /> : <TodaysSettings />);
 
 export default AdminSettingsPage;

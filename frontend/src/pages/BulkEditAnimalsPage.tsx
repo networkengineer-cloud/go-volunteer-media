@@ -11,9 +11,11 @@ import EmptyState from '../components/EmptyState';
 import SkeletonLoader from '../components/SkeletonLoader';
 import ErrorState from '../components/ErrorState';
 import Modal from '../components/Modal';
+import NewLookAnimals from '../components/newlook/admin/animals/AnimalsPage';
+import { useNewLook } from '../hooks/useNewLook';
 import './BulkEditAnimalsPage.css';
 
-const BulkEditAnimalsPage: React.FC = () => {
+const TodaysAnimals: React.FC = () => {
   const toast = useToast();
   const [animals, setAnimals] = useState<Animal[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -99,7 +101,7 @@ const BulkEditAnimalsPage: React.FC = () => {
   const handleIndividualStatusChange = async (animalId: number, newStatus: string) => {
     setUpdatingAnimal(animalId);
     try {
-      await animalsApi.updateAnimal(animalId, { status: newStatus });
+      await animalsApi.bulkUpdate([animalId], undefined, newStatus);
       setAnimals(animals.map(a =>
         a.id === animalId ? { ...a, status: newStatus } : a
       ));
@@ -117,7 +119,7 @@ const BulkEditAnimalsPage: React.FC = () => {
   const handleIndividualGroupChange = async (animalId: number, newGroupId: number) => {
     setUpdatingAnimal(animalId);
     try {
-      await animalsApi.updateAnimal(animalId, { group_id: newGroupId });
+      await animalsApi.bulkUpdate([animalId], newGroupId);
       setAnimals(animals.map(a =>
         a.id === animalId ? { ...a, group_id: newGroupId } : a
       ));
@@ -911,5 +913,7 @@ const BulkEditAnimalsPage: React.FC = () => {
     </div>
   );
 };
+
+const BulkEditAnimalsPage: React.FC = () => (useNewLook() ? <NewLookAnimals /> : <TodaysAnimals />);
 
 export default BulkEditAnimalsPage;

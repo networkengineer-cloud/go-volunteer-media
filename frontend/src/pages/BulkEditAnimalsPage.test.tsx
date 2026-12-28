@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import BulkEditAnimalsPage from './BulkEditAnimalsPage';
@@ -8,10 +8,13 @@ import type { Animal, Group } from '../api/client';
 import type { AxiosResponse } from 'axios';
 import { ToastProvider } from '../contexts/ToastContext';
 
+vi.mock('../hooks/useNewLook', () => ({ useNewLook: () => false }));
+
 // Mock the API client
 vi.mock('../api/client', () => ({
   animalsApi: {
     getAllForAdmin: vi.fn(),
+    bulkUpdate: vi.fn(),
   },
   groupsApi: {
     getAll: vi.fn(),
@@ -53,7 +56,7 @@ describe('BulkEditAnimalsPage', () => {
     } as AxiosResponse<Animal[]>);
 
     vi.mocked(groupsApi.getAll).mockResolvedValue({
-      data: [mockGroup],
+      data: [mockGroup, { ...mockGroup, id: 2, name: 'Other Group' }],
     } as AxiosResponse<Group[]>);
   });
 
@@ -90,5 +93,20 @@ describe('BulkEditAnimalsPage', () => {
       expect(screen.getByText('Jul 15, 2026')).toBeInTheDocument();
     });
     expect(screen.queryByText('Jul 6, 2026')).not.toBeInTheDocument();
+  });
+
+  it('changes the status and the group of one animal', async () => {
+    vi.mocked(animalsApi.bulkUpdate).mockResolvedValue({ data: { message: 'ok', count: 1 } } as AxiosResponse);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Table view' }));
+    const row = within(screen.getByRole('row', { name: /Rex/ }));
+
+    await user.selectOptions(row.getByDisplayValue('Bite Quarantine'), 'available');
+    await waitFor(() => expect(animalsApi.bulkUpdate).toHaveBeenCalledWith([quarantinedAnimal.id], undefined, 'available'));
+    expect(await screen.findByText('Status updated successfully')).toBeInTheDocument();
+
+    await user.selectOptions(row.getByDisplayValue('Test Group'), '2');
+    await waitFor(() => expect(animalsApi.bulkUpdate).toHaveBeenCalledWith([quarantinedAnimal.id], 2));
   });
 });

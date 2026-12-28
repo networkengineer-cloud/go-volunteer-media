@@ -109,8 +109,8 @@ func TestImportAnimalsCSV_Success(t *testing.T) {
 	db := setupAnimalTestDB(t)
 	user, group := createAnimalTestUser(t, db, "admin", "admin@example.com", true)
 
-	// Create CSV content
-	csvContent := fmt.Sprintf(`group_id,name,species,breed,age,description,status,image_url
+	// Starts with the mark that Excel writes
+	csvContent := "\ufeff" + fmt.Sprintf(`group_id,name,species,breed,age,description,status,image_url
 %d,Rex,Dog,Golden Retriever,3,Friendly dog,available,/uploads/rex.jpg
 %d,Fluffy,Cat,Persian,2,Sweet cat,available,/uploads/fluffy.jpg`, group.ID, group.ID)
 

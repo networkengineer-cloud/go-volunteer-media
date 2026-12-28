@@ -158,7 +158,8 @@ func ImportAnimalsCSV(db *gorm.DB, embedder embedding.Embedder) gin.HandlerFunc 
 		// Create header index map
 		headerMap := make(map[string]int)
 		for i, h := range header {
-			headerMap[strings.TrimSpace(strings.ToLower(h))] = i
+			// Excel starts a UTF-8 file with an invisible mark
+			headerMap[strings.TrimSpace(strings.ToLower(strings.TrimPrefix(h, "\ufeff")))] = i
 		}
 
 		// Validate required headers
