@@ -175,9 +175,10 @@ describe('site announcements', () => {
     renderPage('?tab=announcements');
     await write();
     await user.click(screen.getByRole('switch', { name: /^Email/ }));
+    await user.click(screen.getByRole('switch', { name: /^GroupMe/ }));
     await user.click(screen.getByRole('button', { name: 'Send to every group' }));
     await user.click(screen.getByRole('button', { name: 'Send now' }));
-    expect(await screen.findByText("Email isn't set up on this site, so nobody gets one.")).toBeInTheDocument();
+    expect(await screen.findByText(/^The GroupMe posts are on their way. Email isn't set up/)).toBeInTheDocument();
   });
 
   it('lists what was sent, to read or to delete', async () => {

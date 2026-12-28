@@ -1210,6 +1210,15 @@ func createDefaultGroups(db *gorm.DB) error {
 	return nil
 }
 
+// DefaultCommentTags are the built-in note tags. Session reports add them by
+// themselves, so every group needs them.
+func DefaultCommentTags(groupID uint) []models.CommentTag {
+	return []models.CommentTag{
+		{GroupID: groupID, Name: "behavior", Color: "#3b82f6", IsSystem: true},
+		{GroupID: groupID, Name: "medical", Color: "#ef4444", IsSystem: true},
+	}
+}
+
 // createDefaultCommentTags creates the default comment tags for each group if they don't exist
 func createDefaultCommentTags(db *gorm.DB) error {
 	// Get all groups
@@ -1218,42 +1227,27 @@ func createDefaultCommentTags(db *gorm.DB) error {
 		return fmt.Errorf("failed to fetch groups: %w", err)
 	}
 
-	defaultTagTemplates := []struct {
-		Name     string
-		Color    string
-		IsSystem bool
-	}{
-		{Name: "behavior", Color: "#3b82f6", IsSystem: true},
-		{Name: "medical", Color: "#ef4444", IsSystem: true},
-	}
-
 	for _, group := range groups {
-		for _, template := range defaultTagTemplates {
+		for _, tag := range DefaultCommentTags(group.ID) {
 			// Skip if any record exists for this group+name, including soft-deleted ones.
 			// This ensures admin deletions are respected across server restarts.
 			var count int64
 			if err := db.Unscoped().Model(&models.CommentTag{}).
-				Where("group_id = ? AND name = ?", group.ID, template.Name).
+				Where("group_id = ? AND name = ?", group.ID, tag.Name).
 				Count(&count).Error; err != nil {
-				return fmt.Errorf("failed to check existing comment tag %s for group %s: %w", template.Name, group.Name, err)
+				return fmt.Errorf("failed to check existing comment tag %s for group %s: %w", tag.Name, group.Name, err)
 			}
 			if count > 0 {
 				continue
 			}
 
-			tag := models.CommentTag{
-				GroupID:  group.ID,
-				Name:     template.Name,
-				Color:    template.Color,
-				IsSystem: template.IsSystem,
-			}
 			// ON CONFLICT DO NOTHING handles the rare concurrent-migration race condition.
 			if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&tag).Error; err != nil {
-				return fmt.Errorf("failed to ensure default comment tag %s for group %s: %w", template.Name, group.Name, err)
+				return fmt.Errorf("failed to ensure default comment tag %s for group %s: %w", tag.Name, group.Name, err)
 			}
 
 			logging.WithFields(map[string]interface{}{
-				"tag_name":   template.Name,
+				"tag_name":   tag.Name,
 				"group_name": group.Name,
 			}).Debug("Created default comment tag for group")
 		}

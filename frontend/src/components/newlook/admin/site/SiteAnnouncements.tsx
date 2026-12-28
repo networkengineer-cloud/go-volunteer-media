@@ -242,9 +242,9 @@ const SendAnnouncement: React.FC<SendAnnouncementProps> = ({ title, message, ema
         ({ data: sent } = await announcementsApi.create(title, message, Boolean(emailTo), Boolean(postIn)));
       },
       {
-        // The server leaves email out when it isn't set up there.
+        // The server leaves email out when it isn't set up there. Only email is refused.
         done: () => (!emailTo || sent?.send_email ? 'The announcement is on its way'
-          : `Email isn't set up on this site, so nobody gets one.${postIn ? ' The GroupMe posts are on their way.' : ''}`),
+          : "The GroupMe posts are on their way. Email isn't set up on this site, so nobody gets one."),
         failed: "The announcement wasn't sent.",
       },
     );

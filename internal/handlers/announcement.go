@@ -73,7 +73,11 @@ func CreateAnnouncement(db *gorm.DB, emailService *email.Service, groupMeService
 		}
 
 		// Without email the announcement would say it was sent.
-		if emailService == nil || !emailService.IsConfigured() {
+		if req.SendEmail && (emailService == nil || !emailService.IsConfigured()) {
+			if !req.SendGroupMe {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Email isn't set up on this site, so nobody would get it"})
+				return
+			}
 			req.SendEmail = false
 		}
 

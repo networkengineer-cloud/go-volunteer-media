@@ -155,22 +155,18 @@ func TestCreateAnnouncement(t *testing.T) {
 			},
 		},
 		{
-			name: "doesn't say it was emailed when email isn't set up",
+			name: "refuses to only email when email isn't set up",
 			payload: map[string]interface{}{
 				"title":      "Email Announcement",
 				"content":    "This announcement should trigger email notifications.",
 				"send_email": true,
 			},
 			isAdmin:        true,
-			expectedStatus: http.StatusCreated,
+			expectedStatus: http.StatusBadRequest,
 			checkFunc: func(t *testing.T, db *gorm.DB, w *httptest.ResponseRecorder) {
-				var announcement models.Announcement
-				if err := json.Unmarshal(w.Body.Bytes(), &announcement); err != nil {
-					t.Fatalf("Failed to unmarshal response: %v", err)
-				}
-
-				if announcement.SendEmail {
-					t.Error("SendEmail should be false, as nothing was sent")
+				var saved int64
+				if db.Model(&models.Announcement{}).Count(&saved); saved != 0 {
+					t.Error("Nothing was sent, so it should not be saved")
 				}
 			},
 		},
@@ -690,6 +686,9 @@ func TestCreateAnnouncementWithGroupMe(t *testing.T) {
 
 				if tt.checkGroupMe && !announcement.SendGroupMe {
 					t.Error("SendGroupMe should be true")
+				}
+				if announcement.SendEmail {
+					t.Error("SendEmail should be false, as email isn't set up")
 				}
 
 				// Verify announcement was created in database

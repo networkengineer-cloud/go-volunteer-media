@@ -64,6 +64,7 @@ describe('TokensPage', () => {
     await user.click(shown.getByRole('button', { name: 'Copy token' }));
     expect(copy).toHaveBeenCalledWith('vt_secret Backup');
     await user.click(shown.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('heading', { name: 'API tokens' })).toHaveFocus();
     expect(screen.queryByDisplayValue('vt_secret Backup')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke Backup' })).toBeInTheDocument();
   });

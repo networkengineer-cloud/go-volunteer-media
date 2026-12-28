@@ -86,7 +86,17 @@ const TokensPage: React.FC = () => {
         <HeaderAction label="New token" shortLabel="New" icon={<PlusIcon />} onClick={() => setMaking(true)} />
       </div>
 
-      {made.map((token) => <NewToken key={token.id} token={token} onDone={() => forget(token)} />)}
+      {made.map((token) => (
+        <NewToken
+          key={token.id}
+          token={token}
+          onDone={() => {
+            forget(token);
+            // The button that had it goes with the token.
+            headingRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      ))}
       {missed && (
         <Notice tone="okay">
           <p>Couldn't refresh this page, so it may be out of date.</p>
