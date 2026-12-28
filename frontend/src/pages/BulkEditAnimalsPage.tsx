@@ -11,9 +11,11 @@ import EmptyState from '../components/EmptyState';
 import SkeletonLoader from '../components/SkeletonLoader';
 import ErrorState from '../components/ErrorState';
 import Modal from '../components/Modal';
+import NewLookAnimals from '../components/newlook/admin/animals/AnimalsPage';
+import { useNewLook } from '../hooks/useNewLook';
 import './BulkEditAnimalsPage.css';
 
-const BulkEditAnimalsPage: React.FC = () => {
+const TodaysAnimals: React.FC = () => {
   const toast = useToast();
   const [animals, setAnimals] = useState<Animal[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -911,5 +913,7 @@ const BulkEditAnimalsPage: React.FC = () => {
     </div>
   );
 };
+
+const BulkEditAnimalsPage: React.FC = () => (useNewLook() ? <NewLookAnimals /> : <TodaysAnimals />);
 
 export default BulkEditAnimalsPage;

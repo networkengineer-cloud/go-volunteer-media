@@ -12,6 +12,7 @@ import { todayInZone } from '../../../utils/shelterTime';
 import CommentHistoryModal from '../../CommentHistoryModal';
 import ConfirmDialog from '../../ConfirmDialog';
 import SkeletonLoader from '../../SkeletonLoader';
+import { download } from '../download';
 import { CheckIcon, CloseIcon, PlusIcon } from '../icons';
 import NoteCard from '../NoteCard';
 import { forgetDeleted, sessionsSavedToday, wasJustSaved } from '../notes/justSaved';
@@ -201,12 +202,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   const exportNotes = async () => {
     try {
       const { data } = await animalsApi.exportCommentsCSV(groupId, animal.id, tagFilter || undefined);
-      const url = URL.createObjectURL(new Blob([data]));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${[animal.name, 'notes', ...chosenTags].join('-')}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
+      download(data, `${[animal.name, 'notes', ...chosenTags].join('-')}.csv`);
     } catch (err) {
       console.error('Failed to export the notes:', err);
       toast.showError("Couldn't export the notes. Please try again.");

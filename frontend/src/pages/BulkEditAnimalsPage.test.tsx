@@ -8,6 +8,8 @@ import type { Animal, Group } from '../api/client';
 import type { AxiosResponse } from 'axios';
 import { ToastProvider } from '../contexts/ToastContext';
 
+vi.mock('../hooks/useNewLook', () => ({ useNewLook: () => false }));
+
 // Mock the API client
 vi.mock('../api/client', () => ({
   animalsApi: {
