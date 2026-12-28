@@ -27,7 +27,7 @@ jobs:
     name: Turn dev ${{ inputs.power || 'off for the night' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment: development
+    environment: dev-power # only main can use it, and so the login below
     permissions:
       contents: read
       id-token: write # to sign in to Azure
@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID_DEV }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Turn dev on or off

@@ -425,6 +425,12 @@ it doesn't know. Notes and other free text, names, contact details and documents
 Photos and videos stay as they are, without their captions. They can show people, and videos from
 before December 25, 2026 and pictures of the home page can still say where they were made.
 
+The *Dev on/off* workflow turns dev off every night. It signs in to Azure as the managed identity
+`github-dev-power`, which can do only that: its custom role, `Volunteer Media Dev Power`, covers starting and
+stopping the database server, turning the app on and off, the alert and tags, in dev's resource group.
+Only the GitHub environment `dev-power`, which is limited to `main`, can use it. These were made by hand, and
+Terraform doesn't know them. If `scripts/db-copy.sh` needs another permission there, add it to that role.
+
 ### Restoring prod
 
 Restoring is done by hand, into a new database next to the broken one, so that nothing is lost if
