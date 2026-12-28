@@ -44,6 +44,8 @@ case "$*" in
   "postgres flexible-server show"*keep-until*) cat "$T/keep_until" 2>/dev/null; true ;;
   "postgres flexible-server start"*) echo Ready > "$T/server_state" ;;
   "postgres flexible-server stop"*) echo Stopped > "$T/server_state" ;;
+  "tag update"*Merge*) sed 's/.*keep-until=\([0-9-]*\).*/\1/' <<< "$*" > "$T/keep_until" ;;
+  "tag update"*Delete*) rm "$T/keep_until" ;;
   "containerapp show"*) echo "ca-volunteer-media-dev--rev1" ;;
   "containerapp revision show"*replicas*) echo 0 ;;
   "containerapp revision show"*active*) cat "$T/app_active" 2>/dev/null || echo true ;;
@@ -114,7 +116,7 @@ cleaned_up() {
   [ -z "$(ls -A "$TMPDIR")" ] || fail "the working folder is still there"
 }
 days_ago() { date -u -v-"$1"d +%Y%m%d 2>/dev/null || date -u -d "$1 days ago" +%Y%m%d; }
-chicago_day() { TZ=America/Chicago date -v+"$1"d +%F 2>/dev/null || TZ=America/Chicago date -d "$1 days" +%F; }
+chicago_day() { TZ=America/Chicago date -v"$(printf '%+d' "$1")"d +%F 2>/dev/null || TZ=America/Chicago date -d "$1 days" +%F; }
 
 # --- backing up prod ---------------------------------------------------------------------------
 test_backup_saves_a_dated_dump() {
@@ -252,6 +254,70 @@ test_local_load_only_touches_the_local_container() {
   in_order 'docker exec .*volunteer_media_db_dev dropdb' 'docker exec .*volunteer_media_db_dev createdb' 'docker exec .*volunteer_media_db_dev pg_restore'
   not_called 'database\.azure\.com|firewall-rule'
   says 'STORAGE_PROVIDER=azure'
+}
+
+# --- dev on and off ----------------------------------------------------------------------------
+test_down_stops_in_order() {
+  run dev-down; ok
+  in_order 'metrics alert update .*alert-app-errors-volunteer-media-dev .*--enabled false' 'containerapp revision deactivate' 'flexible-server stop'
+  not_called 'prod'
+}
+test_down_twice_is_fine() {
+  echo Stopped > "$T/server_state"; echo false > "$T/app_active"
+  run dev-down; ok
+  not_called 'flexible-server stop|revision deactivate'
+}
+test_up_starts_in_order() {
+  echo Stopped > "$T/server_state"; echo false > "$T/app_active"
+  run dev-up; ok
+  in_order 'flexible-server start' 'flexible-server show .*state' 'revision activate' 'curl .*https://dev.myhaws.org/health' 'alert update .*--enabled true'
+  not_called 'prod'
+}
+test_up_when_already_on_is_fine() {
+  run dev-up; ok
+  not_called 'flexible-server start|revision activate'
+}
+test_up_waits_while_stopping() {
+  printf 'Stopping\nStopping\nStopped\n' > "$T/server_state"; echo false > "$T/app_active"
+  run dev-up; ok
+  [ "$(grep -c 'flexible-server start' "$CALLS")" = 1 ] || fail "expected one start"
+}
+test_down_waits_while_starting() {
+  printf 'Starting\nReady\n' > "$T/server_state"
+  run dev-down; ok
+  in_order 'flexible-server show .*state' 'flexible-server stop'
+}
+test_up_gives_up_on_a_server_that_never_starts() {
+  echo Updating > "$T/server_state"
+  run dev-up; failed; says 'Updating'
+}
+test_up_fresh_leaves_the_app_off() {
+  seed_copy; echo Stopped > "$T/server_state"
+  run dev-up --fresh --yes; ok
+  in_order 'alert update .*--enabled false' 'revision deactivate' 'flexible-server start' ' pg_restore .*-h psql-volunteer-media-dev'
+  not_called 'revision activate|--enabled true'
+  says 'deploy-ghcr-az.sh --env dev'
+}
+test_up_fresh_that_fails_leaves_the_app_off() {
+  seed_copy; touch "$T/fail.pg_restore"
+  run dev-up --fresh --yes; failed; cleaned_up
+  not_called 'revision activate'
+}
+test_nightly_respects_keep() {
+  chicago_day 0 > "$T/keep_until"
+  run dev-down --nightly; ok; not_called 'deactivate|flexible-server stop'
+  run dev-down; ok; called 'flexible-server stop'
+}
+test_nightly_stops_after_keep() {
+  chicago_day -1 > "$T/keep_until"
+  run dev-down --nightly; ok; called 'flexible-server stop'
+}
+test_up_sets_and_removes_keep() {
+  run dev-up --keep 2; ok
+  called "tag update .*--operation Merge .*keep-until=$(chicago_day 2)"
+  run dev-up; ok
+  called 'tag update .*--operation Delete .*keep-until'
+  run dev-up --keep soon; failed
 }
 
 # --- run ---------------------------------------------------------------------------------------

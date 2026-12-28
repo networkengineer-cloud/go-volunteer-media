@@ -16,6 +16,11 @@ Usage: scripts/db-copy.sh <command>
   backup-setup [--yes]    Create the storage account for the backups. Needed once
   prod-backup             Back up prod's database and files
   sanitized-make          Make a sanitized copy of the newest backup
+  dev-up                  Turn dev on: the database server, then the app
+      --fresh [--yes]     Load the newest sanitized copy first, and leave the app off for a deploy
+      --keep <nights>     Leave it on for this many nights (1 to 7)
+  dev-down                Turn dev off
+      --nightly           Unless --keep said otherwise
   local-load [--yes]      Replace the local Docker database with the newest sanitized copy
 USAGE
 }
@@ -30,12 +35,18 @@ KEEP_DAYS=90
 KEEP_NEWEST=3 # However old they are
 POLL=${DB_COPY_POLL:-15}
 SCRATCH="db-copy-scratch-$$"
+DEV_APP=ca-volunteer-media-dev
+DEV_ALERT=alert-app-errors-volunteer-media-dev
+DEV_URL=https://dev.myhaws.org
 LOCAL_CONTAINER=volunteer_media_db_dev # From docker-compose.yml, as is the database
 LOCAL_DATABASE=volunteer_media_dev
 ROW_COUNTS="SELECT concat_ws(' ', (SELECT count(*) FROM users), (SELECT count(*) FROM animals),
   (SELECT count(*) FROM animal_comments))"
 
 ASSUME_YES=""
+FRESH=""
+KEEP=""
+NIGHTLY=""
 WORK=""
 OPEN_FIREWALLS=""
 
@@ -383,6 +394,114 @@ Photos are in the storage of dev, once dev has been loaded too. To see them, put
 TEXT
 }
 
+# --- dev on and off ----------------------------------------------------------------------------
+server_state() { az postgres flexible-server show -g "$(group dev)" -n "$(server dev)" --query state -o tsv; }
+
+# Waits while Azure is still changing something: it refuses to start or stop the server then.
+wait_for_server() {
+  local state tries=0
+  while state=$(server_state); do
+    case " $* " in *" $state "*) return 0 ;; esac
+    tries=$((tries + 1))
+    [ "$tries" -lt 60 ] || die "the database server is still $state after a long wait"
+    sleep "$POLL"
+  done
+  die "can't get the state of the database server"
+}
+
+server_on() {
+  wait_for_server Ready Stopped
+  if [ "$(server_state)" = Stopped ]; then
+    say "Starting the database server. This takes a few minutes..."
+    az postgres flexible-server start -g "$(group dev)" -n "$(server dev)" -o none
+    wait_for_server Ready
+  fi
+}
+
+server_off() {
+  wait_for_server Ready Stopped
+  if [ "$(server_state)" = Ready ]; then
+    say "Stopping the database server..."
+    az postgres flexible-server stop -g "$(group dev)" -n "$(server dev)" -o none
+  fi
+}
+
+latest_revision() { az containerapp show -g "$(group dev)" -n "$DEV_APP" --query properties.latestRevisionName -o tsv; }
+
+# app <activate|deactivate>, if it isn't already. With its only revision off, the app doesn't run.
+app() {
+  local revision active
+  revision=$(latest_revision)
+  active=$(az containerapp revision show -g "$(group dev)" -n "$DEV_APP" --revision "$revision" --query properties.active -o tsv)
+  case "$1 $active" in "activate true" | "deactivate false") return 0 ;; esac
+  az containerapp revision "$1" -g "$(group dev)" -n "$DEV_APP" --revision "$revision" -o none
+}
+
+# The alert mails when the app doesn't run.
+alert() { az monitor metrics alert update -g "$(group dev)" -n "$DEV_ALERT" --enabled "$1" -o none; }
+
+wait_for_app() {
+  local tries=0
+  until curl -fsS -m 10 "$DEV_URL/health" > /dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 40 ] || die "the app doesn't answer at $DEV_URL. Look at: az containerapp logs show -g $(group dev) -n $DEV_APP"
+    sleep "$POLL"
+  done
+}
+
+shelter_day() { TZ=America/Chicago date -v+"$1"d +%F 2> /dev/null || TZ=America/Chicago date -d "$1 days" +%F; }
+
+# Until when the nightly stop leaves dev on.
+set_keep() {
+  local id
+  id=$(az postgres flexible-server show -g "$(group dev)" -n "$(server dev)" --query id -o tsv)
+  if [ -n "$KEEP" ]; then
+    az tag update --resource-id "$id" --operation Merge --tags "keep-until=$(shelter_day "$KEEP")" -o none
+  elif [ -n "$(keep_until)" ]; then
+    az tag update --resource-id "$id" --operation Delete --tags "keep-until=$(keep_until)" -o none
+  fi
+}
+keep_until() { az postgres flexible-server show -g "$(group dev)" -n "$(server dev)" --query 'tags."keep-until"' -o tsv; }
+
+dev_up() {
+  if [ -n "$FRESH" ]; then
+    alert false
+    app deactivate
+  fi
+  server_on
+  set_keep
+  if [ -n "$FRESH" ]; then
+    load_dev
+    cat <<TEXT
+
+The app is still off, so that a new version finds prod's tables as they are. Now either
+  ./scripts/deploy-ghcr-az.sh --env dev     to try a new version, and then
+  task dev:up                               to turn on what isn't on yet, the alert included
+TEXT
+    return 0
+  fi
+  app activate
+  wait_for_app
+  alert true
+  say "Dev is on: $DEV_URL. Turn it off with: task dev:down"
+}
+
+dev_down() {
+  local keep today
+  if [ -n "$NIGHTLY" ]; then
+    keep=$(keep_until)
+    today=$(shelter_day 0)
+    if [ -n "$keep" ] && [[ ! "$keep" < "$today" ]]; then
+      say "Dev stays on until $keep."
+      return 0
+    fi
+  fi
+  alert false
+  app deactivate
+  server_off
+  say "Dev is off."
+}
+
 # --- commands ----------------------------------------------------------------------------------
 main() {
   local command=${1:-}
@@ -390,6 +509,13 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --yes) ASSUME_YES=1 ;;
+      --fresh) FRESH=1 ;;
+      --nightly) NIGHTLY=1 ;;
+      --keep)
+        [[ "${2:-}" =~ ^[1-7]$ ]] || die "--keep needs a number of nights, 1 to 7"
+        KEEP=$2
+        shift
+        ;;
       *) usage >&2; exit 2 ;;
     esac
     shift
@@ -398,6 +524,8 @@ main() {
     backup-setup) start_work; backup_setup ;;
     prod-backup) start_work; prod_backup ;;
     sanitized-make) start_work go; sanitized_make ;;
+    dev-up) start_work; dev_up ;;
+    dev-down) start_work; dev_down ;;
     local-load) start_work; local_load ;;
     -h | --help | help) usage ;;
     *) usage >&2; exit 2 ;;

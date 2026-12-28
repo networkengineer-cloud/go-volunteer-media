@@ -1,0 +1,51 @@
+name: Dev on/off
+
+# Turns the Azure dev environment on or off, which costs money only while it is on, and turns it
+# off every night in case somebody forgot. scripts/db-copy.sh does the work.
+#
+# It can't load data and has no access to prod: that stays on a terminal, because this repository's
+# logs are public. GitHub pauses the schedule after 60 days without activity in the repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      power:
+        description: "Turn dev"
+        required: true
+        type: choice
+        options: ["on", "off"]
+  schedule:
+    - cron: "0 9 * * *" # 3:00 in Chicago in winter, 4:00 in summer
+
+permissions: {}
+
+concurrency:
+  group: dev-power
+
+jobs:
+  power:
+    name: Turn dev ${{ inputs.power || 'off for the night' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: development
+    permissions:
+      contents: read
+      id-token: write # to sign in to Azure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID_DEV }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Turn dev on or off
+        env:
+          POWER: ${{ inputs.power }}
+        run: |
+          case "$POWER" in
+            on) scripts/db-copy.sh dev-up ;;
+            off) scripts/db-copy.sh dev-down ;;
+            *) scripts/db-copy.sh dev-down --nightly ;;
+          esac
