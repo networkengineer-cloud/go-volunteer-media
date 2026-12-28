@@ -10,7 +10,7 @@ import { DownloadIcon, FileIcon, ForwardIcon, PlusIcon } from '../icons';
 import ListTop from '../ListTop';
 import { dayWritten } from '../noteTime';
 import type { FileListKind, GroupFile } from './fileLists';
-import { saveFile } from './openFile';
+import { saveFile } from './fileContent';
 
 interface FileListProps {
   kind: FileListKind;

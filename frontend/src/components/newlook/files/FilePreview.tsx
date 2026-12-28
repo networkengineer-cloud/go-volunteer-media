@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useState } from 'react';
 import { useWidth } from '../useWidth';
-import type { FileContent } from './openFile';
+import type { FileContent } from './fileContent';
 import PdfPage from './PdfPage';
 import WordText from './WordText';
 
