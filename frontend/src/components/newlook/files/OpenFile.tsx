@@ -12,7 +12,7 @@ import type { FileListKind, GroupFile } from './fileLists';
 import FilePreview from './FilePreview';
 import FileSheet from './FileSheet';
 import FullScreenFile from './FullScreenFile';
-import { closeFile, openFile, saveFile } from './openFile';
+import { closeFile, openFile, saveFile } from './fileContent';
 
 interface OpenFileProps {
   kind: FileListKind;

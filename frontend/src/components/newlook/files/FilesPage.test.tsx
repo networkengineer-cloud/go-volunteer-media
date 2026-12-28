@@ -6,10 +6,10 @@ import { ToastProvider } from '../../../contexts/ToastContext';
 import type { GroupFile } from './fileLists';
 import { SCRIPTS } from './fileLists';
 import FilesPage from './FilesPage';
-import * as opening from './openFile';
+import * as opening from './fileContent';
 
 vi.mock('../../../hooks/useShelterTimeZone', () => ({ useShelterTimeZone: () => 'America/Chicago' }));
-vi.mock('./openFile', () => ({ openFile: vi.fn(), closeFile: vi.fn(), saveFile: vi.fn() }));
+vi.mock('./fileContent', () => ({ openFile: vi.fn(), closeFile: vi.fn(), saveFile: vi.fn() }));
 
 const file = (id: number, title: string, more: Partial<GroupFile> = {}) =>
   ({
