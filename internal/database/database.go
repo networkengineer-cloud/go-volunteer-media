@@ -1176,19 +1176,27 @@ func logMissingVectorSchema(db *gorm.DB) {
 	}
 }
 
-// createDefaultGroups creates the default groups if they don't exist
+// createDefaultGroups gives a new, empty database its first group. Once there has
+// been a group, even a deleted one, the groups are the site admins': they can
+// rename or change this one too, and a restart must not undo that.
 func createDefaultGroups(db *gorm.DB) error {
+	var existing int64
+	if err := db.Unscoped().Model(&models.Group{}).Count(&existing).Error; err != nil {
+		return fmt.Errorf("failed to count groups: %w", err)
+	}
+	if existing > 0 {
+		return nil
+	}
+
 	defaultGroups := []models.Group{
 		{Name: "modsquad", Description: "Behavior modification volunteers group", HasProtocols: true},
 	}
 
 	for _, group := range defaultGroups {
-		// Use upsert to avoid duplicate-key errors under concurrent migrations
-		// OnConflict will update description and has_protocols if group exists
-		// This intentionally updates existing modsquad groups to enable protocols
+		// Another replica can create it at the same moment.
 		if err := db.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "name"}},
-			DoUpdates: clause.AssignmentColumns([]string{"description", "has_protocols"}),
+			DoNothing: true,
 		}).Create(&group).Error; err != nil {
 			return fmt.Errorf("failed to ensure default group %s: %w", group.Name, err)
 		}

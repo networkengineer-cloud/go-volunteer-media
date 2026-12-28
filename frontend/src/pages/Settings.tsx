@@ -45,6 +45,7 @@ const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch 
   const { settings } = useSiteSettings();
   const [showLengthOfStay, setShowLengthOfStay] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingNotifications, setSavingNotifications] = useState(false);
   const [savingDisplay, setSavingDisplay] = useState(false);
@@ -97,6 +98,8 @@ const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch 
   }, []);
 
   const loadData = async () => {
+    setLoading(true);
+    setLoadFailed(false);
     try {
       const [userRes, prefsRes] = await Promise.all([
         authApi.getCurrentUser(),
@@ -125,7 +128,7 @@ const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch 
       setError('');
     } catch (err: unknown) {
       console.error('Failed to load settings:', err);
-      setError('Failed to load settings');
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -256,6 +259,20 @@ const TodaysSettings: React.FC<TodaysSettingsProps> = ({ justSwitched, onSwitch 
       <div className="settings-container">
         <div className="settings-card">
           <p>Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Not the form: it would be empty, and saving it would erase what the server has.
+  if (loadFailed) {
+    return (
+      <div className="settings-container">
+        <div className="settings-card">
+          <div className="error" role="alert">Failed to load settings</div>
+          <div className="settings-actions">
+            <button type="button" onClick={loadData} className="btn-primary">Try again</button>
+          </div>
         </div>
       </div>
     );

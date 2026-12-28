@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import type { AxiosResponse } from 'axios';
 import UsersPage from './UsersPage';
-import { authApi, usersApi, groupsApi, statisticsApi } from '../api/client';
+import { authApi, groupAdminApi, usersApi, groupsApi, statisticsApi } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
 // Mock the API client
@@ -30,6 +30,7 @@ vi.mock('../api/client', () => ({
   },
   groupAdminApi: {
     createUser: vi.fn(),
+    updateUser: vi.fn(),
     promoteToGroupAdmin: vi.fn(),
     demoteFromGroupAdmin: vi.fn(),
     addMemberToGroup: vi.fn(),
@@ -720,5 +721,33 @@ describe('UsersPage', () => {
     // This page doesn't know whether they hide their contact details.
     expect(sent).not.toHaveProperty('hide_email');
     expect(sent).not.toHaveProperty('hide_phone_number');
+  });
+
+  it('keeps the hidden phone number of someone who is also in a group the group admin only belongs to', async () => {
+    const [mine, other] = [{ ...mockGroups[0], scheduling_enabled: false }, { ...mockGroups[1], scheduling_enabled: false }];
+    vi.mocked(useAuth).mockReturnValue({
+      ...mockRegularAuth,
+      isGroupAdmin: true,
+      user: { ...mockRegularAuth.user, is_group_admin: true, groups: [other, mine] },
+    });
+    const jane = { user_id: 3, username: 'jane_smith', first_name: 'Jane', is_group_admin: false, is_site_admin: false };
+    const me = { user_id: 2, username: 'john_doe', email: 'john@example.com', is_site_admin: false };
+    vi.mocked(groupsApi.getMembers).mockImplementation(async (id) => ({
+      data: id === mine.id
+        ? [{ ...me, is_group_admin: true }, { ...jane, email: 'jane@example.com', phone_number: '555-123-4567' }]
+        : [{ ...me, is_group_admin: false }, { ...jane, email: '', phone_number: '' }],
+    }) as AxiosResponse);
+    vi.mocked(groupAdminApi.updateUser).mockResolvedValue({ data: {} } as never);
+    render(<BrowserRouter><UsersPage /></BrowserRouter>);
+    for (const button of await screen.findAllByRole('button', { name: /^edit/i })) {
+      await userEvent.click(button);
+      if ((await screen.findByLabelText<HTMLInputElement>(/^Username/)).value === 'jane_smith') break;
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    }
+    await userEvent.type(screen.getByLabelText('First Name'), 't');
+    await userEvent.click(screen.getByRole('button', { name: /^(save|update)/i }));
+    await waitFor(() => expect(groupAdminApi.updateUser).toHaveBeenCalledWith(3, expect.objectContaining({
+      first_name: 'Janet', email: 'jane@example.com', phone_number: '555-123-4567',
+    })));
   });
 });

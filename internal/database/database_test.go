@@ -87,6 +87,53 @@ func TestInitialize_InvalidSSLMode(t *testing.T) {
 	}
 }
 
+func TestCreateDefaultGroups_LeavesGroupsToAdmins(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:default_groups?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("failed to open sqlite db: %v", err)
+	}
+	if err := db.AutoMigrate(&models.Group{}); err != nil {
+		t.Fatalf("failed to automigrate: %v", err)
+	}
+	restart := func() []models.Group {
+		t.Helper()
+		if err := createDefaultGroups(db); err != nil {
+			t.Fatalf("createDefaultGroups failed: %v", err)
+		}
+		var groups []models.Group
+		if err := db.Unscoped().Find(&groups).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(groups) != 1 {
+			t.Fatalf("expected 1 group, got %d", len(groups))
+		}
+		return groups
+	}
+
+	group := restart()[0]
+	if group.Name != "modsquad" || !group.HasProtocols {
+		t.Fatalf("a new database got %q, scripts %v", group.Name, group.HasProtocols)
+	}
+	for _, change := range []map[string]interface{}{
+		{"description": "Ours", "has_protocols": false},
+		{"name": "Behavior team"},
+	} {
+		if err := db.Model(&group).Updates(change).Error; err != nil {
+			t.Fatal(err)
+		}
+		got := restart()[0]
+		if got.Name != group.Name || got.Description != "Ours" || got.HasProtocols {
+			t.Errorf("after %v a restart left %q, %q, scripts %v", change, got.Name, got.Description, got.HasProtocols)
+		}
+	}
+	if err := db.Delete(&group).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := restart()[0]; !got.DeletedAt.Valid {
+		t.Error("a restart brought the deleted group back")
+	}
+}
+
 func TestCreateDefaultAnimalTags_RespectsDeletedTag(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
 	if err != nil {
