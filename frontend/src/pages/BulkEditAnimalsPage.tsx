@@ -99,7 +99,7 @@ const BulkEditAnimalsPage: React.FC = () => {
   const handleIndividualStatusChange = async (animalId: number, newStatus: string) => {
     setUpdatingAnimal(animalId);
     try {
-      await animalsApi.updateAnimal(animalId, { status: newStatus });
+      await animalsApi.bulkUpdate([animalId], undefined, newStatus);
       setAnimals(animals.map(a =>
         a.id === animalId ? { ...a, status: newStatus } : a
       ));
@@ -117,7 +117,7 @@ const BulkEditAnimalsPage: React.FC = () => {
   const handleIndividualGroupChange = async (animalId: number, newGroupId: number) => {
     setUpdatingAnimal(animalId);
     try {
-      await animalsApi.updateAnimal(animalId, { group_id: newGroupId });
+      await animalsApi.bulkUpdate([animalId], newGroupId);
       setAnimals(animals.map(a =>
         a.id === animalId ? { ...a, group_id: newGroupId } : a
       ));

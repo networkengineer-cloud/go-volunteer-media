@@ -1057,9 +1057,6 @@ export const animalsApi = {
       responseType: 'blob'
     });
   },
-  updateAnimal: (animalId: number, data: Partial<Animal>) => {
-    return api.put<Animal>(`/admin/animals/${animalId}`, data);
-  },
 };
 
 // Animal Comments API
