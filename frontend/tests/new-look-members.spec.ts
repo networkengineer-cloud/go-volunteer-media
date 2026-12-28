@@ -76,9 +76,10 @@ for (const [device, viewport] of Object.entries(SIZES)) {
     test('Manage member tags opens this group\'s member tags', async ({ page }) => {
       await openMembers(page, loginAsGroupAdmin);
       await page.getByRole('link', { name: 'Manage member tags' }).click();
-      await expect(page.getByRole('tab', { name: /Member Tags/ })).toHaveAttribute('aria-selected', 'true');
-      await expect(page.getByText(tags[0].name)).toBeVisible();
-      await expect(page.getByRole('combobox', { name: /Select Group/ })).toHaveValue(String(group));
+      const kinds = page.getByRole('navigation', { name: 'Kinds of tags' });
+      await expect(kinds.locator('[aria-current="page"]')).toHaveText(/member/i);
+      await expect(page.getByRole('button', { name: `Edit ${tags[0].name}` })).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'Group' })).toHaveValue(String(group));
     });
 
     test('a volunteer sees who is there, but changes nothing', async ({ page }) => {

@@ -13,11 +13,13 @@ import { useLoad } from '../../useLoad';
 import ChangeSheet from '../ChangeSheet';
 import { allPages } from '../people/people';
 import { useChange } from '../useChange';
+import { useKeptFocus } from '../useKeptFocus';
 
 // The API's limits.
 const MAX_TITLE = 200;
 const MIN_TITLE = 2;
 const MIN_MESSAGE = 10;
+const LATEST = 10;
 
 const EMPTY = { title: '', message: '', email: false, groupMe: false };
 const names = new Intl.ListFormat('en-US');
@@ -42,7 +44,8 @@ const SiteAnnouncements: React.FC = () => {
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
   const { data, failed, missed } = useLoad(loadSent, version);
-  const change = useChange(reload);
+  const headingRef = useKeptFocus<HTMLHeadingElement>(data);
+  const [sending, setSending] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState(EMPTY);
   const [problems, setProblems] = useState<{ title?: string; message?: string; way?: string }>({});
@@ -53,30 +56,24 @@ const SiteAnnouncements: React.FC = () => {
   const withGroupMe = draft.groupMe && posting.length > 0;
   const withEmail = draft.email && data?.withEmail !== 0;
   const set = (changes: Partial<typeof EMPTY>) => {
-    if (change.busy) return;
     setDraft({ ...draft, ...changes });
     setProblems({});
-    change.clear();
   };
 
-  const send = async () => {
-    const title = draft.title.trim();
-    const message = draft.message.trim();
+  const check = () => {
     const found = {
-      title: title.length < MIN_TITLE ? 'Add a title.' : undefined,
-      message: message.length < MIN_MESSAGE ? `Write a message of at least ${MIN_MESSAGE} characters.` : undefined,
+      title: draft.title.trim().length < MIN_TITLE ? 'Add a title.' : undefined,
+      message: draft.message.trim().length < MIN_MESSAGE ? `Write a message of at least ${MIN_MESSAGE} characters.` : undefined,
       way: withEmail || withGroupMe ? undefined : 'Choose email, GroupMe or both.',
     };
     setProblems(found);
     const first = found.title ? 'title' : found.message ? 'message' : undefined;
     if (first) formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
-    if (first || found.way) return;
-    const isSent = await change.run(
-      () => announcementsApi.create(title, message, withEmail, withGroupMe),
-      { done: 'The announcement is sent', failed: "The announcement wasn't sent." },
-    );
-    if (isSent) setDraft(EMPTY);
+    if (!first && !found.way) setSending(true);
   };
+  const emailTo = data?.withEmail === undefined ? 'everyone with email turned on'
+    : `the ${data.withEmail} ${data.withEmail === 1 ? 'person' : 'people'} with email turned on`;
+  const postIn = `${posting.length} ${posting.length === 1 ? 'group' : 'groups'}: ${names.format(posting.map(({ name }) => name))}`;
 
   const about = ({ created_at, send_email, send_groupme, group_id }: Announcement) => {
     const ways = names.format([...(send_email ? ['email'] : []), ...(send_groupme ? ['GroupMe'] : [])]);
@@ -93,7 +90,7 @@ const SiteAnnouncements: React.FC = () => {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (!change.busy) send();
+          check();
         }}
       >
         <section className="nl-card nl-admin-form__section">
@@ -107,7 +104,6 @@ const SiteAnnouncements: React.FC = () => {
                 autoComplete="off"
                 maxLength={MAX_TITLE}
                 value={draft.title}
-                readOnly={change.busy}
                 onChange={(e) => set({ title: e.target.value })}
               />
             )}
@@ -119,7 +115,6 @@ const SiteAnnouncements: React.FC = () => {
                 name="message"
                 rows={5}
                 value={draft.message}
-                readOnly={change.busy}
                 onChange={(e) => set({ message: e.target.value })}
               />
             )}
@@ -128,9 +123,7 @@ const SiteAnnouncements: React.FC = () => {
             <legend className="nl-card__label">Send it by</legend>
             <Switch
               label="Email"
-              hint={data?.withEmail === undefined ? 'To everyone with email turned on'
-                : data.withEmail === 0 ? 'Nobody has email turned on.'
-                : `To the ${data.withEmail} ${data.withEmail === 1 ? 'person' : 'people'} with email turned on`}
+              hint={data?.withEmail === 0 ? 'Nobody has email turned on.' : `To ${emailTo}`}
               checked={withEmail}
               disabled={data?.withEmail === 0}
               onChange={(email) => set({ email })}
@@ -138,7 +131,7 @@ const SiteAnnouncements: React.FC = () => {
             <Switch
               label="GroupMe"
               hint={!data ? undefined : posting.length === 0 ? 'No group posts to GroupMe. You can turn it on under Groups.'
-                : `Posts in ${posting.length} ${posting.length === 1 ? 'group' : 'groups'}: ${names.format(posting.map(({ name }) => name))}`}
+                : `Posts in ${postIn}`}
               checked={withGroupMe}
               disabled={posting.length === 0}
               onChange={(groupMe) => set({ groupMe })}
@@ -153,17 +146,15 @@ const SiteAnnouncements: React.FC = () => {
               </p>
             </Notice>
           )}
-          {change.failure && <Notice tone="danger" title={change.failure.title} role="alert"><p>{change.failure.reason}</p></Notice>}
           <div className="nl-admin-form__buttons">
-            <button type="submit" className="nl-button nl-button--main" aria-disabled={change.busy || undefined}>
-              {change.busy ? 'Sending…' : 'Send to every group'}
-            </button>
+            <button type="submit" className="nl-button nl-button--main">Send to every group</button>
           </div>
         </section>
       </form>
 
       <section className="nl-admin__section" aria-label="Sent">
-        <h2 className="nl-card__label">Sent</h2>
+        {/* The API has no more than that, also counting those to one group. */}
+        <h2 ref={headingRef} tabIndex={-1} className="nl-card__label">{data?.sent.length === LATEST ? `Last ${LATEST} sent` : 'Sent'}</h2>
         {missed && (
           <Notice tone="okay">
             <p>Couldn't refresh this list, so it may be out of date.</p>
@@ -204,6 +195,17 @@ const SiteAnnouncements: React.FC = () => {
         )}
       </section>
 
+      {sending && (
+        <SendAnnouncement
+          title={draft.title.trim()}
+          message={draft.message.trim()}
+          emailTo={withEmail ? emailTo : undefined}
+          postIn={withGroupMe ? postIn : undefined}
+          onChanged={reload}
+          onSent={() => setDraft(EMPTY)}
+          onClose={() => setSending(false)}
+        />
+      )}
       {reading && (
         <BottomSheet
           isOpen
@@ -216,6 +218,46 @@ const SiteAnnouncements: React.FC = () => {
       )}
       {deleting && <DeleteAnnouncement announcement={deleting} onChanged={reload} onClose={() => setDeleting(null)} />}
     </>
+  );
+};
+
+interface SendAnnouncementProps {
+  title: string;
+  message: string;
+  // Undefined when it isn't sent that way.
+  emailTo?: string;
+  postIn?: string;
+  onChanged: () => void;
+  onSent: () => void;
+  onClose: () => void;
+}
+
+// Asks first, as it can't be unsent.
+const SendAnnouncement: React.FC<SendAnnouncementProps> = ({ title, message, emailTo, postIn, onChanged, onSent, onClose }) => {
+  const change = useChange(onChanged);
+  const send = async () => {
+    let sent: Announcement | undefined;
+    const isSent = await change.run(
+      async () => {
+        ({ data: sent } = await announcementsApi.create(title, message, Boolean(emailTo), Boolean(postIn)));
+      },
+      {
+        // The server leaves email out when it isn't set up there.
+        done: () => (!emailTo || sent?.send_email ? 'The announcement is on its way'
+          : `Email isn't set up on this site, so nobody gets one.${postIn ? ' The GroupMe posts are on their way.' : ''}`),
+        failed: "The announcement wasn't sent.",
+      },
+    );
+    if (!isSent) return;
+    onSent();
+    onClose();
+  };
+  return (
+    <ChangeSheet title={`Send ${title}?`} save={['Send now', 'Sending…']} change={change} onSave={send} onClose={onClose}>
+      {emailTo && <p className="nl-sheet-text">By email to {emailTo}.</p>}
+      {postIn && <p className="nl-sheet-text">In GroupMe in {postIn}.</p>}
+      <p className="nl-sheet-text">You can't unsend it.</p>
+    </ChangeSheet>
   );
 };
 

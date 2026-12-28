@@ -104,6 +104,8 @@ describe('changing many at once', () => {
     expect(vi.mocked(animalsApi.bulkUpdate).mock.calls).toEqual([[[3, 1], undefined, 'bite_quarantine']]);
     expect(screen.queryByText('2 selected')).not.toBeInTheDocument();
     expect(animalsApi.getAllForAdmin).toHaveBeenCalledTimes(2);
+    // The button that opened the sheet is gone.
+    await waitFor(() => expect(screen.getByText('4 animals')).toHaveFocus());
   });
 
   it('moves and archives', async () => {

@@ -13,6 +13,7 @@ import { dayWritten, shortDate } from '../../noteTime';
 import { useLoad } from '../../useLoad';
 import ChangeSheet from '../ChangeSheet';
 import { useChange } from '../useChange';
+import { useKeptFocus } from '../useKeptFocus';
 import '../../controls.css';
 import '../../ListPage.css';
 import '../Admin.css';
@@ -33,10 +34,13 @@ const TokensPage: React.FC = () => {
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
   const { data, failed, missed } = useLoad(loadTokens, version);
+  const headingRef = useKeptFocus<HTMLHeadingElement>(data);
   const [making, setMaking] = useState(false);
-  const [made, setMade] = useState<CreatedApiToken | null>(null);
+  // Those that can still be copied, as nothing else has their value.
+  const [made, setMade] = useState<CreatedApiToken[]>([]);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
 
+  const forget = ({ id }: { id: number }) => setMade((others) => others.filter((token) => token.id !== id));
   const day = (time: string) =>
     (todayInZone(timeZone, new Date(time)) === todayInZone(timeZone) ? 'today' : dayWritten(time, timeZone));
   const hasEnded = ({ expires_at }: ApiToken) => new Date(expires_at) <= new Date();
@@ -78,11 +82,11 @@ const TokensPage: React.FC = () => {
   return (
     <div className="nl-page nl-admin nl-tokens">
       <div className="nl-list__heading">
-        <h1 className="nl-admin__heading">API tokens</h1>
+        <h1 ref={headingRef} tabIndex={-1} className="nl-admin__heading">API tokens</h1>
         <HeaderAction label="New token" shortLabel="New" icon={<PlusIcon />} onClick={() => setMaking(true)} />
       </div>
 
-      {made && <NewToken key={made.id} token={made} onDone={() => setMade(null)} />}
+      {made.map((token) => <NewToken key={token.id} token={token} onDone={() => forget(token)} />)}
       {missed && (
         <Notice tone="okay">
           <p>Couldn't refresh this page, so it may be out of date.</p>
@@ -112,7 +116,7 @@ const TokensPage: React.FC = () => {
           timeZone={timeZone}
           onChanged={reload}
           onMade={(token) => {
-            setMade(token);
+            setMade((others) => [token, ...others]);
             window.scrollTo(0, 0);
           }}
           onClose={() => setMaking(false)}
@@ -122,7 +126,7 @@ const TokensPage: React.FC = () => {
         <RevokeSheet
           token={revoking}
           onChanged={reload}
-          onRevoked={() => made?.id === revoking.id && setMade(null)}
+          onRevoked={() => forget(revoking)}
           onClose={() => setRevoking(null)}
         />
       )}

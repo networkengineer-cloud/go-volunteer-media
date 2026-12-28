@@ -36,9 +36,9 @@ beforeEach(() => {
   vi.mocked(apiTokensApi.list).mockImplementation(() => answer(tokens));
   vi.mocked(apiTokensApi.revoke).mockImplementation(() => answer({}));
   vi.mocked(apiTokensApi.create).mockImplementation(({ name, expires_at }) => {
-    const token = { ...weekly, id: 3, name, expires_at };
+    const token = { ...weekly, id: 10 + tokens.length, name, expires_at };
     tokens = [token, ...tokens];
-    return answer({ ...token, token: 'vt_secret' });
+    return answer({ ...token, token: `vt_secret ${name}` });
   });
 });
 
@@ -56,16 +56,25 @@ describe('TokensPage', () => {
     renderPage();
     await make('Backup');
     const shown = within(await screen.findByRole('region', { name: 'Your new token' }));
-    expect(shown.getByLabelText('The token Backup')).toHaveValue('vt_secret');
+    expect(shown.getByLabelText('The token Backup')).toHaveValue('vt_secret Backup');
     const [{ name, expires_at }] = vi.mocked(apiTokensApi.create).mock.calls[0];
     expect(name).toBe('Backup');
     expect(Math.ceil((new Date(expires_at).getTime() - Date.now()) / DAY)).toBe(90);
 
     await user.click(shown.getByRole('button', { name: 'Copy token' }));
-    expect(copy).toHaveBeenCalledWith('vt_secret');
+    expect(copy).toHaveBeenCalledWith('vt_secret Backup');
     await user.click(shown.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByDisplayValue('vt_secret')).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue('vt_secret Backup')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke Backup' })).toBeInTheDocument();
+  });
+
+  it('keeps a token that was not copied when another is made', async () => {
+    renderPage();
+    await make('Backup');
+    await screen.findByDisplayValue('vt_secret Backup');
+    await make('Report');
+    expect(await screen.findByDisplayValue('vt_secret Report')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('vt_secret Backup')).toBeInTheDocument();
   });
 
   it('asks for less than the year that the server allows', async () => {
@@ -107,7 +116,19 @@ describe('TokensPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Revoke Backup' }));
     expect(apiTokensApi.revoke).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Revoke token' }));
-    await waitFor(() => expect(apiTokensApi.revoke).toHaveBeenCalledWith(3));
-    await waitFor(() => expect(screen.queryByDisplayValue('vt_secret')).not.toBeInTheDocument());
+    await waitFor(() => expect(apiTokensApi.revoke).toHaveBeenCalledWith(12));
+    await waitFor(() => expect(screen.queryByDisplayValue('vt_secret Backup')).not.toBeInTheDocument());
+  });
+
+  it('keeps the place of a keyboard when the row that had it is gone', async () => {
+    renderPage();
+    vi.mocked(apiTokensApi.revoke).mockImplementation(() => {
+      tokens = [weekly];
+      return answer({});
+    });
+    await user.click(await screen.findByRole('button', { name: 'Revoke Zapier' }));
+    await user.click(screen.getByRole('button', { name: 'Revoke token' }));
+    await waitFor(() => expect(screen.queryByText('Zapier')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'API tokens' })).toHaveFocus();
   });
 });

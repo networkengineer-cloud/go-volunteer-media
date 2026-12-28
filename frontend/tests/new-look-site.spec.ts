@@ -52,7 +52,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
       });
       await page.route('**/api/admin/announcements', (route) => {
         sent = route.request().postDataJSON();
-        return route.fulfill({ status: 201, json: {} });
+        return route.fulfill({ status: 201, json: { send_email: true } });
       });
       await logIn(page);
       await page.goto('/admin/site-settings?tab=announcements');
@@ -61,6 +61,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
       await page.getByRole('switch', { name: /^Email/ }).click();
       await noSidewaysScroll(page);
       await page.getByRole('button', { name: 'Send to every group' }).click();
+      await page.getByRole('button', { name: 'Send now' }).click();
       await expect(page.getByLabel('Title')).toHaveValue('');
       expect(sent).toMatchObject({ title: 'Closed on Jan 1', content: 'There are no shifts that day.', send_email: true, send_groupme: false });
     });

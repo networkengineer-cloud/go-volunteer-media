@@ -5,6 +5,7 @@ import SkeletonLoader from '../../../SkeletonLoader';
 import Notice from '../../Notice';
 import { useLoad } from '../../useLoad';
 import { loadManagedGroups } from '../managedGroups';
+import { useKeptFocus } from '../useKeptFocus';
 import { canEdit, capitalized, CATEGORIES, KINDS, loadTags } from './tags';
 import type { AnimalTagCategory, Tag, TagKind } from './tags';
 import { DeleteTagSheet, TagSheet } from './TagSheets';
@@ -105,6 +106,7 @@ const GroupTags: React.FC<GroupTagsProps> = ({ group, groups, kind }) => {
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
   const { data, failed, missed } = useLoad(useCallback(() => loadTags(group.id), [group.id]), version);
+  const tabsRef = useKeptFocus<HTMLElement>(data);
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
 
   const addressOf = (groupId: number, tab: TagKind) => ({ group: String(groupId), ...(tab !== 'animal' && { tab }) });
@@ -134,7 +136,7 @@ const GroupTags: React.FC<GroupTagsProps> = ({ group, groups, kind }) => {
           {groups.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>
       </div>
-      <nav className="nl-tabs nl-tags__tabs" aria-label="Kinds of tags">
+      <nav ref={tabsRef} tabIndex={-1} className="nl-tabs nl-tags__tabs" aria-label="Kinds of tags">
         {(Object.keys(KINDS) as TagKind[]).map((one) => (
           <Link
             key={one}

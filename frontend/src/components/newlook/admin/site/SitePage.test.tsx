@@ -52,7 +52,7 @@ beforeEach(() => {
     { id: 5, title: 'Parking lot repaving', content: 'Use the back lot.', send_email: true, send_groupme: true, created_at: '2025-12-14T18:00:00Z', user: { first_name: 'Lee', last_name: 'W.', username: 'lee' } },
     { id: 6, title: 'Muddy yard', content: 'Bring boots.', send_email: true, send_groupme: false, created_at: '2025-11-30T18:00:00Z', group_id: 1 },
   ]));
-  vi.mocked(announcementsApi.create).mockImplementation(() => answer({}));
+  vi.mocked(announcementsApi.create).mockImplementation((_title, _content, send_email) => answer({ send_email }));
   vi.mocked(announcementsApi.delete).mockImplementation(() => answer({}));
 });
 
@@ -84,7 +84,7 @@ describe('the site settings', () => {
     await waitFor(() => expect(settingsApi.update).toHaveBeenCalledWith('hero_image_url', '/new.jpg'));
   });
 
-  it('needs a name, a short name and a description', async () => {
+  it('needs a name and a short name', async () => {
     renderPage();
     await user.clear(await screen.findByLabelText('Short name'));
     await user.click(screen.getByRole('button', { name: 'Save settings' }));
@@ -144,7 +144,13 @@ describe('site announcements', () => {
 
     await user.click(screen.getByRole('switch', { name: /^Email/ }));
     expect(screen.getByText("Emails can't be unsent. It goes to every group.")).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Send to every group' }));
+    // Enter in the title asks too.
+    await user.type(screen.getByLabelText('Title'), '{Enter}');
+    expect(screen.getByRole('dialog')).toHaveTextContent('By email to the 1 person with email turned on.');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('GroupMe');
+    expect(announcementsApi.create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(await screen.findByText('The announcement is on its way')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue(''));
     expect(vi.mocked(announcementsApi.create).mock.calls).toEqual([['Shelter closed Jan 1', 'There are no shifts that day.', true, false]]);
     expect(announcementsApi.getAll).toHaveBeenCalledTimes(2);
@@ -156,10 +162,22 @@ describe('site announcements', () => {
     await write();
     await user.click(screen.getByRole('switch', { name: /^Email/ }));
     await user.click(screen.getByRole('button', { name: 'Send to every group' }));
+    await user.click(screen.getByRole('button', { name: 'Send now' }));
     expect(await screen.findByText('This may not be saved.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('link', { name: 'Settings' }));
     await user.click(screen.getByRole('link', { name: 'Announcements' }));
     expect(screen.getByLabelText('Title')).toHaveValue('Shelter closed Jan 1');
+  });
+
+  it("doesn't say that it was emailed where email isn't set up", async () => {
+    vi.mocked(announcementsApi.create).mockImplementation(() => answer({ send_email: false }));
+    renderPage('?tab=announcements');
+    await write();
+    await user.click(screen.getByRole('switch', { name: /^Email/ }));
+    await user.click(screen.getByRole('button', { name: 'Send to every group' }));
+    await user.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(await screen.findByText("Email isn't set up on this site, so nobody gets one.")).toBeInTheDocument();
   });
 
   it('lists what was sent, to read or to delete', async () => {

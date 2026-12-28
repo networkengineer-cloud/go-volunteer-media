@@ -16,6 +16,7 @@ import { useIsDesktop } from '../../useIsDesktop';
 import { useLoad } from '../../useLoad';
 import { loadManagedGroups } from '../managedGroups';
 import { useChange } from '../useChange';
+import { useKeptFocus } from '../useKeptFocus';
 import { count, countAnimals, filterParams, inDays, isShown, parseFilters, showLabel } from './adminAnimals';
 import type { AdminAnimalFilters } from './adminAnimals';
 import { AdminFilterSheet, BulkSheet, ImportSheet } from './AnimalSheets';
@@ -44,6 +45,8 @@ const AnimalsPage: React.FC = () => {
     return { animals, groups };
   }, [isAdmin]);
   const { data, failed, missed } = useLoad(load, version);
+
+  const countRef = useKeptFocus<HTMLSpanElement>(data);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const address = parseFilters(searchParams);
@@ -95,6 +98,7 @@ const AnimalsPage: React.FC = () => {
       { done: `The ${file} are in your downloads`, failed: `The ${file} weren't exported.` },
     );
   };
+  const exported = `Exports have every animal${chosenGroup ? ` in ${chosenGroup.name}` : ''}, also archived ones.`;
   const files = (
     <>
       <button type="button" className="nl-button" disabled={exporting.busy} onClick={() => exportAs('notes')}>Export notes</button>
@@ -125,7 +129,7 @@ const AnimalsPage: React.FC = () => {
         <div className="nl-list__heading">
           <div>
             <h1 className="nl-list__title">Animals</h1>
-            <span className="nl-card__meta">Update many animals at once. Only admins see this page.</span>
+            <span className="nl-card__meta">Update many animals at once. Only admins see this page.{isAdmin && ` ${exported}`}</span>
           </div>
           {isAdmin && <div className="nl-admin-animals__files">{files}</div>}
         </div>
@@ -184,7 +188,7 @@ const AnimalsPage: React.FC = () => {
             )}
           </div>
           <div className="nl-list__count">
-            <span role="status" className="nl-card__meta">
+            <span ref={countRef} tabIndex={-1} role="status" className="nl-card__meta">
               {count(shown.length)}{chosenGroup && ` in ${chosenGroup.name}`}
             </span>
             {shown.length > 0 && !(isDesktop && filters.look === 'table') && (
@@ -225,7 +229,7 @@ const AnimalsPage: React.FC = () => {
         />
       )}
       {open === 'more' && (
-        <BottomSheet isOpen onClose={close} title="Export or import" subtitle={chosenGroup && `Exports only ${chosenGroup.name}, as in the filter.`}>
+        <BottomSheet isOpen onClose={close} title="Export or import" subtitle={exported}>
           <div className="nl-fields">{files}</div>
         </BottomSheet>
       )}

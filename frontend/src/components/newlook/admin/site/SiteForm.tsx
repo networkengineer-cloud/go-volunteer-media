@@ -19,7 +19,6 @@ const MAX: Record<Texts, number> = { site_name: 100, site_short_name: 50, site_d
 const REQUIRED: [Texts, string][] = [
   ['site_name', 'Give the site a name.'],
   ['site_short_name', 'Give the site a short name.'],
-  ['site_description', 'Describe the site in a sentence.'],
 ];
 const CALLED: Record<Key, string> = {
   site_name: 'site name', site_short_name: 'short name', site_description: 'description',
@@ -140,13 +139,13 @@ const SiteForm: React.FC<SiteFormProps> = ({ settings, onSaved }) => {
         <Field id="site-name" label="Site name" hint="Shows on the log in page and in emails." problem={problems.site_name}>
           {(control) => <input {...control} {...text('site_name')} type="text" autoComplete="off" />}
         </Field>
-        <Field id="site-short-name" label="Short name" hint="Used where space is tight." problem={problems.site_short_name}>
+        <Field id="site-short-name" label="Short name" hint="Used to welcome new people." problem={problems.site_short_name}>
           {(control) => <input {...control} {...text('site_short_name')} type="text" autoComplete="off" />}
         </Field>
         <Field
           id="site-description"
           label="Description"
-          hint="For search engines and link previews."
+          hint="What this site is for. It isn't shown anywhere yet."
           count={draft.site_description.length > MAX.site_description - 100 ? { now: draft.site_description.length, max: MAX.site_description } : undefined}
           problem={problems.site_description}
         >
