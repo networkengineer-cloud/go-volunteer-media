@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { groupAdminApi, groupsApi, usersApi } from '../../../../api/client';
+import { groupAdminApi, usersApi } from '../../../../api/client';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useToast } from '../../../../hooks/useToast';
 import { getPasswordStrength } from '../../../../utils/passwordStrength';
@@ -17,6 +17,7 @@ import { useGoBack } from '../../useGoBack';
 import { useIsOpen } from '../../useIsOpen';
 import { useLoad } from '../../useLoad';
 import { emailProblem, passwordProblem, usernameProblem } from '../../accountFields';
+import { loadManagedGroups } from '../managedGroups';
 import { GroupTicks } from './PersonSheets';
 import '../../controls.css';
 import '../Admin.css';
@@ -25,15 +26,6 @@ import './People.css';
 const EMPTY = { username: '', first_name: '', last_name: '', email: '', password: '' };
 type FieldName = keyof typeof EMPTY;
 type Problems = Partial<Record<'username' | 'email' | 'password' | 'groups', string>>;
-
-// The groups the viewer may put someone in.
-async function loadGroups(isSiteAdmin: boolean) {
-  const { data } = await groupsApi.getAll();
-  const groups = [...(data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  if (isSiteAdmin) return groups;
-  const memberships = await Promise.all(groups.map(({ id }) => groupsApi.getMembership(id)));
-  return groups.filter((_, i) => memberships[i].data.is_group_admin);
-}
 
 const AddUserPage: React.FC = () => {
   const { isAdmin } = useAuth();
@@ -44,7 +36,7 @@ const AddUserPage: React.FC = () => {
   const formRef = useRef<HTMLFormElement>(null);
 
   const [version, setVersion] = useState(0);
-  const { data: groups, failed } = useLoad(useCallback(() => loadGroups(isAdmin), [isAdmin]), version);
+  const { data: groups, failed } = useLoad(useCallback(() => loadManagedGroups(isAdmin), [isAdmin]), version);
 
   const [draft, setDraft] = useState(EMPTY);
   const [chosen, setChosen] = useState<number[]>([]);

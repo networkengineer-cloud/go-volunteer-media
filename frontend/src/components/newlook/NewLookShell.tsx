@@ -28,9 +28,9 @@ const PAGE_TITLES: Record<string, string> = {
   '/admin/dashboard': 'Admin',
   '/admin/groups': 'Groups',
   '/admin/groups/new': 'Add group',
-  '/admin/site-settings': 'Admin · Site settings',
-  '/admin/api-tokens': 'Admin · API tokens',
-  '/admin/animal-tags': 'Admin · Tags',
+  '/admin/site-settings': 'Site settings',
+  '/admin/api-tokens': 'API tokens',
+  '/admin/animal-tags': 'Tags',
   '/admin/animals': 'Admin · Animals',
   '/oauth/authorize': 'Connect Claude',
 };
