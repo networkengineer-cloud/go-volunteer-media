@@ -25,7 +25,7 @@ blobs="$T/blobs/${AZURE_STORAGE_ACCOUNT:-none}.$container"
 case "$*" in
   "account show"*) echo "00000000-0000-0000-0000-000000000000" ;;
   "keyvault list"*) case "$*" in *prod*) echo kv-prod ;; *) echo kv-dev ;; esac ;;
-  "keyvault secret show"*test-login-password*) [ -f "$T/test-password" ] || exit 3; cat "$T/test-password" ;;
+  "keyvault secret show"*test-login-password*) [ -f "$T/test-password" ] || { echo "(SecretNotFound)" >&2; exit 3; }; cat "$T/test-password" ;;
   "keyvault secret show"*) cat "$T/password" ;;
   "keyvault secret set"*) cat "$(arg --file "$@")" > "$T/test-password" ;;
   "storage account keys list"*) echo "key" ;;
@@ -56,6 +56,7 @@ STUB
 #!/usr/bin/env bash
 echo "docker $*" >> "$CALLS"
 work=$(sed -n 's/.*-v \([^ ]*\):\/work.*/\1/p' <<< "$*")
+if [ -n "$work" ]; then echo "$work" > "$T/work"; else work=$(cat "$T/work" 2>/dev/null); fi
 case "$*" in
   *" pg_dump "*)
     [ -f "$T/slow.pg_dump" ] && sleep 20
@@ -67,7 +68,7 @@ case "$*" in
     printf '1; 0 1 TABLE DATA public users pgadmin\n2; 0 2 TABLE DATA public animals pgadmin\n' ;;
   *" pg_restore --file=/dev/null "*) [ -f "$T/cut.off" ] && exit 1; true ;;
   *" pg_restore "*) [ -f "$T/fail.pg_restore" ] && exit 1; true ;;
-  *"count(*)"*) echo "10 20 30" ;;
+  *"count(*)"*) if [ -f "$T/fewer.rows" ]; then echo "10 20 29"; else echo "10 20 30"; fi ;;
   "port "*) echo "127.0.0.1:54321" ;;
   "ps "*|"inspect "*) echo volunteer_media_db_dev ;;
 esac
@@ -178,6 +179,80 @@ test_setup_asks_first() {
   in_order 'group create' 'storage account create .*--allow-blob-public-access false' 'lock create .*CanNotDelete'
 }
 test_unknown_commands_are_refused() { run prod-restore; failed; says 'Usage'; }
+
+# --- the sanitized copy ------------------------------------------------------------------------
+COPY=prod-20261228-010000
+seed_backup() { echo "$COPY.dump" > "$T/blobs/stvolmediabackup.db"; echo dump > "$T/content/$COPY.dump"; }
+seed_copy() {
+  # A newer one without copy.dump was never finished.
+  printf '%s\n' "$COPY/copy.dump" "$COPY/files.json" "$COPY/samples/sample.pdf" "$COPY/samples/sample.docx" \
+    "prod-20261229-010000/files.json" > "$T/blobs/stvolmediabackup.sanitized"
+  echo dump > "$T/content/copy.dump"; echo pdf > "$T/content/sample.pdf"; echo docx > "$T/content/sample.docx"
+  echo '{"media":["images/animals/a.jpg","images/animals/b.mp4"],"documents":[{"path":"documents/protocols/c.docx","sample":"docx"}],"rows":"10 20 30"}' > "$T/content/files.json"
+  printf '%s\n' images/animals/a.jpg images/animals/b.mp4 images/animals/other.jpg documents/protocols/c.docx > "$T/blobs/stvolmediabackup.uploads"
+}
+# shellcheck disable=SC1090,SC2034 # it is the script under test, which uses ASSUME_YES
+loading() { ( source "$SCRIPT"; ASSUME_YES=${YES-1}; start_work; load_dev ) > "$T/out" 2>&1 < "${ANSWERS:-/dev/null}"; STATUS=$?; }
+
+test_make_uploads_nothing_when_sanitizing_fails() {
+  seed_backup; touch "$T/fail.go"
+  run sanitized-make; failed
+  not_called 'storage blob upload'; called 'docker rm -f .*db-copy-scratch-'
+  [ -z "$(ls -A "$TMPDIR")" ] || fail "the working folder is still there"
+}
+test_make_uploads_the_dump_last() {
+  seed_backup
+  run sanitized-make; ok
+  [ "$(tail -1 "$T/blobs/stvolmediabackup.sanitized")" = "$COPY/copy.dump" ] || fail "copy.dump was not the last upload"
+  [ "$(wc -l < "$T/blobs/stvolmediabackup.sanitized" | tr -d ' ')" = 4 ] || fail "expected 4 files"
+}
+test_make_keeps_the_scratch_database_private() {
+  seed_backup
+  run sanitized-make; ok
+  called 'docker run .*db-copy-scratch-.*--tmpfs /var/lib/postgresql/data .*-p 127\.0\.0\.1::5432'
+}
+test_make_without_a_backup_says_so() { run sanitized-make; failed; says 'no backup yet'; }
+test_make_creates_the_test_password_once() {
+  seed_backup
+  run sanitized-make; ok
+  local first; first=$(cat "$T/test-password")
+  [ "${#first}" -ge 24 ] || fail "too short"
+  run sanitized-make; ok
+  [ "$first" = "$(cat "$T/test-password")" ] || fail "it was replaced"
+  ! grep -q "$first" "$CALLS" "$T/out" || fail "the test password is visible"
+}
+test_load_dev_without_a_copy_changes_nothing() { loading; failed; not_called 'psql|firewall-rule'; says 'no sanitized copy yet'; }
+test_load_dev_with_a_cut_off_file_changes_nothing() {
+  seed_copy; touch "$T/cut.off"
+  loading; failed; not_called 'psql|firewall-rule'
+}
+test_load_dev_only_copies_listed_files() {
+  seed_copy
+  loading; ok
+  [ "$(grep -c 'blob copy start' "$CALLS")" = 2 ] || fail "expected two copies"
+  not_called 'other.jpg'
+  called 'blob upload .*-n documents/protocols/c.docx .*sample.docx'
+  not_called 'copy start .*documents/'
+  called ' psql .*-h psql-volunteer-media-dev\.'
+  not_called 'psql-volunteer-media-prod'
+  cleaned_up
+}
+test_load_dev_asks_first() {
+  seed_copy; echo no > "$T/answers"
+  YES='' ANSWERS="$T/answers" loading; failed
+  not_called ' psql |firewall-rule'
+}
+test_load_dev_notices_missing_rows() {
+  seed_copy; touch "$T/fewer.rows"
+  loading; failed; says 'users'
+}
+test_local_load_only_touches_the_local_container() {
+  seed_copy
+  run local-load --yes; ok
+  in_order 'docker exec .*volunteer_media_db_dev dropdb' 'docker exec .*volunteer_media_db_dev createdb' 'docker exec .*volunteer_media_db_dev pg_restore'
+  not_called 'database\.azure\.com|firewall-rule'
+  says 'STORAGE_PROVIDER=azure'
+}
 
 # --- run ---------------------------------------------------------------------------------------
 if [ "${1:-}" = "--one" ]; then

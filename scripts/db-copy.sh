@@ -15,6 +15,8 @@ Usage: scripts/db-copy.sh <command>
 
   backup-setup [--yes]    Create the storage account for the backups. Needed once
   prod-backup             Back up prod's database and files
+  sanitized-make          Make a sanitized copy of the newest backup
+  local-load [--yes]      Replace the local Docker database with the newest sanitized copy
 USAGE
 }
 
@@ -27,6 +29,11 @@ BACKUP_REGION=eastus2 # Not prod's, which is centralus
 KEEP_DAYS=90
 KEEP_NEWEST=3 # However old they are
 POLL=${DB_COPY_POLL:-15}
+SCRATCH="db-copy-scratch-$$"
+LOCAL_CONTAINER=volunteer_media_db_dev # From docker-compose.yml, as is the database
+LOCAL_DATABASE=volunteer_media_dev
+ROW_COUNTS="SELECT concat_ws(' ', (SELECT count(*) FROM users), (SELECT count(*) FROM animals),
+  (SELECT count(*) FROM animal_comments))"
 
 ASSUME_YES=""
 WORK=""
@@ -40,7 +47,7 @@ die() { echo "Error: $*" >&2; exit 1; }
 cleanup() {
   local status=$? env
   trap - EXIT INT TERM
-  docker rm -f "db-copy-pg-$$" "db-copy-scratch-$$" > /dev/null 2>&1 || true
+  docker rm -f "db-copy-pg-$$" "$SCRATCH" > /dev/null 2>&1 || true
   for env in $OPEN_FIREWALLS; do
     az postgres flexible-server firewall-rule delete -g "$(group "$env")" -s "$(server "$env")" -n "db-copy-$$" --yes -o none ||
       echo "Warning: delete the firewall rule db-copy-$$ of $(server "$env") yourself, it is still there." >&2
@@ -228,6 +235,154 @@ delete_old_backups() {
   done < "$WORK/older"
 }
 
+# --- the sanitized copy ------------------------------------------------------------------------
+# The password of the test logins, made the first time.
+test_password() {
+  local dev_vault
+  dev_vault=$(vault dev)
+  if az keyvault secret show --vault-name "$dev_vault" --name test-login-password --query value -o tsv 2> "$WORK/vault-error"; then
+    return 0
+  fi
+  grep -q SecretNotFound "$WORK/vault-error" || die "can't read the Key Vault of dev: $(head -n 1 "$WORK/vault-error")"
+  random_password > "$WORK/test-password"
+  az keyvault secret set --vault-name "$dev_vault" --name test-login-password --file "$WORK/test-password" --encoding utf-8 -o none
+  cat "$WORK/test-password"
+}
+
+random_password() { od -An -tx1 -N16 /dev/urandom | tr -d ' \n'; }
+
+# A new database in memory, which only this machine can reach and which ends with this script.
+start_scratch() {
+  local tries=0
+  POSTGRES_PASSWORD=$(random_password)
+  export POSTGRES_PASSWORD
+  docker run -d --rm --name "$SCRATCH" --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD -e POSTGRES_DB=sanitize_scratch \
+    -p 127.0.0.1::5432 -v "$WORK:/work" "$PG_IMAGE" > /dev/null
+  # Over TCP: while the image sets itself up, it only answers on its socket.
+  until docker exec "$SCRATCH" pg_isready -q -h 127.0.0.1 -U postgres; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 60 ] || die "the throwaway database doesn't start"
+    sleep 1
+  done
+}
+
+sanitized_make() {
+  local backup copy port rows password file
+  backup=$(list_blobs "$BACKUP_ACCOUNT" db prod- | sort | tail -n 1)
+  [ -n "$backup" ] || die "there is no backup yet. Run prod-backup first"
+  copy=${backup%.dump}
+  password=$(test_password)
+
+  say "Restoring $backup in a throwaway database..."
+  storage "$BACKUP_ACCOUNT" blob download -c db -n "$backup" -f "$WORK/raw.dump" --no-progress -o none
+  check_dump raw.dump
+  start_scratch
+  docker exec "$SCRATCH" pg_restore -U postgres -d sanitize_scratch --no-owner --no-acl --exit-on-error /work/raw.dump
+  rm -f "$WORK/raw.dump"
+
+  say "Sanitizing..."
+  mkdir "$WORK/samples"
+  port=$(docker port "$SCRATCH" 5432/tcp | head -n 1)
+  (cd "$ROOT" && DB_HOST=localhost DB_PORT=${port##*:} DB_USER=postgres DB_PASSWORD=$POSTGRES_PASSWORD DB_NAME=sanitize_scratch \
+    SANITIZE_TEST_PASSWORD=$password go run ./cmd/sanitize --files "$WORK/found.json" --samples "$WORK/samples") ||
+    die "nothing was saved"
+  rows=$(docker exec "$SCRATCH" psql -U postgres -d sanitize_scratch -Atc "$ROW_COUNTS")
+  jq --arg rows "$rows" '. + {rows: $rows}' "$WORK/found.json" > "$WORK/files.json"
+  docker exec "$SCRATCH" pg_dump -U postgres -d sanitize_scratch -Fc --no-owner --no-acl --no-comments -f /work/copy.dump
+  check_dump copy.dump
+
+  # The dump last: a copy that has it is complete.
+  for file in files.json samples/sample.pdf samples/sample.docx copy.dump; do
+    storage "$BACKUP_ACCOUNT" blob upload -c sanitized -n "$copy/$file" -f "$WORK/$file" --overwrite true --no-progress -o none
+  done
+  say "The sanitized copy of $backup is ready: $(row_text "$rows")."
+}
+
+row_text() {
+  local users animals notes
+  read -r users animals notes <<< "$1"
+  echo "$users users, $animals animals and $notes notes"
+}
+
+# Downloads the newest copy to $WORK and checks it, before anything is replaced.
+fetch_copy() {
+  local file
+  COPY=$(list_blobs "$BACKUP_ACCOUNT" sanitized | sed -n 's#/copy\.dump$##p' | sort | tail -n 1)
+  [ -n "$COPY" ] || die "there is no sanitized copy yet. Run sanitized-make first"
+  mkdir -p "$WORK/samples"
+  for file in files.json samples/sample.pdf samples/sample.docx copy.dump; do
+    storage "$BACKUP_ACCOUNT" blob download -c sanitized -n "$COPY/$file" -f "$WORK/$file" --no-progress -o none
+  done
+  check_dump copy.dump
+}
+
+check_rows() {
+  local expected
+  expected=$(jq -r .rows "$WORK/files.json")
+  [ "$1" = "$expected" ] || die "the copy has $(row_text "$expected"), but $2 now has $(row_text "$1"). Load it again"
+}
+
+# Replaces dev's database. The app must be off.
+load_dev() {
+  local target host user document sample
+  target=$(server dev)
+  refuse_prod "$target"
+  fetch_copy
+  confirm "This replaces everything in the database of $target with the sanitized copy $COPY."
+
+  say "Loading $COPY into $target..."
+  host="$target.postgres.database.azure.com"
+  PGPASSWORD=$(db_password dev)
+  export PGPASSWORD
+  user=$(az postgres flexible-server show -g "$(group dev)" -n "$target" --query administratorLogin -o tsv)
+  open_firewall dev
+  pg psql -q -h "$host" -U "$user" -d "$DATABASE" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA public CASCADE' -c 'CREATE SCHEMA public'
+  pg pg_restore -h "$host" -U "$user" -d "$DATABASE" --no-owner --no-acl --exit-on-error /work/copy.dump ||
+    die "loading failed, and dev's database is incomplete. Run this again"
+  pg psql -h "$host" -U "$user" -d "$DATABASE" -Atc "$ROW_COUNTS" > "$WORK/rows"
+  check_rows "$(cat "$WORK/rows")" "$target"
+
+  say "Copying photos..."
+  jq -r '.media[]' "$WORK/files.json" > "$WORK/media"
+  copy_blobs "$BACKUP_ACCOUNT" stvolunteermediadev "$WORK/media"
+  jq -r '.documents[] | [.path, .sample] | @tsv' "$WORK/files.json" > "$WORK/documents"
+  while IFS=$'\t' read -r document sample; do
+    storage stvolunteermediadev blob upload -c uploads -n "$document" -f "$WORK/samples/sample.$sample" \
+      --content-type "$(document_type "$sample")" --overwrite true --no-progress -o none < /dev/null
+  done < "$WORK/documents"
+  say "Dev has the sanitized copy $COPY: $(row_text "$(cat "$WORK/rows")")."
+}
+
+document_type() {
+  case "$1" in
+    docx) echo application/vnd.openxmlformats-officedocument.wordprocessingml.document ;;
+    *) echo application/pdf ;;
+  esac
+}
+
+local_load() {
+  docker exec "$LOCAL_CONTAINER" pg_isready -q -U postgres || die "the local database isn't running. Start it with: make db-start"
+  fetch_copy
+  confirm "This replaces everything in the local database $LOCAL_DATABASE with the sanitized copy $COPY."
+  docker exec "$LOCAL_CONTAINER" dropdb -U postgres --force --if-exists "$LOCAL_DATABASE"
+  docker exec "$LOCAL_CONTAINER" createdb -U postgres "$LOCAL_DATABASE"
+  docker exec -i "$LOCAL_CONTAINER" pg_restore -U postgres -d "$LOCAL_DATABASE" --no-owner --no-acl --exit-on-error < "$WORK/copy.dump" ||
+    die "loading failed, and the local database is incomplete. Run this again"
+  check_rows "$(docker exec "$LOCAL_CONTAINER" psql -U postgres -d "$LOCAL_DATABASE" -Atc "$ROW_COUNTS")" "the local database"
+  cat <<TEXT
+The local database has the sanitized copy $COPY.
+
+Sign in as test-volunteer, test-groupadmin or test-siteadmin. Their password:
+  az keyvault secret show --vault-name $(vault dev) --name test-login-password --query value -o tsv
+
+Photos are in the storage of dev, once dev has been loaded too. To see them, put this in .env:
+  STORAGE_PROVIDER=azure
+  AZURE_STORAGE_ACCOUNT_NAME=stvolunteermediadev
+  AZURE_STORAGE_CONTAINER_NAME=uploads
+  AZURE_STORAGE_ACCOUNT_KEY=<from: az storage account keys list -n stvolunteermediadev --query '[0].value' -o tsv>
+TEXT
+}
+
 # --- commands ----------------------------------------------------------------------------------
 main() {
   local command=${1:-}
@@ -242,6 +397,8 @@ main() {
   case "$command" in
     backup-setup) start_work; backup_setup ;;
     prod-backup) start_work; prod_backup ;;
+    sanitized-make) start_work go; sanitized_make ;;
+    local-load) start_work; local_load ;;
     -h | --help | help) usage ;;
     *) usage >&2; exit 2 ;;
   esac
