@@ -144,7 +144,7 @@ storage() {
   shift
   if [ ! -s "$key_file" ]; then
     az storage account keys list -g "$(account_group "$account")" -n "$account" --query '[0].value' -o tsv > "$key_file" ||
-      die "can't get access to the storage account $account"
+      die "can't get access to the storage account $account. If it isn't there yet, backup-setup creates it"
   fi
   AZURE_STORAGE_ACCOUNT=$account AZURE_STORAGE_KEY=$(cat "$key_file") az storage "$@"
 }
@@ -218,6 +218,7 @@ POLICY
 prod_backup() {
   local name user
   name="prod-$(date -u +%Y%m%d-%H%M%S).dump"
+  storage "$BACKUP_ACCOUNT" container show --name db -o none # Before the dump, which takes a while
   say "Backing up prod's database..."
   PGPASSWORD=$(db_password prod)
   export PGPASSWORD

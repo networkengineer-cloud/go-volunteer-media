@@ -1,0 +1,36 @@
+# https://taskfile.dev. Run `task --list` to see these.
+# scripts/db-copy.sh does the work, and asks before it replaces anything.
+version: "3"
+
+silent: true
+
+tasks:
+  backup:setup:
+    desc: Create the storage account for backups of prod (once)
+    cmds:
+      - scripts/db-copy.sh backup-setup
+
+  prod:backup:
+    desc: Back up prod's database and files
+    cmds:
+      - scripts/db-copy.sh prod-backup
+
+  sanitized:make:
+    desc: Make a sanitized copy of the newest backup
+    cmds:
+      - scripts/db-copy.sh sanitized-make
+
+  dev:up:
+    desc: Turn Azure dev on. FRESH=1 loads the sanitized copy first, KEEP=2 skips two nightly stops
+    cmds:
+      - scripts/db-copy.sh dev-up{{if eq .FRESH "1"}} --fresh{{end}}{{if .KEEP}} --keep {{.KEEP}}{{end}}
+
+  dev:down:
+    desc: Turn Azure dev off
+    cmds:
+      - scripts/db-copy.sh dev-down
+
+  local:load:
+    desc: Replace the local Docker database with the sanitized copy
+    cmds:
+      - scripts/db-copy.sh local-load

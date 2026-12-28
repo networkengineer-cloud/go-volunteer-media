@@ -387,32 +387,59 @@ Consider implementing:
 
 ## Backup Strategy
 
-### Database Backups
+Azure backs up prod's database every day and keeps 14 days, in one region. Those backups can't be
+downloaded, and they don't include uploaded files. `scripts/db-copy.sh` makes copies of our own. It
+needs `az` (signed in), Docker, `curl` and `jq`; the commands below also need [Task](https://taskfile.dev).
 
-#### Automated Daily Backups
 ```bash
-#!/bin/bash
-# backup.sh
-DATE=$(date +%Y%m%d_%H%M%S)
-BACKUP_DIR="/var/backups/postgres"
-mkdir -p $BACKUP_DIR
-
-pg_dump -h localhost -U volunteer_media -d volunteer_media_prod | \
-  gzip > $BACKUP_DIR/backup_$DATE.sql.gz
-
-# Keep only last 30 days
-find $BACKUP_DIR -name "backup_*.sql.gz" -mtime +30 -delete
+task backup:setup   # once: creates the storage account stvolmediabackup, in another region
+task prod:backup    # the database and new files
 ```
 
-Add to crontab:
+`./scripts/deploy-ghcr-az.sh --env prod` makes a backup first, and doesn't deploy if that fails.
+`--skip-backup` is for emergencies.
+
+| Container | What | Kept |
+| --- | --- | --- |
+| `db` | A dump of the database for each backup | 90 days, and always the newest three |
+| `uploads` | Photos, videos and documents | Always, also when they are deleted in prod |
+| `sanitized` | Copies for testing, without personal data | Until you delete them |
+
+**The first two hold real personal data.** This repository is public: never put a dump in it, in a
+workflow artifact or in a log.
+
+### Testing on a copy of prod
+
 ```bash
-0 2 * * * /path/to/backup.sh
+task sanitized:make     # a copy of the newest backup, without personal data (also needs Go)
+task local:load         # ...into the local Docker database
+task dev:up FRESH=1     # ...or into Azure dev, with the app still off
+./scripts/deploy-ghcr-az.sh --env dev
+task dev:up             # turns the dev alert back on
+task dev:down           # when you are done: dev costs money while it is on
 ```
 
-#### Managed Service Backups
-- Enable automated backups in your managed database service
-- Configure backup retention period
-- Test restore procedures regularly
+The copy has prod's rows and tables, so deploying a new version to dev shows what its migrations
+will do to prod. `internal/sanitize/rules.go` decides what happens to each column, and stops at one
+it doesn't know. Notes and other free text, names, contact details and documents are replaced.
+Photos and videos stay as they are, and can show people.
+
+### Restoring prod
+
+Restoring is done by hand, into a new database next to the broken one, so that nothing is lost if
+it goes wrong. For the last 14 days, consider Azure's point-in-time restore to a new server first:
+it can go back to any minute.
+
+1. Stop the app: `az containerapp revision deactivate -g rg-volunteer-media-prod -n ca-volunteer-media-prod --revision <latest>`.
+2. Run `task prod:backup`, to keep the broken state too.
+3. Download the dump you want from the `db` container of `stvolmediabackup`, to a folder outside the repository.
+4. Allow your address in the firewall of `psql-volunteer-media-prod`, and create the database `volunteermedia_restored` there.
+5. Load it with the tools of the server's version:
+   `docker run --rm -it -e PGPASSWORD -e PGSSLMODE=require -v "$PWD:/work" pgvector/pgvector:pg15 pg_restore -h psql-volunteer-media-prod.postgres.database.azure.com -U <admin> -d volunteermedia_restored --no-owner --no-acl --exit-on-error /work/<dump>`
+6. Compare the number of users, animals and notes with what you expect.
+7. Set the app's `DB_NAME` to `volunteermedia_restored`, and make the same change in Terraform, or the next apply undoes it.
+8. Copy files that are missing from the `uploads` container of the backup to prod's.
+9. Remove your firewall rule and the downloaded dump.
 
 ## Scaling
 

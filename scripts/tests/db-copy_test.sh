@@ -72,7 +72,7 @@ case "$*" in
   *" pg_restore "*) [ -f "$T/fail.pg_restore" ] && exit 1; true ;;
   *"count(*)"*) if [ -f "$T/fewer.rows" ]; then echo "10 20 29"; else echo "10 20 30"; fi ;;
   "port "*) echo "127.0.0.1:54321" ;;
-  "ps "*|"inspect "*) echo volunteer_media_db_dev ;;
+  "inspect "*) echo "ghcr.io/example@sha256:abc" ;;
 esac
 STUB
   cat > "$T/bin/curl" <<'STUB'
@@ -318,6 +318,27 @@ test_up_sets_and_removes_keep() {
   run dev-up; ok
   called 'tag update .*--operation Delete .*keep-until'
   run dev-up --keep soon; failed
+}
+
+# --- the backup before a prod deploy -----------------------------------------------------------
+deploy() { "$ROOT/scripts/deploy-ghcr-az.sh" --skip-build "$@" > "$T/out" 2>&1 < /dev/null; STATUS=$?; }
+
+test_prod_deploy_backs_up_first() {
+  deploy --env prod; ok
+  in_order ' pg_dump ' 'blob upload .*-c db ' 'containerapp update'
+}
+test_prod_deploy_stops_without_a_backup() {
+  touch "$T/fail.pg_dump"
+  deploy --env prod; failed
+  not_called 'containerapp update'
+}
+test_skip_backup_skips_it() {
+  deploy --env prod --skip-backup; ok
+  not_called ' pg_dump '; called 'containerapp update'; says 'Warning.*backup'
+}
+test_dev_deploy_makes_no_backup() {
+  deploy --env dev; ok
+  not_called ' pg_dump '; called 'containerapp update'
 }
 
 # --- run ---------------------------------------------------------------------------------------

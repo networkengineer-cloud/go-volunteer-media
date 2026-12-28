@@ -45,6 +45,23 @@ Open `http://localhost:5173` in local mode or `http://localhost:8080` in Docker 
 | `make lint` | Run `golangci-lint run` |
 | `make fmt` | `go fmt ./...` + `cd frontend && npm run lint -- --fix` |
 
+## A sanitized copy of prod
+
+`DEPLOYMENT.md` ("Backup Strategy") has the whole workflow. Locally:
+
+```bash
+make db-start && task local:load   # replaces the local database; needs an Azure login
+```
+
+- Sign in as `test-volunteer`, `test-groupadmin` (admin of modsquad) or `test-siteadmin`. The
+  command prints how to get their password. They keep the same `public_id` in every copy, so their
+  LaunchDarkly targets stay valid. Nobody else can sign in.
+- Azure dev is off unless somebody is testing: `task dev:up`, `task dev:down`, or the *Dev on/off*
+  workflow in GitHub Actions. That workflow also turns it off every night; `task dev:up KEEP=2` skips two
+  nights. GitHub pauses the schedule after 60 days without activity in the repository.
+- A Terraform plan for dev can fail while the server is stopped. Run `task dev:up` first.
+- A new column needs a rule in `internal/sanitize/rules.go`; a test fails until it has one.
+
 ## Seed Data Credentials
 
 After `make seed` or `make db-reseed`, these users are available:

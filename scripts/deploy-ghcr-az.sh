@@ -14,6 +14,7 @@ set -euo pipefail
 #   --rollback <revision>   Deploy a specific revision (format: YYYYMMDD-gitsha)
 #   --list-revisions        List available revisions
 #   --skip-build            Skip building, deploy existing revision
+#   --skip-backup           Deploy prod without backing it up first (emergencies)
 #
 # Environment Variables:
 #   REPO: ghcr.io/networkengineer-cloud/go-volunteer-media
@@ -29,6 +30,7 @@ RG=""
 ROLLBACK_REVISION=""
 LIST_REVISIONS=false
 SKIP_BUILD=false
+SKIP_BACKUP=false
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -57,6 +59,10 @@ while [[ $# -gt 0 ]]; do
       SKIP_BUILD=true
       shift
       ;;
+    --skip-backup)
+      SKIP_BACKUP=true
+      shift
+      ;;
     -h|--help)
       echo "Usage: ./scripts/deploy-ghcr-az.sh [options]"
       echo ""
@@ -66,6 +72,7 @@ while [[ $# -gt 0 ]]; do
       echo "  --rollback <revision>   Deploy a specific revision (format: YYYYMMDD-gitsha)"
       echo "  --list-revisions        List available revisions"
       echo "  --skip-build            Skip building, deploy existing revision"
+      echo "  --skip-backup           Deploy prod without backing it up first (emergencies)"
       echo "  -h, --help              Show this help message"
       echo ""
       echo "Examples:"
@@ -209,6 +216,17 @@ IMAGE_DIGEST=$(docker inspect "${FULL_IMAGE_TAG}" --format '{{index .RepoDigests
 if [[ -z "${IMAGE_DIGEST}" ]]; then
   echo "Error: Could not resolve digest for ${FULL_IMAGE_TAG}"
   exit 1
+fi
+
+# A new version changes prod's database as soon as it starts, and deploying the
+# old version again doesn't undo that. set -e stops here if the backup fails.
+if [[ "${ENVIRONMENT}" == "prod" ]]; then
+  echo ""
+  if [[ "${SKIP_BACKUP}" == true ]]; then
+    echo "Warning: deploying prod without a backup (--skip-backup)"
+  else
+    "$(dirname "${BASH_SOURCE[0]}")/db-copy.sh" prod-backup
+  fi
 fi
 
 echo ""
