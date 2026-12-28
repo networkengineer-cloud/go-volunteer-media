@@ -317,6 +317,7 @@ export interface Update {
 export interface Announcement {
   id: number;
   user_id: number;
+  group_id?: number; // only for that group; without it for the whole site
   title: string;
   content: string;
   send_email: boolean;
@@ -1185,10 +1186,11 @@ export const announcementsApi = {
 export const settingsApi = {
   getAll: () => api.get<Record<string, string>>('/settings'),
   update: (key: string, value: string) => api.put('/admin/settings/' + key, { value }),
-  uploadHeroImage: (file: File) => {
+  uploadHeroImage: (file: File, options?: { timeout?: number }) => {
     const formData = new FormData();
     formData.append('image', file);
     return api.post<{ url: string }>('/admin/settings/upload-hero-image', formData, {
+      timeout: options?.timeout,
       headers: {
         'Content-Type': 'multipart/form-data',
       },

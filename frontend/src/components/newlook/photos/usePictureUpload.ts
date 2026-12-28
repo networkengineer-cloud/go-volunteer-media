@@ -3,7 +3,7 @@ import { makePicture } from './picture';
 import type { Picture } from './picture';
 import { whyNot } from './uploads';
 
-export const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/gif'];
+export const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 export const PICTURE_MAX_MB = 10;
 const TIMEOUT_MS = 60 * 1000;
 
@@ -15,7 +15,7 @@ export function usePictureUpload(send: Send) {
   const toast = useToast();
   return async (file: File): Promise<string | undefined> => {
     if (!PICTURE_TYPES.includes(file.type)) {
-      toast.showError('That file type is not supported. Pick a JPG, PNG or GIF.');
+      toast.showError('That file type is not supported. Pick a JPG, PNG, GIF or WebP.');
       return;
     }
     if (file.size > PICTURE_MAX_MB * 1024 * 1024) {

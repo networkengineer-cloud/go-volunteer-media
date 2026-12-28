@@ -1,0 +1,97 @@
+/* The site settings. What they share with other admin pages is in Admin.css. */
+.nl-page .nl-site__tabs {
+  margin-bottom: 16px;
+}
+
+.nl-site .nl-site__tabs .nl-tabs__tab {
+  flex: 1;
+  justify-content: center;
+}
+
+.nl-site__tab:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nl-site textarea.nl-field__input {
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.nl-site__picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 12 / 5;
+  background: var(--nl-line);
+  border-radius: 12px;
+  color: var(--nl-text-secondary);
+  font-size: 13px;
+  object-fit: cover;
+}
+
+.nl-page .nl-site__state {
+  text-align: center;
+}
+
+.nl-site__row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 56px;
+  padding: 8px 14px;
+}
+
+.nl-page .nl-site__title {
+  align-self: flex-start;
+  min-height: 0; /* the space around it is tapped too, below */
+  position: relative;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--nl-heading);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.nl-page .nl-site__title::after {
+  position: absolute;
+  inset: -10px 0 -28px;
+  content: '';
+}
+
+.nl-page .nl-site__title:hover {
+  text-decoration: underline;
+}
+
+.nl-page .nl-site__title:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+.nl-page .nl-site__message {
+  align-items: center;
+  gap: 12px;
+  padding: 20px 16px;
+  text-align: center;
+}
+
+.nl-page .nl-site__message p {
+  margin: 0;
+}
+
+@media (min-width: 900px) {
+  .nl-site .nl-site__tabs .nl-tabs__tab {
+    flex: none;
+  }
+
+  .nl-page .nl-site__state {
+    text-align: left;
+  }
+}

@@ -6,8 +6,8 @@ import { whyNot } from '../photos/uploads';
 import { useIsOpen } from '../useIsOpen';
 
 interface Words {
-  // "Lee W. is now an admin"
-  done: string;
+  // "Lee W. is now an admin". Without it the page itself has to show it.
+  done?: string;
   // "Lee W. isn't an admin yet."
   failed: string;
 }
@@ -29,7 +29,7 @@ export function useChange(onChanged: () => void) {
     setFailure(null);
     try {
       await change();
-      toast.showSuccess(done);
+      if (done) toast.showSuccess(done);
       return isOpen.current;
     } catch (error) {
       logFailure('Failed to save a change:', error);

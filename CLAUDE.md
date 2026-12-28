@@ -175,6 +175,9 @@ before touching authorization.
   change to a group call `refreshGroups` (`ShellHeaderContext`), or the menus keep the old one.
   `admin/tags/TagsPage` is one group's tags there, a tab for each kind (`tags.ts`). The database
   keeps a deleted tag and allows each name once, so what makes or renames one frees the name first.
+  `admin/site/SitePage` is the site settings there, with the announcements to everyone on a
+  second tab. The API saves each setting on its own, so some can fail and others not.
+  `admin/tokens/TokensPage` is the viewer's own API tokens there.
   What admin lists and forms share is `admin/Admin.css`, `ChangeSheet` and `useChange`.
   A field with its label, hint and problem is `Field`, a colored message on the page is
   `Notice`, and an on/off choice is `Switch`.
@@ -290,8 +293,8 @@ flag the frontend needs through an API response. The flags:
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
   group's Home, its schedule, its animals, an animal's page and photos,
   adding and editing an animal, announcements, a group's scripts, members and
-  documents, My settings, people's profiles, the Admin page, Users, Groups
-  and Tags; the other pages are today's.
+  documents, My settings, people's profiles, the Admin page, Users, Groups,
+  Tags, Site settings and API tokens; the other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

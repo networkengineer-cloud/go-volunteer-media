@@ -28,7 +28,7 @@ export interface People {
 
 const PAGE = 100; // the most the API gives at once
 
-async function allPages<T>(fetchPage: (page: { limit: number; offset: number }) => Promise<{ data: PaginatedResponse<T> }>): Promise<T[]> {
+export async function allPages<T>(fetchPage: (page: { limit: number; offset: number }) => Promise<{ data: PaginatedResponse<T> }>): Promise<T[]> {
   const { data: first } = await fetchPage({ limit: PAGE, offset: 0 });
   const offsets = Array.from({ length: Math.ceil(first.total / PAGE) }, (_, page) => page * PAGE).slice(1);
   const rest = await Promise.all(offsets.map((offset) => fetchPage({ limit: PAGE, offset })));
