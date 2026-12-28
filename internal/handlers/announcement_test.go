@@ -155,7 +155,7 @@ func TestCreateAnnouncement(t *testing.T) {
 			},
 		},
 		{
-			name: "successfully create announcement with email flag",
+			name: "doesn't say it was emailed when email isn't set up",
 			payload: map[string]interface{}{
 				"title":      "Email Announcement",
 				"content":    "This announcement should trigger email notifications.",
@@ -169,8 +169,8 @@ func TestCreateAnnouncement(t *testing.T) {
 					t.Fatalf("Failed to unmarshal response: %v", err)
 				}
 
-				if !announcement.SendEmail {
-					t.Error("SendEmail should be true")
+				if announcement.SendEmail {
+					t.Error("SendEmail should be false, as nothing was sent")
 				}
 			},
 		},

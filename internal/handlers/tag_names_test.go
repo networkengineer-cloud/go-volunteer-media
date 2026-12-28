@@ -15,16 +15,28 @@ import (
 )
 
 func sendTag(db *gorm.DB, handler func(*gorm.DB) gin.HandlerFunc, tagID uint, body any) *httptest.ResponseRecorder {
+	return sendTagAs(db, handler, 1, 1, tagID, body)
+}
+
+func sendTagAs(db *gorm.DB, handler func(*gorm.DB) gin.HandlerFunc, userID, groupID, tagID uint, body any) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	data, _ := json.Marshal(body)
 	c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(data))
 	c.Request.Header.Set("Content-Type", "application/json")
-	c.Params = gin.Params{{Key: "id", Value: "1"}, {Key: "tagId", Value: fmt.Sprint(tagID)}}
-	c.Set("user_id", uint(1))
+	c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(groupID)}, {Key: "tagId", Value: fmt.Sprint(tagID)}}
+	c.Set("user_id", userID)
 	c.Set("is_admin", true)
 	handler(db)(c)
 	return w
+}
+
+// How many animals or notes still point to a tag. Postgres doesn't delete one
+// for good while there are any, but SQLite does.
+func linksTo(t *testing.T, db *gorm.DB, table, column string, tagID uint) (count int64) {
+	t.Helper()
+	require.NoError(t, db.Table(table).Where(column+" = ?", tagID).Count(&count).Error)
+	return count
 }
 
 func TestAnimalTagName_CanBeUsedAgain(t *testing.T) {
@@ -51,6 +63,7 @@ func TestAnimalTagName_CanBeUsedAgain(t *testing.T) {
 	created := sendTag(db, CreateAnimalTag, 0, body("friendly"))
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	require.Empty(t, tagsOfRex(), "the new tag must not appear on animals that had the old one")
+	require.Zero(t, linksTo(t, db, "animal_animal_tags", "animal_tag_id", friendly.ID))
 
 	// Also as the new name of another tag.
 	var again, walker models.AnimalTag
@@ -77,4 +90,5 @@ func TestCommentTagName_CanBeUsedAgain(t *testing.T) {
 	var after models.AnimalComment
 	require.NoError(t, db.Preload("Tags").First(&after, note.ID).Error)
 	require.Empty(t, after.Tags, "the new tag must not appear on notes that had the old one")
+	require.Zero(t, linksTo(t, db, "animal_comment_tags", "comment_tag_id", urgent.ID))
 }

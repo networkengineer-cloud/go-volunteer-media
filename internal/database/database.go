@@ -1262,6 +1262,21 @@ func createDefaultCommentTags(db *gorm.DB) error {
 	return nil
 }
 
+// DefaultAnimalTags are the animal tags a new group starts with.
+func DefaultAnimalTags(groupID uint) []models.AnimalTag {
+	return []models.AnimalTag{
+		// Behavior tags
+		{GroupID: groupID, Name: "resource guarding", Category: "behavior", Color: "#ef4444"},
+		{GroupID: groupID, Name: "shy", Category: "behavior", Color: "#a855f7"},
+		{GroupID: groupID, Name: "reactive", Category: "behavior", Color: "#f97316"},
+		{GroupID: groupID, Name: "friendly", Category: "behavior", Color: "#22c55e"},
+		// Walker status tags (only these 3)
+		{GroupID: groupID, Name: "iso", Category: "walker_status", Color: "#ef4444"},
+		{GroupID: groupID, Name: "experienced only", Category: "walker_status", Color: "#8b5cf6"},
+		{GroupID: groupID, Name: "dual walker", Category: "walker_status", Color: "#06b6d4"},
+	}
+}
+
 // createDefaultAnimalTags gives each group that has never had an animal tag the
 // default ones. Any tag counts, also a deleted one, so that a default tag that
 // an admin renamed or deleted doesn't come back with the next start.
@@ -1280,17 +1295,7 @@ func createDefaultAnimalTags(db *gorm.DB) error {
 			continue
 		}
 
-		tags := []models.AnimalTag{
-			// Behavior tags
-			{GroupID: group.ID, Name: "resource guarding", Category: "behavior", Color: "#ef4444"},
-			{GroupID: group.ID, Name: "shy", Category: "behavior", Color: "#a855f7"},
-			{GroupID: group.ID, Name: "reactive", Category: "behavior", Color: "#f97316"},
-			{GroupID: group.ID, Name: "friendly", Category: "behavior", Color: "#22c55e"},
-			// Walker status tags (only these 3)
-			{GroupID: group.ID, Name: "iso", Category: "walker_status", Color: "#ef4444"},
-			{GroupID: group.ID, Name: "experienced only", Category: "walker_status", Color: "#8b5cf6"},
-			{GroupID: group.ID, Name: "dual walker", Category: "walker_status", Color: "#06b6d4"},
-		}
+		tags := DefaultAnimalTags(group.ID)
 		// All in one statement, as the next start skips a group that has some.
 		// ON CONFLICT DO NOTHING handles the rare concurrent-migration race condition.
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&tags).Error; err != nil {

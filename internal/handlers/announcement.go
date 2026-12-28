@@ -72,6 +72,11 @@ func CreateAnnouncement(db *gorm.DB, emailService *email.Service, groupMeService
 			return
 		}
 
+		// Without email the announcement would say it was sent.
+		if emailService == nil || !emailService.IsConfigured() {
+			req.SendEmail = false
+		}
+
 		announcement := models.Announcement{
 			UserID:      userIDUint,
 			Title:       req.Title,
@@ -92,7 +97,7 @@ func CreateAnnouncement(db *gorm.DB, emailService *email.Service, groupMeService
 		}
 
 		// Send emails if requested and email service is configured
-		if req.SendEmail && emailService != nil && emailService.IsConfigured() {
+		if req.SendEmail {
 			// Use background context for async email sending
 			go func() {
 				bgCtx := context.Background()
