@@ -120,8 +120,8 @@ const AddUserPage: React.FC = () => {
 
   if (failed) {
     return (
-      <div className="nl-page nl-add-user">
-        <div className="nl-card nl-add-user__message" role="alert">
+      <div className="nl-page nl-admin-form">
+        <div className="nl-card nl-admin-form__message" role="alert">
           <p>Couldn't load the groups. Check your connection.</p>
           <button type="button" className="nl-button" onClick={() => setVersion(version + 1)}>Try again</button>
         </div>
@@ -129,22 +129,22 @@ const AddUserPage: React.FC = () => {
     );
   }
   if (!groups) {
-    return <div className="nl-page nl-add-user" aria-busy="true"><SkeletonLoader variant="comment" count={4} /></div>;
+    return <div className="nl-page nl-admin-form" aria-busy="true"><SkeletonLoader variant="comment" count={4} /></div>;
   }
   return (
-    <div className="nl-page nl-add-user">
-      <h1 className="nl-add-user__heading">Add user</h1>
+    <div className="nl-page nl-admin-form">
+      <h1 className="nl-admin-form__heading">Add user</h1>
       <form
         ref={formRef}
-        className="nl-add-user__form"
+        className="nl-admin-form__form"
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
           save();
         }}
       >
-        <section className="nl-card nl-add-user__section">
-          <h2 className="nl-add-user__title">Who</h2>
+        <section className="nl-card nl-admin-form__section">
+          <h2 className="nl-admin-form__title">Who</h2>
           <Field
             id="new-username"
             label="Username"
@@ -167,8 +167,8 @@ const AddUserPage: React.FC = () => {
           </Field>
         </section>
 
-        <section className="nl-card nl-add-user__section">
-          <h2 className="nl-add-user__title">Password</h2>
+        <section className="nl-card nl-admin-form__section">
+          <h2 className="nl-admin-form__title">Password</h2>
           <Switch
             label="Email a link to set a password"
             hint="The link works for 7 days. Turn this off to type a password for them instead."
@@ -195,8 +195,8 @@ const AddUserPage: React.FC = () => {
           )}
         </section>
 
-        <section className="nl-card nl-add-user__section">
-          <h2 className="nl-add-user__title">
+        <section className="nl-card nl-admin-form__section">
+          <h2 className="nl-admin-form__title">
             Groups{!isAdmin && <span className="nl-field__quiet"> (at least one)</span>}
           </h2>
           <div id="new-groups" role="group" aria-label="Groups">
@@ -217,8 +217,8 @@ const AddUserPage: React.FC = () => {
         </section>
 
         {isAdmin && (
-          <section className="nl-card nl-add-user__section">
-            <h2 className="nl-add-user__title">Access</h2>
+          <section className="nl-card nl-admin-form__section">
+            <h2 className="nl-admin-form__title">Access</h2>
             <label className="nl-tick">
               <input type="checkbox" checked={asAdmin} disabled={saving} onChange={(e) => setAsAdmin(e.target.checked)} />
               <span className="nl-tick-box" aria-hidden="true"><CheckIcon /></span>
@@ -231,7 +231,7 @@ const AddUserPage: React.FC = () => {
         )}
 
         {failure && <Notice tone="danger" title={failure.title} role="alert"><p>{failure.reason}</p></Notice>}
-        <div className="nl-add-user__buttons">
+        <div className="nl-admin-form__buttons">
           <button type="submit" className="nl-button nl-button--main" aria-disabled={saving || undefined}>
             {saving ? 'Adding…' : 'Add user'}
           </button>

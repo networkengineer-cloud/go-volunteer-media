@@ -13,7 +13,7 @@ import { isLocked, permissions } from './people';
 import type { Person, Viewer } from './people';
 import PersonPills from './PersonPills';
 import { DeleteSheet, EditSheet, GroupRoleSheet, GroupsSheet, InviteSheet, ResetPasswordSheet, SiteRoleSheet } from './PersonSheets';
-import { useChange } from './useChange';
+import { useChange } from '../useChange';
 
 interface PersonViewProps {
   person: Person;

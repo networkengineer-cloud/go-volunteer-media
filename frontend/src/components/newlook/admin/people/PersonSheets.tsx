@@ -7,12 +7,12 @@ import Field from '../../Field';
 import { CheckIcon } from '../../icons';
 import Notice from '../../Notice';
 import PasswordInput from '../../PasswordInput';
-import AccountSheet from './AccountSheet';
+import ChangeSheet from '../ChangeSheet';
 import { emailProblem, passwordProblem, usernameProblem } from '../../accountFields';
 import { groupNames } from './filters';
 import { toggleGroup, withTicks } from './people';
 import type { Person } from './people';
-import { useChange } from './useChange';
+import { useChange } from '../useChange';
 
 export interface PersonSheetProps {
   person: Person;
@@ -77,7 +77,7 @@ export const EditSheet: React.FC<PersonSheetProps & { maySignIn: boolean }> = ({
   };
 
   return (
-    <AccountSheet title="Edit details" subtitle={name} save={['Save', 'Saving…']} change={change} onSave={save} onClose={onClose}>
+    <ChangeSheet title="Edit details" subtitle={name} save={['Save', 'Saving…']} change={change} onSave={save} onClose={onClose}>
       <div ref={fieldsRef} className="nl-fields nl-accounts__edit">
         {!maySignIn && (
           <Notice tone="info">
@@ -102,7 +102,7 @@ export const EditSheet: React.FC<PersonSheetProps & { maySignIn: boolean }> = ({
           {(control) => <input {...control} {...text('phone_number')} type="tel" autoComplete="off" maxLength={20} />}
         </Field>
       </div>
-    </AccountSheet>
+    </ChangeSheet>
   );
 };
 
@@ -125,7 +125,7 @@ export const ResetPasswordSheet: React.FC<PersonSheetProps> = ({ person, name, s
 
   const strength = password && getPasswordStrength(password).label.toLowerCase();
   return (
-    <AccountSheet title="Reset password" subtitle={name} save={['Set password', 'Saving…']} change={change} onSave={save} onClose={onClose}>
+    <ChangeSheet title="Reset password" subtitle={name} save={['Set password', 'Saving…']} change={change} onSave={save} onClose={onClose}>
       <p className="nl-field__hint">
         {shortName} is logged out everywhere and needs this password from then on. The app doesn't send it, so tell them yourself.
       </p>
@@ -145,7 +145,7 @@ export const ResetPasswordSheet: React.FC<PersonSheetProps> = ({ person, name, s
           }}
         />
       </div>
-    </AccountSheet>
+    </ChangeSheet>
   );
 };
 
@@ -207,7 +207,7 @@ export const GroupsSheet: React.FC<PersonSheetProps & { managed: Group[]; onGone
   };
 
   return (
-    <AccountSheet title="Change groups" subtitle={name} save={['Save groups', 'Saving…']} change={change} onSave={save} onClose={onClose}>
+    <ChangeSheet title="Change groups" subtitle={name} save={['Save groups', 'Saving…']} change={change} onSave={save} onClose={onClose}>
       <GroupTicks
         groups={managed}
         chosen={chosen}
@@ -226,7 +226,7 @@ export const GroupsSheet: React.FC<PersonSheetProps & { managed: Group[]; onGone
         </Notice>
       )}
       {!isSiteAdmin && <p className="nl-field__hint">These are the groups you are an admin of.</p>}
-    </AccountSheet>
+    </ChangeSheet>
   );
 };
 
@@ -246,7 +246,7 @@ export const GroupRoleSheet: React.FC<PersonSheetProps & { group: Group }> = ({ 
   };
 
   return (
-    <AccountSheet
+    <ChangeSheet
       title={group.name}
       subtitle={`${name} · ${isAdmin ? 'Group admin' : 'Member'}`}
       save={[isAdmin ? 'Remove as group admin' : 'Make group admin', 'Saving…']}
@@ -260,7 +260,7 @@ export const GroupRoleSheet: React.FC<PersonSheetProps & { group: Group }> = ({ 
           : `Group admins can change this group's animals, scripts, schedule and members.`}
       </p>
       <Link to={`/groups/${group.id}`} className="nl-text-button">Open {group.name}</Link>
-    </AccountSheet>
+    </ChangeSheet>
   );
 };
 
@@ -279,7 +279,7 @@ export const SiteRoleSheet: React.FC<PersonSheetProps> = ({ person, name, shortN
   };
 
   return (
-    <AccountSheet
+    <ChangeSheet
       title={isAdmin ? `Remove ${name} as admin?` : `Make ${name} an admin?`}
       save={[isAdmin ? 'Remove as admin' : 'Make admin', 'Saving…']}
       danger={isAdmin}
@@ -292,7 +292,7 @@ export const SiteRoleSheet: React.FC<PersonSheetProps> = ({ person, name, shortN
           ? `${shortName} keeps their groups, but can't open the admin pages anymore.`
           : `${shortName} can then open every admin page and every group, and change anyone's account.`}
       </p>
-    </AccountSheet>
+    </ChangeSheet>
   );
 };
 
@@ -306,11 +306,11 @@ export const InviteSheet: React.FC<PersonSheetProps> = ({ person, name, shortNam
     if (sent) onClose();
   };
   return (
-    <AccountSheet title="Resend invitation" subtitle={name} save={['Send invitation', 'Sending…']} change={change} onSave={save} onClose={onClose}>
+    <ChangeSheet title="Resend invitation" subtitle={name} save={['Send invitation', 'Sending…']} change={change} onSave={save} onClose={onClose}>
       <p className="nl-sheet-text">
         We email {person.email || shortName} a new link to set a password. It works for 7 days, and the old link stops working.
       </p>
-    </AccountSheet>
+    </ChangeSheet>
   );
 };
 
@@ -328,10 +328,10 @@ export const DeleteSheet: React.FC<PersonSheetProps & { onGone: () => void }> = 
     onGone();
   };
   return (
-    <AccountSheet title={`Delete ${name}?`} save={['Delete', 'Deleting…']} danger change={change} onSave={save} onClose={onClose}>
+    <ChangeSheet title={`Delete ${name}?`} save={['Delete', 'Deleting…']} danger change={change} onSave={save} onClose={onClose}>
       <p className="nl-sheet-text">
         {shortName} can't log in after this. Their notes stay. {isSiteAdmin ? 'You' : 'A site admin'} can restore the account later.
       </p>
-    </AccountSheet>
+    </ChangeSheet>
   );
 };

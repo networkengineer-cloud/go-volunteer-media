@@ -168,6 +168,12 @@ before touching authorization.
   everyone and filters in the browser. `permissions` in `people.ts` follows `internal/authz`,
   so change them together: it only decides what to offer, and the server decides what happens.
   Every change to an account goes through `useChange`.
+  `admin/groups/GroupsPage` is the groups there, for site admins, laid out like the people:
+  the open one is `?group=`, and adding one is `/admin/groups/new`. `GroupForm` does both.
+  The API updates a group's details all at once and scheduling and the weekly email
+  separately, so `saveGroup.ts` sends each part on its own, on top of a fresh copy. After a
+  change to a group call `refreshGroups` (`ShellHeaderContext`), or the menus keep the old one.
+  What admin lists and forms share is `admin/Admin.css`, `ChangeSheet` and `useChange`.
   A field with its label, hint and problem is `Field`, a colored message on the page is
   `Notice`, and an on/off choice is `Switch`.
   A list that loads in pages uses `usePagedList`, which brings
@@ -282,7 +288,7 @@ flag the frontend needs through an API response. The flags:
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
   group's Home, its schedule, its animals, an animal's page and photos,
   adding and editing an animal, announcements, a group's scripts, members and
-  documents, My settings, people's profiles, the Admin page and Users; the other pages are today's.
+  documents, My settings, people's profiles, the Admin page, Users and Groups; the other pages are today's.
   Whatever renders the new look must ask `useNewLook()`, which checks the flag as well as the choice, so turning
   the flag off also ends it for people who opted in, and which re-renders when
   the switch changes.

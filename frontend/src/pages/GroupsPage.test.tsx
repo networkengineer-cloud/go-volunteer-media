@@ -7,6 +7,8 @@ import type { Group } from '../api/client';
 import type { AxiosResponse } from 'axios';
 import { ToastProvider } from '../contexts/ToastContext';
 
+vi.mock('../hooks/useNewLook', () => ({ useNewLook: () => false }));
+
 // Only the scheduling checkbox behavior added to the Edit Group modal is
 // covered here - it's new logic (edit-only rendering, and diffing against
 // the group's current value before firing a second API call) that isn't
