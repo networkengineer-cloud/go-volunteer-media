@@ -1,0 +1,60 @@
+/* The viewer's API tokens. What they share with other admin pages is in Admin.css. */
+.nl-admin.nl-tokens {
+  max-width: 720px;
+}
+
+.nl-tokens__row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 60px;
+  padding: 8px 14px;
+}
+
+.nl-tokens__row > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--nl-text-secondary);
+}
+
+.nl-tokens__row strong {
+  color: var(--nl-heading);
+}
+
+.nl-page .nl-tokens__new {
+  gap: 12px;
+}
+
+.nl-page .nl-tokens__value.nl-tokens__value {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 16px; /* smaller, and iOS zooms in on focus */
+}
+
+.nl-tokens__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-page .nl-tokens__buttons .nl-button--main {
+  flex: 1;
+}
+
+.nl-page .nl-tokens__about,
+.nl-page .nl-tokens__message p {
+  margin: 0;
+}
+
+.nl-page .nl-tokens__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+@media (min-width: 900px) {
+  .nl-page .nl-tokens__buttons .nl-button--main {
+    flex: none;
+    min-width: 180px;
+  }
+}

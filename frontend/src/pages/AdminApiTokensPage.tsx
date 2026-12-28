@@ -4,6 +4,8 @@ import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import SkeletonLoader from '../components/SkeletonLoader';
+import NewLookTokens from '../components/newlook/admin/tokens/TokensPage';
+import { useNewLook } from '../hooks/useNewLook';
 import './AdminApiTokensPage.css';
 
 const expiryPresets = [
@@ -96,7 +98,7 @@ const CreateTokenModal: React.FC<CreateTokenModalProps> = ({ isOpen, onClose, on
   );
 };
 
-const AdminApiTokensPage: React.FC = () => {
+const TodaysTokens: React.FC = () => {
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -244,5 +246,7 @@ const AdminApiTokensPage: React.FC = () => {
     </div>
   );
 };
+
+const AdminApiTokensPage: React.FC = () => (useNewLook() ? <NewLookTokens /> : <TodaysTokens />);
 
 export default AdminApiTokensPage;
