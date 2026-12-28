@@ -22,12 +22,16 @@ arg() { # the value of option $1
 }
 container=$(arg -c "$@"); name=$(arg -n "$@")
 blobs="$T/blobs/${AZURE_STORAGE_ACCOUNT:-none}.$container"
+case "$*" in "storage blob"*|"storage container"*)
+  # Real az prefers a connection string to the account's name and key, and looks in its settings when there is none.
+  [ "${AZURE_STORAGE_CONNECTION_STRING-unset}${AZURE_STORAGE_SAS_TOKEN-unset}" = "" ] || echo "another account could be used" >> "$CALLS" ;;
+esac
 case "$*" in
   "account show"*) echo "00000000-0000-0000-0000-000000000000" ;;
   "keyvault list"*) case "$*" in *prod*) echo kv-prod ;; *) echo kv-dev ;; esac ;;
   "keyvault secret show"*test-login-password*) [ -f "$T/test-password" ] || { echo "(SecretNotFound)" >&2; exit 3; }; cat "$T/test-password" ;;
   "keyvault secret show"*) cat "$T/password" ;;
-  "keyvault secret set"*) cat "$(arg --file "$@")" > "$T/test-password" ;;
+  "keyvault secret set"*) [ -f "$T/fail.secret_set" ] && exit 1; cat "$(arg --file "$@")" > "$T/test-password" ;;
   "storage account keys list"*) echo "key" ;;
   "storage container generate-sas"*) echo "sig=sas" ;;
   "storage blob list"*pending*) ;;
@@ -38,7 +42,9 @@ case "$*" in
   "storage blob download"*) cp "$T/content/$(basename "$name")" "$(arg -f "$@")" ;;
   "storage blob delete"*) grep -vx "$name" "$blobs" > "$blobs.new"; mv "$blobs.new" "$blobs" ;;
   "postgres flexible-server show"*administratorLogin*) echo pgadmin ;;
+  "postgres flexible-server firewall-rule delete"*) [ -f "$T/slow.cleanup" ] && sleep 2; echo "firewall rule is gone" >> "$CALLS" ;;
   "postgres flexible-server show"*state*)
+    if [ -f "$T/state_once" ]; then [ -f "$T/state_asked" ] && exit 1; touch "$T/state_asked"; fi
     head -1 "$T/server_state"
     if [ "$(wc -l < "$T/server_state")" -gt 1 ]; then sed 1d "$T/server_state" > "$T/s"; mv "$T/s" "$T/server_state"; fi ;;
   "postgres flexible-server show"*keep-until*) cat "$T/keep_until" 2>/dev/null; true ;;
@@ -46,12 +52,13 @@ case "$*" in
   "postgres flexible-server stop"*) echo Stopped > "$T/server_state" ;;
   "tag update"*Merge*) sed 's/.*keep-until=\([0-9-]*\).*/\1/' <<< "$*" > "$T/keep_until" ;;
   "tag update"*Delete*) rm "$T/keep_until" ;;
+  "containerapp show"*DB_NAME*) cat "$T/prod_database" ;;
   "containerapp show"*) echo "ca-volunteer-media-dev--rev1" ;;
   "containerapp revision show"*replicas*) echo 0 ;;
-  "containerapp revision show"*active*) cat "$T/app_active" 2>/dev/null || echo true ;;
+  "containerapp revision list"*) cat "$T/active" ;;
   "containerapp revision show"*health*) printf 'Healthy\nRunning\n' ;;
-  "containerapp revision deactivate"*) echo false > "$T/app_active" ;;
-  "containerapp revision activate"*) echo true > "$T/app_active" ;;
+  "containerapp revision deactivate"*) grep -vx -- "$(arg --revision "$@")" "$T/active" > "$T/a"; mv "$T/a" "$T/active" ;;
+  "containerapp revision activate"*) arg --revision "$@" >> "$T/active" ;;
 esac
 STUB
   cat > "$T/bin/docker" <<'STUB'
@@ -142,6 +149,26 @@ test_backup_cleans_up_when_interrupted() {
   called 'docker rm -f db-copy-'
   not_called 'storage blob upload'
 }
+test_backup_cleans_up_when_interrupted_twice() {
+  touch "$T/slow.pg_dump" "$T/slow.cleanup"
+  "$SCRIPT" prod-backup > "$T/out" 2>&1 < /dev/null & local pid=$!
+  for _ in $(seq 100); do grep -q ' pg_dump ' "$CALLS" && break; sleep 0.1; done
+  kill -TERM "$pid"
+  for _ in $(seq 100); do grep -q 'firewall-rule delete' "$CALLS" && break; sleep 0.1; done
+  pkill -TERM -P "$pid"; kill -TERM "$pid" # Ctrl-C reaches both
+  wait "$pid"; STATUS=$?
+  failed; cleaned_up; called 'firewall rule is gone'
+}
+test_backup_uses_the_database_of_the_app() {
+  echo volunteermedia_restored > "$T/prod_database"
+  run prod-backup; ok; called ' pg_dump .*-d volunteermedia_restored '
+  : > "$T/prod_database"; : > "$CALLS"
+  run prod-backup; failed; not_called ' pg_dump '
+}
+test_backup_keeps_file_details() {
+  echo images/a.jpg > "$T/blobs/stvolunteermediaprod.uploads"
+  run prod-backup; ok; called 'copy start'; not_called '--metadata'
+}
 test_backup_never_shows_the_password() {
   run prod-backup; ok
   ! grep -q "$PASSWORD" "$CALLS" "$T/out" || fail "the password is visible"
@@ -194,7 +221,7 @@ seed_copy() {
   printf '%s\n' images/animals/a.jpg images/animals/b.mp4 images/animals/other.jpg documents/protocols/c.docx > "$T/blobs/stvolmediabackup.uploads"
 }
 # shellcheck disable=SC1090,SC2034 # it is the script under test, which uses ASSUME_YES
-loading() { ( source "$SCRIPT"; ASSUME_YES=${YES-1}; start_work; load_dev ) > "$T/out" 2>&1 < "${ANSWERS:-/dev/null}"; STATUS=$?; }
+loading() { ( source "$SCRIPT"; ASSUME_YES=${YES-1}; start_work; choose_copy; load_dev ) > "$T/out" 2>&1 < "${ANSWERS:-/dev/null}"; STATUS=$?; }
 
 test_make_uploads_nothing_when_sanitizing_fails() {
   seed_backup; touch "$T/fail.go"
@@ -223,6 +250,26 @@ test_make_creates_the_test_password_once() {
   [ "$first" = "$(cat "$T/test-password")" ] || fail "it was replaced"
   ! grep -q "$first" "$CALLS" "$T/out" || fail "the test password is visible"
 }
+test_make_stops_when_the_test_password_is_not_saved() {
+  seed_backup; touch "$T/fail.secret_set"
+  run sanitized-make; failed; says 'test password'
+  not_called 'storage blob upload'
+}
+test_load_dev_leaves_captions_out() {
+  seed_copy
+  loading; ok
+  [ "$(grep -c 'copy start .*--metadata sanitized=true' "$CALLS")" = 2 ] || fail "file details were copied"
+}
+test_load_dev_notices_missing_photos() {
+  seed_copy; echo images/animals/other.jpg > "$T/blobs/stvolmediabackup.uploads"
+  loading; failed; says '2 of 2 files'
+}
+test_only_the_chosen_storage_account_is_used() {
+  export AZURE_STORAGE_CONNECTION_STRING='AccountName=stvolunteermediaprod;AccountKey=x' AZURE_STORAGE_SAS_TOKEN=x
+  seed_copy
+  loading; ok; not_called 'another account'
+}
+test_load_dev_works_after_an_interrupted_load() { seed_copy; loading; ok; called 'DROP SCHEMA IF EXISTS public CASCADE'; }
 test_load_dev_without_a_copy_changes_nothing() { loading; failed; not_called 'psql|firewall-rule'; says 'no sanitized copy yet'; }
 test_load_dev_with_a_cut_off_file_changes_nothing() {
   seed_copy; touch "$T/cut.off"
@@ -263,12 +310,12 @@ test_down_stops_in_order() {
   not_called 'prod'
 }
 test_down_twice_is_fine() {
-  echo Stopped > "$T/server_state"; echo false > "$T/app_active"
+  echo Stopped > "$T/server_state"; : > "$T/active"
   run dev-down; ok
   not_called 'flexible-server stop|revision deactivate'
 }
 test_up_starts_in_order() {
-  echo Stopped > "$T/server_state"; echo false > "$T/app_active"
+  echo Stopped > "$T/server_state"; : > "$T/active"
   run dev-up; ok
   in_order 'flexible-server start' 'flexible-server show .*state' 'revision activate' 'curl .*https://dev.myhaws.org/health' 'alert update .*--enabled true'
   not_called 'prod'
@@ -278,7 +325,7 @@ test_up_when_already_on_is_fine() {
   not_called 'flexible-server start|revision activate'
 }
 test_up_waits_while_stopping() {
-  printf 'Stopping\nStopping\nStopped\n' > "$T/server_state"; echo false > "$T/app_active"
+  printf 'Stopping\nStopping\nStopped\n' > "$T/server_state"; : > "$T/active"
   run dev-up; ok
   [ "$(grep -c 'flexible-server start' "$CALLS")" = 1 ] || fail "expected one start"
 }
@@ -303,6 +350,24 @@ test_up_fresh_that_fails_leaves_the_app_off() {
   run dev-up --fresh --yes; failed; cleaned_up
   not_called 'revision activate'
 }
+test_up_fresh_changes_nothing_without_a_yes() {
+  seed_copy; echo no > "$T/answers"
+  ANSWERS="$T/answers" run dev-up --fresh; failed; says 'nothing was changed'
+  not_called 'deactivate|--enabled false|flexible-server start'
+}
+test_up_fresh_changes_nothing_without_a_copy() {
+  run dev-up --fresh --yes; failed
+  not_called 'deactivate|--enabled false|flexible-server start'
+}
+test_down_stops_every_revision() {
+  printf '%s\n' ca-volunteer-media-dev--old ca-volunteer-media-dev--rev1 > "$T/active"
+  run dev-down; ok
+  called 'revision deactivate .*--old'; called 'revision deactivate .*--rev1'
+}
+test_down_asks_for_the_state_once() {
+  touch "$T/state_once"
+  run dev-down; ok; called 'flexible-server stop'
+}
 test_nightly_respects_keep() {
   chicago_day 0 > "$T/keep_until"
   run dev-down --nightly; ok; not_called 'deactivate|flexible-server stop'
@@ -312,13 +377,15 @@ test_nightly_stops_after_keep() {
   chicago_day -1 > "$T/keep_until"
   run dev-down --nightly; ok; called 'flexible-server stop'
 }
-test_up_sets_and_removes_keep() {
+test_keep_lasts_until_dev_down() {
   run dev-up --keep 2; ok
   called "tag update .*--operation Merge .*keep-until=$(chicago_day 2)"
   run dev-up; ok
+  [ "$(cat "$T/keep_until")" = "$(chicago_day 2)" ] || fail "the second dev-up forgot it"
+  run dev-down; ok
   called 'tag update .*--operation Delete .*keep-until'
-  run dev-up --keep soon; failed
 }
+test_keep_needs_a_number() { run dev-up --keep soon; failed; not_called 'flexible-server'; }
 
 # --- the backup before a prod deploy -----------------------------------------------------------
 deploy() { "$ROOT/scripts/deploy-ghcr-az.sh" --skip-build "$@" > "$T/out" 2>&1 < /dev/null; STATUS=$?; }
@@ -347,6 +414,7 @@ if [ "${1:-}" = "--one" ]; then
   trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/bin" "$T/blobs" "$T/content" "$T/tmp"; : > "$CALLS"; : > "$T/out"
   echo "$PASSWORD" > "$T/password"; echo Ready > "$T/server_state"
+  echo ca-volunteer-media-dev--rev1 > "$T/active"; echo volunteermedia > "$T/prod_database"
   write_stubs
   export PATH="$T/bin:$PATH" TMPDIR="$T/tmp" DB_COPY_POLL=0
   "$2"

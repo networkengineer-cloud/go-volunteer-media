@@ -48,7 +48,7 @@ func seedPrivate(t *testing.T, db *gorm.DB) {
 		`INSERT INTO animals (id, group_id, name, breed, description, trainer_notes, image_url, protocol_document_url, protocol_document_name, protocol_document_type,
 				protocol_document_size, protocol_document_provider, protocol_document_blob_identifier, protocol_document_blob_extension)
 			VALUES (900, 900, 'Biscuit', 'Beagle', 'SECRET description', 'SECRET trainer notes', '/api/images/11111111-1111-4111-8111-111111111111',
-				'/api/documents/22222222-2222-4222-8222-222222222222', 'SECRET plan.pdf', 'application/pdf', 99, 'azure', '22222222-2222-4222-8222-222222222222', '.pdf')`,
+				'/api/documents/22222222-2222-4222-8222-222222222222', 'SECRET plan.pdf', 'application/pdf', 99, 'azure', '22222222-2222-4222-8222-222222222222.pdf', '.pdf')`,
 		`INSERT INTO animal_comments (id, animal_id, user_id, content, metadata) VALUES (900, 900, 900, 'SECRET note from Dana O''Neil, dana@shelter.org', '` + metadata + `')`,
 		`INSERT INTO comment_histories (id, comment_id, content, metadata, edited_by) VALUES (900, 900, 'SECRET before', '` + metadata + `', 900)`,
 		`INSERT INTO updates (id, group_id, user_id, title, content) VALUES (900, 900, 900, 'SECRET title', 'SECRET update')`,
@@ -56,7 +56,7 @@ func seedPrivate(t *testing.T, db *gorm.DB) {
 		`INSERT INTO animal_bq_incidents (id, animal_id, incident_details, start_date) VALUES (900, 900, 'SECRET bite', now())`,
 		`INSERT INTO protocols (id, group_id, title, content) VALUES (900, 900, 'Leash basics', 'SECRET protocol')`,
 		`INSERT INTO animal_images (id, animal_id, user_id, image_url, caption, storage_provider, blob_identifier, blob_extension, upload_key)
-			VALUES (900, 900, 900, '/api/images/11111111-1111-4111-8111-111111111111', 'SECRET caption', 'azure', '11111111-1111-4111-8111-111111111111', '.jpg', 'SECRETkey')`,
+			VALUES (900, 900, 900, '/api/images/11111111-1111-4111-8111-111111111111', 'SECRET caption', 'azure', '11111111-1111-4111-8111-111111111111.jpg', '.jpg', 'SECRETkey')`,
 		`INSERT INTO animal_videos (id, animal_id, user_id, video_url, thumbnail_url, caption, blob_identifier, thumbnail_blob_id)
 			VALUES (900, 900, 900, '/api/videos/33333333-3333-4333-8333-333333333333', '/api/images/44444444-4444-4444-8444-444444444444', 'SECRET caption',
 				'33333333-3333-4333-8333-333333333333.mp4', '44444444-4444-4444-8444-444444444444.jpg')`,
@@ -157,6 +157,18 @@ func TestRunReplacesARealNameInAKeptField(t *testing.T) {
 	requireNowhere(t, db, "O'Neil")
 	require.NotEmpty(t, text(t, db, "SELECT title FROM protocols WHERE id = 901"))
 	require.Equal(t, "Leash basics", text(t, db, "SELECT title FROM protocols WHERE id = 900"))
+}
+
+// Somebody's real username can be the one that an account before theirs gets.
+func TestRunReplacesUsernamesThatLookMadeUp(t *testing.T) {
+	db := newTestDB(t)
+	seedPrivate(t, db)
+	exec(t, db, `INSERT INTO users (id, username, email, password) VALUES
+		(990, 'someone', 'a990@shelter.org', 'x'), (991, 'volunteer990', 'volunteer990@example.com', 'x'), (992, 'volunteer992', 'a992@shelter.org', 'x')`)
+	run(t, db)
+	for _, id := range []int{990, 991, 992} {
+		require.Equal(t, fmt.Sprintf("volunteer%[1]d volunteer%[1]d@example.com", id), text(t, db, "SELECT username || ' ' || email FROM users WHERE id = ?", id))
+	}
 }
 
 func TestRunRollsBackWhenTheFinalCheckFails(t *testing.T) {

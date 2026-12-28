@@ -190,6 +190,15 @@ func (s *sanitizer) applyToTable(table string, rules map[string]Action) error {
 	if err := s.tx.Raw("SELECT id, " + strings.Join(selected, ", ") + " FROM " + quote(table)).Scan(&rows).Error; err != nil {
 		return fmt.Errorf("failed to read %s: %w", table, err)
 	}
+	// These are unique, and somebody can already have the one that another row gets.
+	for _, name := range perRow {
+		if rules[name] != Username && rules[name] != Email {
+			continue
+		}
+		if err := s.tx.Exec(fmt.Sprintf("UPDATE %[1]s SET %[2]s = gen_random_uuid()::text WHERE %[2]s <> ''", quote(table), quote(name))).Error; err != nil {
+			return fmt.Errorf("failed to clear %s.%s: %w", table, name, err)
+		}
+	}
 	for _, row := range rows {
 		id, ok := row["id"].(int64)
 		if !ok {
@@ -205,7 +214,7 @@ func (s *sanitizer) applyToTable(table string, rules map[string]Action) error {
 			if err != nil {
 				return fmt.Errorf("%s.%s id=%d: %w", table, name, id, err)
 			}
-			if value != old {
+			if value != old || rules[name] == Username || rules[name] == Email {
 				changes[name] = value
 			}
 		}
@@ -360,12 +369,12 @@ func (s *sanitizer) finalCheck() error {
 }
 
 // files lists the blobs of rows that aren't deleted: deleting a photo or a
-// document deletes its blob.
+// document deletes its blob. An identifier includes the extension.
 func (s *sanitizer) files() (Files, error) {
 	files := Files{Media: []string{}, Documents: []Document{}}
 	var media []string
 	if err := s.tx.Raw(`
-		SELECT blob_identifier || coalesce(blob_extension, '') FROM animal_images
+		SELECT blob_identifier FROM animal_images
 			WHERE storage_provider = 'azure' AND blob_identifier <> '' AND deleted_at IS NULL
 		UNION SELECT blob_identifier FROM animal_videos WHERE blob_identifier <> '' AND deleted_at IS NULL
 		UNION SELECT thumbnail_blob_id FROM animal_videos WHERE thumbnail_blob_id <> '' AND deleted_at IS NULL
@@ -380,9 +389,9 @@ func (s *sanitizer) files() (Files, error) {
 			Name string
 			Docx bool
 		}
-		if err := s.tx.Raw(fmt.Sprintf(`SELECT %[1]s || coalesce(%[2]s, '') AS name, %[3]s AS docx FROM %[4]s
-			WHERE %[5]s = 'azure' AND %[1]s <> '' AND deleted_at IS NULL ORDER BY 1`,
-			d.identifier, d.extension, d.isDOCX(), quote(table), d.provider)).Scan(&documents).Error; err != nil {
+		if err := s.tx.Raw(fmt.Sprintf(`SELECT %[1]s AS name, %[2]s AS docx FROM %[3]s
+			WHERE %[4]s = 'azure' AND %[1]s <> '' AND deleted_at IS NULL ORDER BY 1`,
+			d.identifier, d.isDOCX(), quote(table), d.provider)).Scan(&documents).Error; err != nil {
 			return files, fmt.Errorf("failed to list the documents of %s: %w", table, err)
 		}
 		for _, document := range documents {

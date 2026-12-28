@@ -18,7 +18,7 @@ Usage: scripts/db-copy.sh <command>
   sanitized-make          Make a sanitized copy of the newest backup
   dev-up                  Turn dev on: the database server, then the app
       --fresh [--yes]     Load the newest sanitized copy first, and leave the app off for a deploy
-      --keep <nights>     Leave it on for this many nights (1 to 7)
+      --keep <nights>     Leave it on for this many nights (1 to 7), or until dev-down
   dev-down                Turn dev off
       --nightly           Unless --keep said otherwise
   local-load [--yes]      Replace the local Docker database with the newest sanitized copy
@@ -26,7 +26,7 @@ USAGE
 }
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-DATABASE=volunteermedia
+DATABASE=volunteermedia # Of dev
 PG_IMAGE=pgvector/pgvector:pg15 # The version of the servers
 BACKUP_GROUP=rg-volunteer-media-backup
 BACKUP_ACCOUNT=stvolmediabackup
@@ -57,13 +57,15 @@ die() { echo "Error: $*" >&2; exit 1; }
 # shellcheck disable=SC2329 # called by the trap
 cleanup() {
   local status=$? env
-  trap - EXIT INT TERM
+  trap - EXIT
+  trap '' INT TERM HUP # A second Ctrl-C must not stop this, or the az below
+  if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
   docker rm -f "db-copy-pg-$$" "$SCRATCH" > /dev/null 2>&1 || true
   for env in $OPEN_FIREWALLS; do
     az postgres flexible-server firewall-rule delete -g "$(group "$env")" -s "$(server "$env")" -n "db-copy-$$" --yes -o none ||
       echo "Warning: delete the firewall rule db-copy-$$ of $(server "$env") yourself, it is still there." >&2
   done
-  if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
+  if [ -n "$WORK" ]; then rm -rf "$WORK"; fi # Again, for what the containers still wrote
   exit "$status"
 }
 
@@ -138,7 +140,8 @@ account_group() {
   esac
 }
 
-# storage <account> <arguments of az storage>. The key travels in the environment.
+# storage <account> <arguments of az storage>. The key travels in the environment. The empty ones
+# keep az from using another account, which the shell or its settings may name.
 storage() {
   local account=$1 key_file="$WORK/key.$1"
   shift
@@ -146,7 +149,8 @@ storage() {
     az storage account keys list -g "$(account_group "$account")" -n "$account" --query '[0].value' -o tsv > "$key_file" ||
       die "can't get access to the storage account $account. If it isn't there yet, backup-setup creates it"
   fi
-  AZURE_STORAGE_ACCOUNT=$account AZURE_STORAGE_KEY=$(cat "$key_file") az storage "$@"
+  AZURE_STORAGE_CONNECTION_STRING='' AZURE_STORAGE_SAS_TOKEN='' AZURE_STORAGE_ACCOUNT_URL='' AZURE_STORAGE_AUTH_MODE=key \
+    AZURE_STORAGE_ACCOUNT=$account AZURE_STORAGE_KEY=$(cat "$key_file") az storage "$@"
 }
 
 # list_blobs <account> <container> [prefix]. Leaves out copies that failed or aren't finished.
@@ -159,11 +163,16 @@ in_an_hour() { date -u -v+1H +%Y-%m-%dT%H:%MZ 2> /dev/null || date -u -d '1 hour
 
 # copy_blobs <from> <to> <file with names>: Azure copies them, not this machine.
 copy_blobs() {
-  local from=$1 to=$2 sas name encoded started=0 missing
+  local from=$1 to=$2 sas name encoded started=0 missing metadata=()
+  refuse_prod "$to"
+  # A file's metadata has its caption. Azure copies that too, unless it gets other metadata.
+  [ "$to" = "$BACKUP_ACCOUNT" ] || metadata=(--metadata sanitized=true)
   sort -u "$3" > "$WORK/wanted"
   list_blobs "$from" uploads | sort -u > "$WORK/source"
   list_blobs "$to" uploads | sort -u > "$WORK/there"
   missing=$(comm -23 "$WORK/wanted" "$WORK/source" | wc -l | tr -d ' ')
+  [ $((missing * 2)) -le "$(wc -l < "$WORK/wanted")" ] ||
+    die "$missing of $(wc -l < "$WORK/wanted" | tr -d ' ') files are not in $from"
   [ "$missing" = 0 ] || echo "Warning: $missing files are not in $from, so they can't be copied." >&2
   comm -12 "$WORK/wanted" "$WORK/source" | comm -23 - "$WORK/there" > "$WORK/new"
   NEW_FILES=$(wc -l < "$WORK/new" | tr -d ' ')
@@ -175,6 +184,7 @@ copy_blobs() {
     encoded=$(jq -rn --arg name "$name" '$name | @uri | gsub("%2F"; "/")')
     # Failures show in the check below.
     storage "$to" blob copy start --destination-container uploads --destination-blob "$name" -o none \
+      ${metadata[@]+"${metadata[@]}"} \
       --source-uri "https://$from.blob.core.windows.net/uploads/$encoded?$sas" < /dev/null &
     started=$((started + 1))
     if [ $((started % 8)) = 0 ]; then wait; fi
@@ -216,15 +226,19 @@ POLICY
 }
 
 prod_backup() {
-  local name user
+  local name user database
   name="prod-$(date -u +%Y%m%d-%H%M%S).dump"
   storage "$BACKUP_ACCOUNT" container show --name db -o none # Before the dump, which takes a while
+  # From the app, because restoring a backup moves it to another database.
+  database=$(az containerapp show -g "$(group prod)" -n ca-volunteer-media-prod \
+    --query "properties.template.containers[0].env[?name=='DB_NAME'].value | [0]" -o tsv)
+  [ -n "$database" ] || die "can't find out which database prod uses"
   say "Backing up prod's database..."
   PGPASSWORD=$(db_password prod)
   export PGPASSWORD
   user=$(az postgres flexible-server show -g "$(group prod)" -n "$(server prod)" --query administratorLogin -o tsv)
   open_firewall prod
-  pg pg_dump -h "$(server prod).postgres.database.azure.com" -U "$user" -d "$DATABASE" \
+  pg pg_dump -h "$(server prod).postgres.database.azure.com" -U "$user" -d "$database" \
     -Fc --no-owner --no-acl --no-comments -f "/work/$name" || die "the dump failed"
   check_dump "$name"
   storage "$BACKUP_ACCOUNT" blob upload -c db -n "$name" -f "$WORK/$name" --no-progress -o none
@@ -257,7 +271,8 @@ test_password() {
   fi
   grep -q SecretNotFound "$WORK/vault-error" || die "can't read the Key Vault of dev: $(head -n 1 "$WORK/vault-error")"
   random_password > "$WORK/test-password"
-  az keyvault secret set --vault-name "$dev_vault" --name test-login-password --file "$WORK/test-password" --encoding utf-8 -o none
+  az keyvault secret set --vault-name "$dev_vault" --name test-login-password --file "$WORK/test-password" --encoding utf-8 -o none ||
+    die "can't save the test password in the Key Vault of dev"
   cat "$WORK/test-password"
 }
 
@@ -334,21 +349,24 @@ check_rows() {
   [ "$1" = "$expected" ] || die "the copy has $(row_text "$expected"), but $2 now has $(row_text "$1"). Load it again"
 }
 
-# Replaces dev's database. The app must be off.
+# Everything that can stop load_dev beforehand, while dev still works.
+choose_copy() {
+  refuse_prod "$(server dev)"
+  PGPASSWORD=$(db_password dev)
+  export PGPASSWORD
+  fetch_copy
+  confirm "This replaces everything in the database of $(server dev) with the sanitized copy $COPY."
+}
+
+# Replaces dev's database, after choose_copy. The app must be off.
 load_dev() {
   local target host user document sample
   target=$(server dev)
-  refuse_prod "$target"
-  fetch_copy
-  confirm "This replaces everything in the database of $target with the sanitized copy $COPY."
-
   say "Loading $COPY into $target..."
   host="$target.postgres.database.azure.com"
-  PGPASSWORD=$(db_password dev)
-  export PGPASSWORD
   user=$(az postgres flexible-server show -g "$(group dev)" -n "$target" --query administratorLogin -o tsv)
   open_firewall dev
-  pg psql -q -h "$host" -U "$user" -d "$DATABASE" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA public CASCADE' -c 'CREATE SCHEMA public'
+  pg psql -q -h "$host" -U "$user" -d "$DATABASE" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA IF EXISTS public CASCADE' -c 'CREATE SCHEMA public'
   pg pg_restore -h "$host" -U "$user" -d "$DATABASE" --no-owner --no-acl --exit-on-error /work/copy.dump ||
     die "loading failed, and dev's database is incomplete. Run this again"
   pg psql -h "$host" -U "$user" -d "$DATABASE" -Atc "$ROW_COUNTS" > "$WORK/rows"
@@ -399,12 +417,13 @@ TEXT
 server_state() { az postgres flexible-server show -g "$(group dev)" -n "$(server dev)" --query state -o tsv; }
 
 # Waits while Azure is still changing something: it refuses to start or stop the server then.
+# Leaves the state in STATE.
 wait_for_server() {
-  local state tries=0
-  while state=$(server_state); do
-    case " $* " in *" $state "*) return 0 ;; esac
+  local tries=0
+  while STATE=$(server_state); do
+    case " $* " in *" $STATE "*) return 0 ;; esac
     tries=$((tries + 1))
-    [ "$tries" -lt 60 ] || die "the database server is still $state after a long wait"
+    [ "$tries" -lt 60 ] || die "the database server is still $STATE after a long wait"
     sleep "$POLL"
   done
   die "can't get the state of the database server"
@@ -412,7 +431,7 @@ wait_for_server() {
 
 server_on() {
   wait_for_server Ready Stopped
-  if [ "$(server_state)" = Stopped ]; then
+  if [ "$STATE" = Stopped ]; then
     say "Starting the database server. This takes a few minutes..."
     az postgres flexible-server start -g "$(group dev)" -n "$(server dev)" -o none
     wait_for_server Ready
@@ -421,21 +440,32 @@ server_on() {
 
 server_off() {
   wait_for_server Ready Stopped
-  if [ "$(server_state)" = Ready ]; then
+  if [ "$STATE" = Ready ]; then
     say "Stopping the database server..."
     az postgres flexible-server stop -g "$(group dev)" -n "$(server dev)" -o none
   fi
 }
 
-latest_revision() { az containerapp show -g "$(group dev)" -n "$DEV_APP" --query properties.latestRevisionName -o tsv; }
+active_revisions() {
+  az containerapp revision list -g "$(group dev)" -n "$DEV_APP" --query '[?properties.active].name' -o tsv
+}
 
-# app <activate|deactivate>, if it isn't already. With its only revision off, the app doesn't run.
-app() {
+app_on() {
+  local latest active
+  latest=$(az containerapp show -g "$(group dev)" -n "$DEV_APP" --query properties.latestRevisionName -o tsv)
+  active=$(active_revisions)
+  if ! grep -qx -- "$latest" <<< "$active"; then
+    az containerapp revision activate -g "$(group dev)" -n "$DEV_APP" --revision "$latest" -o none
+  fi
+}
+
+# Every revision: after a deploy that failed, the one before it still runs.
+app_off() {
   local revision active
-  revision=$(latest_revision)
-  active=$(az containerapp revision show -g "$(group dev)" -n "$DEV_APP" --revision "$revision" --query properties.active -o tsv)
-  case "$1 $active" in "activate true" | "deactivate false") return 0 ;; esac
-  az containerapp revision "$1" -g "$(group dev)" -n "$DEV_APP" --revision "$revision" -o none
+  active=$(active_revisions)
+  for revision in $active; do
+    az containerapp revision deactivate -g "$(group dev)" -n "$DEV_APP" --revision "$revision" -o none
+  done
 }
 
 # The alert mails when the app doesn't run.
@@ -452,25 +482,24 @@ wait_for_app() {
 
 shelter_day() { TZ=America/Chicago date -v+"$1"d +%F 2> /dev/null || TZ=America/Chicago date -d "$1 days" +%F; }
 
-# Until when the nightly stop leaves dev on.
-set_keep() {
+# Until when the nightly stop leaves dev on, as a tag of the server.
+keep_until() { az postgres flexible-server show -g "$(group dev)" -n "$(server dev)" --query 'tags."keep-until"' -o tsv; }
+
+# change_keep <Merge|Delete> <date>
+change_keep() {
   local id
   id=$(az postgres flexible-server show -g "$(group dev)" -n "$(server dev)" --query id -o tsv)
-  if [ -n "$KEEP" ]; then
-    az tag update --resource-id "$id" --operation Merge --tags "keep-until=$(shelter_day "$KEEP")" -o none
-  elif [ -n "$(keep_until)" ]; then
-    az tag update --resource-id "$id" --operation Delete --tags "keep-until=$(keep_until)" -o none
-  fi
+  az tag update --resource-id "$id" --operation "$1" --tags "keep-until=$2" -o none
 }
-keep_until() { az postgres flexible-server show -g "$(group dev)" -n "$(server dev)" --query 'tags."keep-until"' -o tsv; }
 
 dev_up() {
   if [ -n "$FRESH" ]; then
+    choose_copy
     alert false
-    app deactivate
+    app_off
   fi
   server_on
-  set_keep
+  if [ -n "$KEEP" ]; then change_keep Merge "$(shelter_day "$KEEP")"; fi
   if [ -n "$FRESH" ]; then
     load_dev
     cat <<TEXT
@@ -481,7 +510,7 @@ The app is still off, so that a new version finds prod's tables as they are. Now
 TEXT
     return 0
   fi
-  app activate
+  app_on
   wait_for_app
   alert true
   say "Dev is on: $DEV_URL. Turn it off with: task dev:down"
@@ -489,8 +518,8 @@ TEXT
 
 dev_down() {
   local keep today
+  keep=$(keep_until)
   if [ -n "$NIGHTLY" ]; then
-    keep=$(keep_until)
     today=$(shelter_day 0)
     if [ -n "$keep" ] && [[ ! "$keep" < "$today" ]]; then
       say "Dev stays on until $keep."
@@ -498,7 +527,8 @@ dev_down() {
     fi
   fi
   alert false
-  app deactivate
+  app_off
+  if [ -n "$keep" ]; then change_keep Delete "$keep"; fi
   server_off
   say "Dev is off."
 }

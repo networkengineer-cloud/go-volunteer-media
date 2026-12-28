@@ -179,7 +179,7 @@ type Animal struct {
 	ProtocolDocumentSize           int                 `json:"protocol_document_size"`                                          // Size in bytes
 	ProtocolDocumentUserID         *uint               `json:"protocol_document_user_id"`                                       // User who uploaded the protocol document
 	ProtocolDocumentProvider       string              `gorm:"default:'postgres'" json:"-"`                                     // Storage backend: "postgres" or "azure"
-	ProtocolDocumentBlobIdentifier string              `json:"-"`                                                               // Azure blob identifier (UUID without extension)
+	ProtocolDocumentBlobIdentifier string              `json:"-"`                                                               // Azure blob identifier (UUID with extension)
 	ProtocolDocumentBlobExtension  string              `json:"-"`                                                               // File extension (e.g., ".pdf", ".docx") for blob storage
 	Tags                           []AnimalTag         `gorm:"many2many:animal_animal_tags;" json:"tags,omitempty"`             // Tags associated with this animal
 	NameHistory                    []AnimalNameHistory `gorm:"foreignKey:AnimalID" json:"name_history,omitempty"`               // History of name changes for this animal
@@ -487,7 +487,7 @@ type Script struct {
 	FileType             string         `json:"file_type"`
 	FileSize             int64          `json:"file_size"`
 	FileProvider         string         `gorm:"default:'postgres'" json:"-"` // Storage backend: "postgres" or "azure"
-	FileBlobIdentifier   string         `json:"-"`                           // Azure blob identifier (UUID without extension)
+	FileBlobIdentifier   string         `json:"-"`                           // Azure blob identifier (UUID with extension)
 	FileBlobExtension    string         `json:"-"`                           // File extension for blob storage
 	FileData             []byte         `gorm:"type:bytea" json:"-"`         // Binary data stored in DB (null when using Azure)
 	FileUploadedByUserID *uint          `json:"file_uploaded_by_user_id"`
@@ -559,7 +559,7 @@ type AnimalImage struct {
 	Height           int            `json:"height"`
 	FileSize         int64          `json:"file_size"`                   // in bytes
 	StorageProvider  string         `gorm:"default:'postgres'" json:"-"` // Storage backend: "postgres" or "azure"
-	BlobIdentifier   string         `json:"-"`                           // Azure blob identifier (UUID without extension)
+	BlobIdentifier   string         `json:"-"`                           // Azure blob identifier (UUID with extension)
 	BlobExtension    string         `json:"-"`                           // File extension (e.g., ".jpg", ".png") for blob storage
 	User             User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
 	Animal           Animal         `gorm:"foreignKey:AnimalID" json:"animal,omitempty"`

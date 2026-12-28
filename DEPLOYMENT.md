@@ -422,7 +422,8 @@ task dev:down           # when you are done: dev costs money while it is on
 The copy has prod's rows and tables, so deploying a new version to dev shows what its migrations
 will do to prod. `internal/sanitize/rules.go` decides what happens to each column, and stops at one
 it doesn't know. Notes and other free text, names, contact details and documents are replaced.
-Photos and videos stay as they are, and can show people.
+Photos and videos stay as they are, without their captions. They can show people, and videos from
+before December 25, 2026 and pictures of the home page can still say where they were made.
 
 ### Restoring prod
 
@@ -430,16 +431,65 @@ Restoring is done by hand, into a new database next to the broken one, so that n
 it goes wrong. For the last 14 days, consider Azure's point-in-time restore to a new server first:
 it can go back to any minute.
 
-1. Stop the app: `az containerapp revision deactivate -g rg-volunteer-media-prod -n ca-volunteer-media-prod --revision <latest>`.
-2. Run `task prod:backup`, to keep the broken state too.
-3. Download the dump you want from the `db` container of `stvolmediabackup`, to a folder outside the repository.
-4. Allow your address in the firewall of `psql-volunteer-media-prod`, and create the database `volunteermedia_restored` there.
-5. Load it with the tools of the server's version:
-   `docker run --rm -it -e PGPASSWORD -e PGSSLMODE=require -v "$PWD:/work" pgvector/pgvector:pg15 pg_restore -h psql-volunteer-media-prod.postgres.database.azure.com -U <admin> -d volunteermedia_restored --no-owner --no-acl --exit-on-error /work/<dump>`
-6. Compare the number of users, animals and notes with what you expect.
-7. Set the app's `DB_NAME` to `volunteermedia_restored`, and make the same change in Terraform, or the next apply undoes it.
-8. Copy files that are missing from the `uploads` container of the backup to prod's.
-9. Remove your firewall rule and the downloaded dump.
+Run these in one terminal, outside the repository's folder, because the dump has real personal data.
+
+1. Keep the broken state too: run `task prod:backup` in the repository.
+2. Stop the app. Repeat the second command for each revision that the first one lists.
+
+   ```bash
+   az containerapp revision list -g rg-volunteer-media-prod -n ca-volunteer-media-prod --query '[?properties.active].name' -o tsv
+   az containerapp revision deactivate -g rg-volunteer-media-prod -n ca-volunteer-media-prod --revision <revision>
+   ```
+
+3. Choose a dump and download it.
+
+   ```bash
+   export AZURE_STORAGE_ACCOUNT=stvolmediabackup
+   export AZURE_STORAGE_KEY=$(az storage account keys list -g rg-volunteer-media-backup -n stvolmediabackup --query '[0].value' -o tsv)
+   az storage blob list -c db --query '[].name' -o tsv
+   az storage blob download -c db -n <dump> -f restore.dump
+   ```
+
+4. Create an empty database, and let this machine reach the server.
+
+   ```bash
+   S=psql-volunteer-media-prod G=rg-volunteer-media-prod IP=$(curl -s https://api.ipify.org)
+   az postgres flexible-server db create -g $G -s $S -n volunteermedia_restored
+   az postgres flexible-server firewall-rule create -g $G -s $S -n restore --start-ip-address $IP --end-ip-address $IP
+   ```
+
+5. Load the dump, with the tools of the server's version.
+
+   ```bash
+   export PGPASSWORD=$(az keyvault secret show --vault-name "$(az keyvault list -g $G --query '[0].name' -o tsv)" --name postgresql-admin-password --query value -o tsv)
+   ADMIN=$(az postgres flexible-server show -g $G -n $S --query administratorLogin -o tsv)
+   docker run --rm -e PGPASSWORD -e PGSSLMODE=require -v "$PWD:/work" pgvector/pgvector:pg15 \
+     pg_restore -h $S.postgres.database.azure.com -U "$ADMIN" -d volunteermedia_restored --no-owner --no-acl --exit-on-error /work/restore.dump
+   ```
+
+6. See whether the numbers are what you expect.
+
+   ```bash
+   docker run --rm -e PGPASSWORD -e PGSSLMODE=require pgvector/pgvector:pg15 \
+     psql -h $S.postgres.database.azure.com -U "$ADMIN" -d volunteermedia_restored \
+     -c 'SELECT (SELECT count(*) FROM users) users, (SELECT count(*) FROM animals) animals, (SELECT count(*) FROM animal_comments) notes'
+   ```
+
+7. Move the app to it, which also starts it. Make the same change in Terraform, or the next apply
+   undoes it. Backups follow the app's `DB_NAME`.
+
+   ```bash
+   az containerapp update -g $G -n ca-volunteer-media-prod --set-env-vars DB_NAME=volunteermedia_restored
+   ```
+
+8. If photos or documents are missing, copy them from the `uploads` container of `stvolmediabackup` to
+   the one of `stvolunteermediaprod`, under the same names.
+9. Clean up, and close the terminal.
+
+   ```bash
+   az postgres flexible-server firewall-rule delete -g $G -s $S -n restore --yes
+   rm restore.dump
+   ```
 
 ## Scaling
 
