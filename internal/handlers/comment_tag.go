@@ -16,6 +16,20 @@ type CommentTagRequest struct {
 	Color string `json:"color"`
 }
 
+// freeCommentTagName does for the tags of notes what freeAnimalTagName does.
+func freeCommentTagName(tx *gorm.DB, groupID uint, name string) error {
+	var ids []uint
+	if err := tx.Unscoped().Model(&models.CommentTag{}).
+		Where("group_id = ? AND name = ? AND deleted_at IS NOT NULL", groupID, name).
+		Pluck("id", &ids).Error; err != nil || len(ids) == 0 {
+		return err
+	}
+	if err := tx.Exec("DELETE FROM animal_comment_tags WHERE comment_tag_id IN ?", ids).Error; err != nil {
+		return err
+	}
+	return tx.Unscoped().Delete(&models.CommentTag{}, ids).Error
+}
+
 // GetCommentTags returns all comment tags for a specific group
 // Route: GET /api/groups/:id/comment-tags
 func GetCommentTags(db *gorm.DB) gin.HandlerFunc {
@@ -74,7 +88,12 @@ func CreateCommentTag(db *gorm.DB) gin.HandlerFunc {
 			tag.Color = "#6b7280" // Default gray color
 		}
 
-		if err := db.Create(&tag).Error; err != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			if err := freeCommentTagName(tx, tag.GroupID, tag.Name); err != nil {
+				return err
+			}
+			return tx.Create(&tag).Error
+		}); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create tag"})
 			return
 		}

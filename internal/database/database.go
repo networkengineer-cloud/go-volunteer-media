@@ -1262,60 +1262,41 @@ func createDefaultCommentTags(db *gorm.DB) error {
 	return nil
 }
 
-// createDefaultAnimalTags creates the default animal tags for each group if they don't exist
+// createDefaultAnimalTags gives each group that has never had an animal tag the
+// default ones. Any tag counts, also a deleted one, so that a default tag that
+// an admin renamed or deleted doesn't come back with the next start.
 func createDefaultAnimalTags(db *gorm.DB) error {
-	// Get all groups
 	var groups []models.Group
 	if err := db.Find(&groups).Error; err != nil {
 		return fmt.Errorf("failed to fetch groups: %w", err)
 	}
 
-	defaultTagTemplates := []struct {
-		Name     string
-		Category string
-		Color    string
-	}{
-		// Behavior tags
-		{Name: "resource guarding", Category: "behavior", Color: "#ef4444"},
-		{Name: "shy", Category: "behavior", Color: "#a855f7"},
-		{Name: "reactive", Category: "behavior", Color: "#f97316"},
-		{Name: "friendly", Category: "behavior", Color: "#22c55e"},
-		// Walker status tags (only these 3)
-		{Name: "iso", Category: "walker_status", Color: "#ef4444"},
-		{Name: "experienced only", Category: "walker_status", Color: "#8b5cf6"},
-		{Name: "dual walker", Category: "walker_status", Color: "#06b6d4"},
-	}
-
 	for _, group := range groups {
-		for _, template := range defaultTagTemplates {
-			// Skip if any record exists for this group+name, including soft-deleted ones.
-			// This ensures admin deletions are respected across server restarts.
-			var count int64
-			if err := db.Unscoped().Model(&models.AnimalTag{}).
-				Where("group_id = ? AND name = ?", group.ID, template.Name).
-				Count(&count).Error; err != nil {
-				return fmt.Errorf("failed to check existing animal tag %s for group %s: %w", template.Name, group.Name, err)
-			}
-			if count > 0 {
-				continue
-			}
-
-			tag := models.AnimalTag{
-				GroupID:  group.ID,
-				Name:     template.Name,
-				Category: template.Category,
-				Color:    template.Color,
-			}
-			// ON CONFLICT DO NOTHING handles the rare concurrent-migration race condition.
-			if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&tag).Error; err != nil {
-				return fmt.Errorf("failed to ensure default animal tag %s for group %s: %w", template.Name, group.Name, err)
-			}
-
-			logging.WithFields(map[string]interface{}{
-				"tag_name":   template.Name,
-				"group_name": group.Name,
-			}).Debug("Created default animal tag for group")
+		var count int64
+		if err := db.Unscoped().Model(&models.AnimalTag{}).Where("group_id = ?", group.ID).Count(&count).Error; err != nil {
+			return fmt.Errorf("failed to check existing animal tags for group %s: %w", group.Name, err)
 		}
+		if count > 0 {
+			continue
+		}
+
+		tags := []models.AnimalTag{
+			// Behavior tags
+			{GroupID: group.ID, Name: "resource guarding", Category: "behavior", Color: "#ef4444"},
+			{GroupID: group.ID, Name: "shy", Category: "behavior", Color: "#a855f7"},
+			{GroupID: group.ID, Name: "reactive", Category: "behavior", Color: "#f97316"},
+			{GroupID: group.ID, Name: "friendly", Category: "behavior", Color: "#22c55e"},
+			// Walker status tags (only these 3)
+			{GroupID: group.ID, Name: "iso", Category: "walker_status", Color: "#ef4444"},
+			{GroupID: group.ID, Name: "experienced only", Category: "walker_status", Color: "#8b5cf6"},
+			{GroupID: group.ID, Name: "dual walker", Category: "walker_status", Color: "#06b6d4"},
+		}
+		// All in one statement, as the next start skips a group that has some.
+		// ON CONFLICT DO NOTHING handles the rare concurrent-migration race condition.
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&tags).Error; err != nil {
+			return fmt.Errorf("failed to create default animal tags for group %s: %w", group.Name, err)
+		}
+		logging.WithField("group_name", group.Name).Debug("Created default animal tags for group")
 	}
 
 	return nil

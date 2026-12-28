@@ -192,6 +192,36 @@ func TestCreateDefaultAnimalTags_RespectsDeletedTag(t *testing.T) {
 	}
 }
 
+// A default tag that an admin renamed must not be added again by a restart.
+func TestCreateDefaultAnimalTags_RespectsRenamedTag(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("failed to open sqlite db: %v", err)
+	}
+	if err := db.AutoMigrate(&models.Group{}, &models.AnimalTag{}); err != nil {
+		t.Fatalf("failed to automigrate: %v", err)
+	}
+	if err := db.Create(&models.Group{Name: "dogs"}).Error; err != nil {
+		t.Fatalf("failed to create group: %v", err)
+	}
+	if err := createDefaultAnimalTags(db); err != nil {
+		t.Fatalf("createDefaultAnimalTags failed: %v", err)
+	}
+	if err := db.Model(&models.AnimalTag{}).Where("name = ?", "shy").Update("name", "timid").Error; err != nil {
+		t.Fatalf("failed to rename a tag: %v", err)
+	}
+	if err := createDefaultAnimalTags(db); err != nil {
+		t.Fatalf("createDefaultAnimalTags (second run) failed: %v", err)
+	}
+
+	var shy, all int64
+	db.Model(&models.AnimalTag{}).Where("name = ?", "shy").Count(&shy)
+	db.Model(&models.AnimalTag{}).Count(&all)
+	if shy != 0 || all != 7 {
+		t.Fatalf("expected the 7 default tags without shy, got %d tags, %d of them shy", all, shy)
+	}
+}
+
 // TestCreateCustomIndexes_CoverageRequestActiveUnique verifies the partial
 // unique index (idx_coverage_request_active_unique) that backstops
 // CreateCoverageRequest's app-level check-then-create logic in
