@@ -60,7 +60,8 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
         groupsApi.getUserSkillTags(group.id),
       ]);
       // The admins first, as they are who people look for.
-      const items = [...(members ?? [])].sort(
+      // A deleted account is still in the list, without a name.
+      const items = (members ?? []).filter(({ username }) => username).sort(
         (a, b) =>
           Number(isAdminHere(b)) - Number(isAdminHere(a)) ||
           formatDisplayName(a).localeCompare(formatDisplayName(b), undefined, { sensitivity: 'base' }) ||

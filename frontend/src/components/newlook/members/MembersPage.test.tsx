@@ -85,6 +85,13 @@ describe('MembersPage', () => {
     },
   );
 
+  it('leaves out deleted accounts, which the API gives without a name', async () => {
+    getMembers.mockImplementation(() => answer([...members, member(6, '', { username: '', last_name: '' })]));
+    renderPage();
+    await shows('Morgan W.', 'Alex W. (you)', 'Casey W.', 'Lee W.');
+    expect(screen.getByText('4 members')).toBeInTheDocument();
+  });
+
   it('finds people by name, tag and role, and keeps that in the address', async () => {
     const user = userEvent.setup();
     renderPage();
