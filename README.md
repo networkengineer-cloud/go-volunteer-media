@@ -222,9 +222,9 @@ phones, one top bar on desktop. The pages themselves are redesigned later.
 1. In LaunchDarkly, create the boolean flag `new-look-toggle`. In the
    environment, add a rule: context kind `user`, attribute `name`, *is one of*,
    and the usernames of the people in the trial, serving **true**. Set the
-   default rule to **false** and turn targeting **on**. Usernames are on the
-   portal's Users page and are matched exactly, also in upper and lower case.
-   Someone who changes their username has to be added again.
+   default rule to **false** and turn targeting **on**. Copy the usernames from
+   the portal's Users page: upper and lower case have to match. When an admin
+   changes the username of someone in the trial, change it in the rule too.
 2. If the environment doesn't have it yet, add its server-side SDK key to the
    HCP Terraform workspace as the sensitive variable `launchdarkly_sdk_key`,
    then plan and apply.

@@ -7,8 +7,8 @@
 //
 // LaunchDarkly only ever receives User.PublicID and the username, or the fixed
 // key "anonymous" when nobody is signed in: never the numeric ID, a real name or
-// an email. The ID is the key, because people can change their username. The
-// username is there to recognize them by, and to target them with.
+// an email. The ID is the key, because an admin can change someone's username.
+// The username is there to recognize people by, and to target them with.
 package featureflag
 
 import (

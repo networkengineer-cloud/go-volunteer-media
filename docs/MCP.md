@@ -58,11 +58,12 @@ users.
 1. **Create the flag in LaunchDarkly.** Make a boolean flag with the key
    `mcp-pilot`. In the environment, add a rule for the context kind `user`:
    attribute `name`, *is one of*, your username, serving **true**. Set the
-   default rule to **false**. Turn targeting **on**. Usernames are matched
-   exactly, also in upper and lower case.
-   A rule follows the username, not the person: take a name out when someone
-   changes theirs, as another person could then choose it. To follow the
-   person, add an individual target with their `public_id` as the key instead.
+   default rule to **false**. Turn targeting **on**. Copy the username from the
+   portal's Users page: upper and lower case have to match.
+   A rule follows the username, not the person. When an admin changes the
+   username of someone in the rule, change it there too: the old name is free
+   for another account. To follow the person, add an individual target with
+   their `public_id` as the key instead.
    LaunchDarkly lists people it has seen by username, with that key.
 2. **Copy the SDK key.** In LaunchDarkly's settings for that environment, copy
    the **server-side SDK key** (it starts with `sdk-`).
