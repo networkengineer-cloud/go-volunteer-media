@@ -204,14 +204,14 @@ Terraform; see [terraform/README.md](terraform/README.md).
 
 It stays off, with every route a 404, until you do this for an environment:
 
-1. Create the LaunchDarkly flag `mcp-pilot` and target your `public_id`.
+1. Create the LaunchDarkly flag `mcp-pilot` and target your username.
 2. Add the environment's LaunchDarkly server-side SDK key to its HCP Terraform
    workspace as the sensitive variable `launchdarkly_sdk_key`.
 3. Deploy, then add `<your portal address>/mcp` to Claude with the client ID
    `myhaws-claude`.
 
-[docs/MCP.md](docs/MCP.md) has each step in detail, including how to find your
-`public_id` and how to switch it off again.
+[docs/MCP.md](docs/MCP.md) has each step in detail, including how to switch it
+off again.
 
 ### Offering the "Try the new look" switch (optional)
 
@@ -220,10 +220,11 @@ it on gives that person, on that device, the new navigation: a bottom bar on
 phones, one top bar on desktop. The pages themselves are redesigned later.
 
 1. In LaunchDarkly, create the boolean flag `new-look-toggle`. In the
-   environment, add an individual target for each person (context kind `user`,
-   key their `public_id`) serving **true**, set the default rule to **false**
-   and turn targeting **on**. [docs/MCP.md](docs/MCP.md#setup) explains how to
-   find a `public_id`.
+   environment, add a rule: context kind `user`, attribute `name`, *is one of*,
+   and the usernames of the people in the trial, serving **true**. Set the
+   default rule to **false** and turn targeting **on**. Usernames are on the
+   portal's Users page and are matched exactly, also in upper and lower case.
+   Someone who changes their username has to be added again.
 2. If the environment doesn't have it yet, add its server-side SDK key to the
    HCP Terraform workspace as the sensitive variable `launchdarkly_sdk_key`,
    then plan and apply.

@@ -19,14 +19,15 @@ import (
 // noFlags is what main() has without a LaunchDarkly SDK key.
 var noFlags = (*featureflag.Client)(nil)
 
-// targeted serves true for one flag and one user, by public ID.
+// targeted serves true for one flag and one user.
 type targeted struct {
 	flag     string
 	publicID uuid.UUID
+	username string
 }
 
-func (f targeted) EnabledFor(flag string, publicID *uuid.UUID) bool {
-	return flag == f.flag && publicID != nil && *publicID == f.publicID
+func (f targeted) EnabledFor(flag string, publicID *uuid.UUID, username string) bool {
+	return flag == f.flag && publicID != nil && *publicID == f.publicID && username == f.username
 }
 
 func TestGetCurrentUserNewLookAvailable(t *testing.T) {
@@ -49,9 +50,9 @@ func TestGetCurrentUserNewLookAvailable(t *testing.T) {
 		flags UserFlags
 		want  bool
 	}{
-		"targeted user":            {targeted{"new-look-toggle", *user.PublicID}, true},
-		"someone else is targeted": {targeted{"new-look-toggle", *other.PublicID}, false},
-		"only in the MCP pilot":    {targeted{featureflag.MCPPilot, *user.PublicID}, false},
+		"targeted user":            {targeted{"new-look-toggle", *user.PublicID, "member"}, true},
+		"someone else is targeted": {targeted{"new-look-toggle", *other.PublicID, "other"}, false},
+		"only in the MCP pilot":    {targeted{featureflag.MCPPilot, *user.PublicID, "member"}, false},
 		"no SDK key":               {noFlags, false},
 		"LaunchDarkly unreachable": {unreachable, false},
 	} {

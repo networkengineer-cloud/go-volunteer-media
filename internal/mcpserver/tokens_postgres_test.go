@@ -23,8 +23,8 @@ import (
 
 type everyone struct{}
 
-func (everyone) IsOn(string) bool                   { return true }
-func (everyone) EnabledFor(string, *uuid.UUID) bool { return true }
+func (everyone) IsOn(string) bool                           { return true }
+func (everyone) EnabledFor(string, *uuid.UUID, string) bool { return true }
 
 // openPostgres connects with the DB_* env vars, like the other
 // _postgres_test.go files, and skips when nothing is listening. It works in a
