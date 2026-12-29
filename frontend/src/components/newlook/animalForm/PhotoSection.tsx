@@ -1,11 +1,8 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { animalsApi } from '../../../api/client';
 import { CameraIcon } from '../icons';
-import EditPhotoSheet from '../photos/EditPhotoSheet';
-import { NO_EDITS } from '../photos/picture';
-import type { Edits } from '../photos/picture';
 import PickPhotoSheet from '../photos/PickPhotoSheet';
-import { PICTURE_MAX_MB, PICTURE_TYPES, usePictureUpload } from '../photos/usePictureUpload';
+import { PICTURE_MAX_MB, PICTURE_TYPES } from '../photos/usePictureUpload';
 import Section from './Section';
 
 interface PhotoSectionProps {
@@ -15,29 +12,15 @@ interface PhotoSectionProps {
   name: string;
   imageUrl: string;
   uploading: boolean;
-  onUploading: (uploading: boolean) => void;
+  onAdd: (file: File) => void;
+  // Undefined when it wasn't added just now.
+  onEdit?: () => void;
   onChange: (imageUrl: string) => void;
 }
 
-const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, imageUrl, uploading, onUploading, onChange }) => {
-  const send = usePictureUpload(animalsApi.uploadImage);
+const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, imageUrl, uploading, onAdd, onEdit, onChange }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [picking, setPicking] = useState(false);
-  // The original of the one that was added here, so that editing it again
-  // doesn't start from a cropped one.
-  const [added, setAdded] = useState<{ file: File; edits: Edits; url: string } | null>(null);
-  const [editing, setEditing] = useState(false);
-
-  const upload = async (file: File, edits: Edits = NO_EDITS) => {
-    onUploading(true);
-    const url = await send(file, edits);
-    if (url) {
-      setAdded({ file, edits, url });
-      onChange(url);
-    }
-    onUploading(false);
-    return url !== undefined;
-  };
 
   // The ones on the animal's photos page.
   const loadPhotos = useCallback(async () => {
@@ -63,16 +46,14 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = ''; // so the same one can be picked again
-              if (file) upload(file);
+              if (file) onAdd(file);
             }}
           />
           <button type="button" className="nl-button" disabled={uploading} onClick={() => inputRef.current?.click()}>
             <CameraIcon />
             {uploading ? 'Adding photo…' : imageUrl ? 'Change photo' : 'Take or pick a photo'}
           </button>
-          {added && added.url === imageUrl && (
-            <button type="button" className="nl-button" disabled={uploading} onClick={() => setEditing(true)}>Edit photo</button>
-          )}
+          {onEdit && <button type="button" className="nl-button" disabled={uploading} onClick={onEdit}>Edit photo</button>}
           {animalId !== undefined && (
             <button type="button" className="nl-button" disabled={uploading} onClick={() => setPicking(true)}>
               Pick from {name}'s photos
@@ -92,14 +73,6 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
             setPicking(false);
           }}
           onClose={() => setPicking(false)}
-        />
-      )}
-      {editing && added && (
-        <EditPhotoSheet
-          file={added.file}
-          edits={added.edits}
-          onDone={(edits) => upload(added.file, edits)}
-          onClose={() => setEditing(false)}
         />
       )}
     </Section>

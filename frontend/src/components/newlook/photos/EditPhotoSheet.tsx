@@ -3,7 +3,7 @@ import BottomSheet from '../BottomSheet';
 import ConfirmFooter from '../ConfirmFooter';
 import { useIsDesktop } from '../useIsDesktop';
 import { CropStage, EditTools } from './PhotoEditor';
-import { isEdited, isSameEdit, NO_EDITS } from './picture';
+import { isSameEdit, NO_EDITS } from './picture';
 import type { Area, Edits } from './picture';
 import './NewPhotoSheet.css';
 
@@ -23,7 +23,15 @@ const EditPhotoSheet: React.FC<EditPhotoSheetProps> = ({ file, edits: before, on
   const [resets, setResets] = useState(0);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const onArea = useCallback((area: Area) => setEdits((now) => ({ ...now, area })), []);
+  // The stage starts over when the picture turns, flips or is reset. Until it
+  // shows that, it isn't known what stays of the photo.
+  const stageKey = `${edits.turns} ${edits.flipped} ${resets}`;
+  const [readyKey, setReadyKey] = useState<string | null>(null);
+  const isReady = readyKey === stageKey;
+  const onArea = useCallback((area: Area) => {
+    setEdits((now) => ({ ...now, area }));
+    setReadyKey(stageKey);
+  }, [stageKey]);
 
   const isChanged = !isSameEdit(edits, before);
   const close = () => {
@@ -32,7 +40,7 @@ const EditPhotoSheet: React.FC<EditPhotoSheetProps> = ({ file, edits: before, on
     else onClose();
   };
   const done = async () => {
-    if (busy) return;
+    if (busy || !isReady) return;
     if (!isChanged) {
       onClose();
       return;
@@ -42,22 +50,21 @@ const EditPhotoSheet: React.FC<EditPhotoSheetProps> = ({ file, edits: before, on
     else setBusy(false);
   };
 
-  const stage = <CropStage key={`${edits.turns} ${edits.flipped} ${resets}`} source={file} edits={edits} onArea={onArea} />;
+  const stage = <CropStage key={stageKey} source={file} edits={edits} onArea={onArea} />;
   const tools = (
     <fieldset className="nl-photo-sheet__tools" disabled={busy}>
       <EditTools edits={edits} onChange={setEdits} />
-      {isEdited(edits) && (
-        <button
-          type="button"
-          className="nl-text-button nl-photo-sheet__quiet"
-          onClick={() => {
-            setEdits(NO_EDITS);
-            setResets(resets + 1);
-          }}
-        >
-          Reset
-        </button>
-      )}
+      {/* Always there: on phones, the stage would change its size with it, and the crop with that. */}
+      <button
+        type="button"
+        className="nl-text-button nl-photo-sheet__quiet"
+        onClick={() => {
+          setEdits(NO_EDITS);
+          setResets(resets + 1);
+        }}
+      >
+        Reset
+      </button>
     </fieldset>
   );
   const question = (
@@ -78,8 +85,11 @@ const EditPhotoSheet: React.FC<EditPhotoSheetProps> = ({ file, edits: before, on
         className="nl-photo-sheet nl-photo-sheet--editing"
         title="Edit photo"
         leading={<button type="button" className="nl-text-button nl-photo-sheet__quiet" disabled={busy} onClick={close}>Cancel</button>}
-        action={<button type="button" className="nl-text-button" disabled={busy} onClick={done}>{busy ? 'Saving…' : 'Done'}</button>}
-        footer={asking ? question : tools}
+        action={!asking && (
+          <button type="button" className="nl-text-button" disabled={busy || !isReady} onClick={done}>{busy ? 'Saving…' : 'Done'}</button>
+        )}
+        // The question takes the place of the tools, and as much room.
+        footer={<div className={`nl-photo-sheet__swap ${asking ? 'nl-photo-sheet__swap--asking' : ''}`}>{tools}{asking && question}</div>}
       >
         {stage}
         <span className="nl-on-photo nl-photo-sheet__tip">Pinch to zoom, drag to move</span>
@@ -96,7 +106,7 @@ const EditPhotoSheet: React.FC<EditPhotoSheetProps> = ({ file, edits: before, on
           <div className="nl-photo-sheet__buttons nl-sheet__footer">
             {asking ? question : (
               <>
-                <button type="button" className="nl-button nl-button--main" disabled={busy} onClick={done}>{busy ? 'Saving…' : 'Done'}</button>
+                <button type="button" className="nl-button nl-button--main" disabled={busy || !isReady} onClick={done}>{busy ? 'Saving…' : 'Done'}</button>
                 <button type="button" className="nl-button nl-button--plain" disabled={busy} onClick={close}>Cancel</button>
               </>
             )}

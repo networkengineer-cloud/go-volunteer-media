@@ -40,10 +40,15 @@ export const isEdited = (edits: Edits) => edits.turns !== 0 || edits.flipped || 
 const WHOLE: Area = { x: 0, y: 0, width: 100, height: 100 };
 const SIDES = ['x', 'y', 'width', 'height'] as const;
 
-// Whether both give the same picture. The editor reports the area a little off.
+// Whether both give the same picture. The editor reports the area a little off, which
+// counts for more the smaller it is.
 export const isSameEdit = (a: Edits, b: Edits) =>
   a.turns === b.turns && a.flipped === b.flipped
-  && SIDES.every((side) => Math.abs((a.area ?? WHOLE)[side] - (b.area ?? WHOLE)[side]) < 0.5);
+  && SIDES.every((side) => {
+    const [areaA, areaB] = [a.area ?? WHOLE, b.area ?? WHOLE];
+    const size = side === 'x' || side === 'width' ? areaB.width : areaB.height;
+    return Math.abs(areaA[side] - areaB[side]) < size * 0.005;
+  });
 
 // A quarter turn to the left, as it looks. What was cut off comes back.
 export const rotated = ({ turns, flipped, shape }: Edits): Edits =>

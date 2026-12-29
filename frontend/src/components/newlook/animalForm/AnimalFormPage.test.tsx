@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { animalCommentsApi, animalsApi, animalTagsApi, commentTagsApi, groupsApi, scriptsApi } from '../../../api/client';
@@ -7,7 +8,7 @@ import type { Animal, Group, Script } from '../../../api/client';
 import { ToastProvider } from '../../../contexts/ToastContext';
 import UnsavedScripts from '../animal/UnsavedScripts';
 import { makePicture } from '../photos/picture';
-import type { Area } from '../photos/picture';
+import type { Area, Edits } from '../photos/picture';
 import AnimalFormPage from './AnimalFormPage';
 import DeleteAnimal from './DeleteAnimal';
 
@@ -17,9 +18,11 @@ vi.mock('../photos/picture', async (importOriginal) => ({ ...(await importOrigin
 // The real frame needs a canvas and a size. This one crops to the top left quarter.
 vi.mock('../photos/PhotoEditor', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../photos/PhotoEditor')>()),
-  CropStage: ({ onArea }: { onArea: (area: Area) => void }) => (
-    <button type="button" onClick={() => onArea({ x: 0, y: 0, width: 50, height: 50 })}>Crop to a quarter</button>
-  ),
+  CropStage: ({ edits, onArea }: { edits: Edits; onArea: (area: Area) => void }) => {
+    const [start] = useState(edits.area ?? { x: 0, y: 0, width: 100, height: 100 });
+    useEffect(() => onArea(start), [onArea, start]);
+    return <button type="button" onClick={() => onArea({ x: 0, y: 0, width: 50, height: 50 })}>Crop to a quarter</button>;
+  },
 }));
 vi.mock('../../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/client')>();
@@ -715,6 +718,27 @@ describe('AnimalFormPage: photo', () => {
       await click('Done');
       await waitFor(() => expect(photo()).toHaveAttribute('src', '/new3.jpg'));
       expect(makePicture).toHaveBeenLastCalledWith(original, expect.objectContaining({ turns: 3 }));
+    });
+
+    it('keeps the editor and its edits when a tablet is turned', async () => {
+      let isDesktop = false;
+      const listeners = new Set<() => void>();
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        get matches() { return isDesktop; },
+        media: query,
+        addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+      }) as unknown as MediaQueryList);
+      await add();
+      await click('Crop to a quarter');
+      act(() => {
+        isDesktop = true;
+        listeners.forEach((listener) => listener());
+      });
+      await click('Done');
+      await waitFor(() => expect(photo()).toHaveAttribute('src', '/new2.jpg'));
+      expect(makePicture).toHaveBeenLastCalledWith(original, expect.objectContaining({ area: quarter }));
+      expect(screen.getByRole('button', { name: 'Edit photo' })).toBeInTheDocument();
     });
 
     it('uploads nothing when nothing was changed', async () => {

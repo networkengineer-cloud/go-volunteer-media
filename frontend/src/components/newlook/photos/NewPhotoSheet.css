@@ -94,6 +94,19 @@
   align-self: center;
 }
 
+.nl-photo-sheet .nl-photo-sheet__swap {
+  display: grid;
+}
+
+.nl-photo-sheet .nl-photo-sheet__swap > * {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.nl-photo-sheet .nl-photo-sheet__swap--asking .nl-photo-sheet__tools {
+  visibility: hidden;
+}
+
 /* --- The editor on phones --- */
 
 .nl-scrim .nl-photo-sheet--editing {

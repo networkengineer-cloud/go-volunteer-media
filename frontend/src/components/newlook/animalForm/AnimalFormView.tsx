@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { animalTagsApi, scriptsApi } from '../../../api/client';
+import { animalsApi, animalTagsApi, scriptsApi } from '../../../api/client';
 import type { Animal, Group } from '../../../api/client';
 import { useAuth } from '../../../hooks/useAuth';
 import { useShellTitle } from '../../../hooks/useShellTitle';
@@ -9,7 +9,11 @@ import { useToast } from '../../../hooks/useToast';
 import { groupViewPath } from '../../../utils/groupView';
 import { todayInZone } from '../../../utils/shelterTime';
 import type { AnimalPageState } from '../animal/pageState';
+import EditPhotoSheet from '../photos/EditPhotoSheet';
+import { NO_EDITS } from '../photos/picture';
+import type { Edits } from '../photos/picture';
 import { whyNot } from '../photos/uploads';
+import { usePictureUpload } from '../photos/usePictureUpload';
 import { useGoBack } from '../useGoBack';
 import { useIsDesktop } from '../useIsDesktop';
 import { useIsOpen } from '../useIsOpen';
@@ -52,6 +56,12 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
   const [showProblems, setShowProblems] = useState(false);
   const [ending, setEnding] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // The photo that was added here, with its original, so that editing it again
+  // doesn't start from a cropped one. Not in PhotoSection, which starts over when
+  // a tablet is turned.
+  const [addedPhoto, setAddedPhoto] = useState<{ file: File; edits: Edits; url: string } | null>(null);
+  const [editingPhoto, setEditingPhoto] = useState(false);
+  const sendPicture = usePictureUpload(animalsApi.uploadImage);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<{ title: string; text: string; endedOn?: string } | null>(null);
   const isSaving = useRef(false);
@@ -81,6 +91,16 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
   useShellTitle(title);
 
   const change = (changes: Partial<AnimalDraft>) => setDraft((now) => ({ ...now, ...changes }));
+  const addPhoto = async (file: File, edits: Edits = NO_EDITS) => {
+    setUploading(true);
+    const url = await sendPicture(file, edits);
+    if (url) {
+      setAddedPhoto({ file, edits, url });
+      change({ imageUrl: url });
+    }
+    setUploading(false);
+    return url !== undefined;
+  };
   const problems = showProblems ? problemsOf(draft, saved, today) : {};
   const sectionProps = { draft, saved, problems, today, change };
 
@@ -209,7 +229,8 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
       name={saved.name}
       imageUrl={draft.imageUrl}
       uploading={uploading}
-      onUploading={setUploading}
+      onAdd={addPhoto}
+      onEdit={addedPhoto && addedPhoto.url === draft.imageUrl ? () => setEditingPhoto(true) : undefined}
       onChange={(imageUrl) => change({ imageUrl })}
     />
   );
@@ -281,6 +302,14 @@ const AnimalFormView: React.FC<AnimalFormViewProps> = ({ groupId, group, animal 
           <div className="nl-animal-form__save">{saveButton}{cancelButton}</div>
           <fieldset className="nl-animal-form__all" disabled={saving}>{deletion}</fieldset>
         </>
+      )}
+      {editingPhoto && addedPhoto && (
+        <EditPhotoSheet
+          file={addedPhoto.file}
+          edits={addedPhoto.edits}
+          onDone={(edits) => addPhoto(addedPhoto.file, edits)}
+          onClose={() => setEditingPhoto(false)}
+        />
       )}
       {ending && (
         <EndQuarantineSheet
