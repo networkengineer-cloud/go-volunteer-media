@@ -258,7 +258,7 @@ test.describe('new look: the animal form on desktop', () => {
     await sheet.getByRole('button', { name: 'End quarantine' }).click();
 
     await expect(page).toHaveURL(animalPage(id));
-    await expect(page.getByText(/^1 past quarantine/)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'About' }).getByText(/^Bite quarantine history/)).toBeVisible();
     await expect(page.getByRole('region', { name: /^Bite quarantine until/ })).toBeHidden();
   });
 

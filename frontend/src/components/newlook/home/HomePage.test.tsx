@@ -25,7 +25,7 @@ vi.mock('../../../api/client', async (importOriginal) => {
       claimCoverageRequestsBatch: vi.fn(),
     },
     animalsApi: { ...actual.animalsApi, getAll: vi.fn() },
-    animalCommentsApi: { ...actual.animalCommentsApi, create: vi.fn(), update: vi.fn() },
+    animalCommentsApi: { ...actual.animalCommentsApi, create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     commentTagsApi: { ...actual.commentTagsApi, getAll: vi.fn() },
   };
 });
@@ -415,7 +415,7 @@ describe('HomePage: writing', () => {
   it('asks as well when only a button was tapped', async () => {
     const sheet = await open('Log a session');
     await userEvent.click(sheet.getByRole('button', { name: 'Bella' }));
-    await userEvent.click((await sheet.findAllByRole('button', { name: 'Ends now' }))[0]);
+    await userEvent.click((await sheet.findAllByRole('button', { name: 'End Set time' }))[0]);
     await userEvent.keyboard('{Escape}');
     expect(sheet.getByText('Close without saving?')).toBeInTheDocument();
   });
@@ -473,6 +473,18 @@ describe('HomePage: writing', () => {
     await userEvent.click(sheet.getByRole('button', { name: /save|update/i }));
     expect(await screen.findByText('Mine, better')).toBeInTheDocument();
     expect(vi.mocked(animalCommentsApi.update).mock.calls[0].slice(0, 4)).toEqual([7, 5, 2, 'Mine, better']);
+  });
+
+  it('lets people delete only their own notes, from the card', async () => {
+    items = [note(1), note(2, { user_id: 1, user: me, content: 'Mine' })];
+    vi.mocked(animalCommentsApi.delete).mockImplementation(() => answer({}));
+    renderHome();
+    await screen.findByText('Mine');
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' })); // the only one
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText('Mine')).not.toBeInTheDocument());
+    expect(animalCommentsApi.delete).toHaveBeenCalledWith(7, 5, 2);
+    expect(screen.getByText('Note 1')).toBeInTheDocument();
   });
 
   it('leads to announcements, and lets only admins write one', async () => {

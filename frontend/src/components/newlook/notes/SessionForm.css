@@ -21,6 +21,14 @@
   padding-right: 4px;
 }
 
+/* A time that isn't set, in the place of one that is. */
+.nl-sheet .nl-when .nl-when__unset {
+  color: var(--nl-link);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
 /* A third of a phone only fits the time. Tapping it opens the picker anyway. */
 @media (max-width: 899px) {
   .nl-sheet .nl-when input[type='time']::-webkit-calendar-picker-indicator {
@@ -43,17 +51,6 @@
 
 .nl-sheet .nl-when--other-day .nl-when__date {
   grid-column: 1 / -1;
-}
-
-.nl-sheet .nl-length {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.nl-sheet .nl-length .nl-field__hint {
-  margin-right: 2px;
 }
 
 .nl-sheet .nl-ratings {
@@ -128,6 +125,7 @@
   margin-top: 8px;
 }
 
-.nl-sheet .nl-note-form__draft-saved:empty {
+.nl-sheet .nl-note-form__draft-saved:empty,
+.nl-sheet .nl-note-form__length:empty {
   display: none;
 }

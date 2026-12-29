@@ -18,6 +18,7 @@ import { AnnouncementCard, CoverRequestCard } from './FeedCards';
 import FilterSheet from './FilterSheet';
 import NoteSheet from '../notes/NoteSheet';
 import type { NoteTask } from '../notes/NoteSheet';
+import { useDeleteNote } from '../notes/useDeleteNote';
 import TodayPanel from './TodayPanel';
 import { useGroupFeed } from './useGroupFeed';
 import { useToday } from './useToday';
@@ -112,8 +113,10 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
     setNoteTask(null);
     toast.showSuccess('Note deleted');
   };
+  const { askToDelete, deleteDialog } = useDeleteNote(groupId, noteDeleted);
 
   const card = (item: ActivityItem) => {
+    const { animal_id: animalId } = item;
     switch (item.type) {
       case 'announcement':
         return <AnnouncementCard item={item} groupId={groupId} />;
@@ -126,6 +129,7 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
             animal={item.animal && { ...item.animal, href: `/groups/${groupId}/animals/${item.animal.id}/view` }}
             isOwn={item.user_id === user?.id}
             onEdit={() => setNoteTask({ kind: 'edit', note: item })}
+            onDelete={item.user_id === user?.id && animalId !== undefined ? () => askToDelete(animalId, item.id) : undefined}
           />
         );
     }
@@ -235,6 +239,7 @@ const HomePage: React.FC<HomePageProps> = ({ group, canManage, isMember, viewing
           onClose={() => setNoteTask(null)}
         />
       )}
+      {deleteDialog}
     </div>
   );
 };

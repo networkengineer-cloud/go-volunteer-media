@@ -52,7 +52,7 @@ describe('SessionForm: what counts as entered', () => {
   it('is a tap as well as typing', () => {
     render(form());
     expect(ref.current!.isDirty()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: '30 min' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Set time' }));
     expect(ref.current!.isDirty()).toBe(true);
   });
 
@@ -63,6 +63,61 @@ describe('SessionForm: what counts as entered', () => {
     } as unknown as AnimalComment;
     render(form({ editingComment: note }));
     expect(ref.current!.isDirty()).toBe(false);
+  });
+});
+
+describe('SessionForm: start and end', () => {
+  // Safari shows "12:30 PM" in an empty time field, as if that were filled in.
+  it('say that they are not set, rather than show a time that is none', async () => {
+    render(form());
+    expect(document.querySelector('input[type="time"]')).toBeNull();
+    type('Goal', 'Yard time');
+    await submit();
+    const session = onSubmit.mock.calls[0][3];
+    expect([session.session_start_time, session.session_end_time]).toEqual([undefined, undefined]);
+  });
+
+  it('start with a real time when tapped, ready to change', () => {
+    vi.setSystemTime(new Date('2026-12-26T18:03:00Z')); // 12:03 PM at the shelter
+    render(form());
+    fireEvent.click(screen.getByRole('button', { name: 'Start Set time' }));
+    expect(screen.getByLabelText('Start')).toHaveValue('11:30');
+    expect(screen.getByLabelText('Start')).toHaveFocus();
+    type('Start', '09:10');
+    fireEvent.click(screen.getByRole('button', { name: 'End Set time' }));
+    expect(screen.getByLabelText('End')).toHaveValue('09:40');
+  });
+
+  it('say how long that was, and when it is unlikely', () => {
+    render(form());
+    fireEvent.click(screen.getByRole('button', { name: 'Start Set time' }));
+    type('Start', '09:10');
+    expect(screen.queryByText(/ min$/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'End Set time' }));
+    type('End', '09:55');
+    expect(screen.getByText('45 min')).toBeInTheDocument();
+    type('End', '21:55');
+    expect(screen.getByText("That's 12 hr 45 min. Check the times.")).toBeInTheDocument();
+  });
+
+  it('go by the end when that is set first', () => {
+    vi.setSystemTime(new Date('2026-12-26T18:03:00Z'));
+    render(form());
+    fireEvent.click(screen.getByRole('button', { name: 'End Set time' }));
+    expect(screen.getByLabelText('End')).toHaveValue('12:00');
+    type('End', '10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Start Set time' }));
+    expect(screen.getByLabelText('Start')).toHaveValue('09:30');
+  });
+
+  it('stay in place while a time is being retyped, and can be emptied', () => {
+    render(form());
+    fireEvent.click(screen.getByRole('button', { name: 'Start Set time' }));
+    const field = screen.getByLabelText('Start');
+    type('Start', ''); // what the browser reports between two parts
+    expect(screen.getByLabelText('Start')).toBe(field);
+    fireEvent.blur(field);
+    expect(screen.getByRole('button', { name: 'Start Set time' })).toBeInTheDocument();
   });
 });
 

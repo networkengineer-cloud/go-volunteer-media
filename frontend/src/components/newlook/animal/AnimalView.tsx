@@ -1,25 +1,25 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { animalCommentsApi, animalsApi, commentTagsApi } from '../../../api/client';
 import type { Animal, AnimalComment, CommentHistory, CommentTag, Group, GroupMembership } from '../../../api/client';
 import { useAuth } from '../../../hooks/useAuth';
-import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { FormMode } from '../../../hooks/useSessionForm';
 import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { useToast } from '../../../hooks/useToast';
 import { todayInZone } from '../../../utils/shelterTime';
 import CommentHistoryModal from '../../CommentHistoryModal';
-import ConfirmDialog from '../../ConfirmDialog';
 import SkeletonLoader from '../../SkeletonLoader';
 import { download } from '../download';
 import { CheckIcon, CloseIcon, PlusIcon } from '../icons';
 import NoteCard from '../NoteCard';
-import { forgetDeleted, sessionsSavedToday, wasJustSaved } from '../notes/justSaved';
+import { sessionsSavedToday, wasJustSaved } from '../notes/justSaved';
 import { lastSessionDay } from '../notes/lastSessionDay';
 import NoteSheet from '../notes/NoteSheet';
 import type { NoteTask } from '../notes/NoteSheet';
+import { useDeleteNote } from '../notes/useDeleteNote';
 import PhotoViewer from '../photos/PhotoViewer';
+import SearchField from '../SearchField';
 import { usePagedList } from '../usePagedList';
 import AboutAnimal from './AboutAnimal';
 import AnimalFiles from './AnimalFiles';
@@ -27,7 +27,6 @@ import AnimalTabs from './AnimalTabs';
 import { StatusPill, TagPill } from '../Pills';
 import { animalFacts, hasFiles } from './facts';
 import LogAnother from './LogAnother';
-import PastQuarantines from './PastQuarantines';
 import QuarantineCard from './QuarantineCard';
 import UnsavedScripts from './UnsavedScripts';
 import type { AnimalPageState } from './pageState';
@@ -39,6 +38,8 @@ interface AnimalViewProps {
   membership: GroupMembership | null;
   onAnimalChanged: (animal: Animal) => void;
 }
+
+const SEARCH_DELAY_MS = 300;
 
 const noteElementId = (id: number | string) => `comment-${id}`;
 
@@ -56,7 +57,6 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   const [searchParams, setSearchParams] = useSearchParams();
   const timeZone = useShelterTimeZone();
   const today = todayInZone(timeZone);
-  const { confirmDialog, openConfirmDialog, closeConfirmDialog } = useConfirmDialog();
 
   const [tags, setTags] = useState<CommentTag[]>([]);
   const [deletedNotes, setDeletedNotes] = useState<AnimalComment[]>([]);
@@ -74,6 +74,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   const tagFilter = searchParams.get('tags') ?? '';
   const chosenTags = tagFilter ? tagFilter.split(',') : [];
   const order = searchParams.get('sort') === 'oldest' ? 'asc' : 'desc';
+  const search = searchParams.get('q') ?? '';
   const wantedNote = Number(searchParams.get('comment')) || undefined;
 
   // Replaces the address, so that Back leaves the page.
@@ -86,14 +87,36 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     setSearchParams(next, { replace: true, state });
   };
 
+  // Typed here, and in the address once someone stops typing. An address that
+  // changed otherwise, like after saving a note, changes the field.
+  const [typed, setTyped] = useState(search);
+  const searched = useRef(search);
+  useEffect(() => {
+    if (search === searched.current) return;
+    searched.current = search;
+    setTyped(search);
+  }, [search]);
+  useEffect(() => {
+    const next = typed.trim();
+    if (next === searched.current) return;
+    const timer = setTimeout(() => {
+      searched.current = next;
+      change({ q: next, comment: null });
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }); // every time, so that it changes the address as it is by then
+
   const { page, start, error, loadingMore, loadMore, reload, replace, remove } = usePagedList({
-    source: JSON.stringify([tagFilter, order, wantedNote]),
+    source: JSON.stringify([tagFilter, order, wantedNote, search]),
     fetchPage: async (request) => {
-      const { data } = await animalCommentsApi.getAll(groupId, animal.id, { ...request, order, tagFilter: tagFilter || undefined });
+      const { data } = await animalCommentsApi.getAll(groupId, animal.id, {
+        ...request, order, tagFilter: tagFilter || undefined, search: search || undefined,
+      });
       return { ...data, items: data.comments };
     },
     keyOf: (note: AnimalComment) => note.id,
-    find: wantedNote === undefined ? undefined : {
+    // Its place is only known without a search.
+    find: wantedNote === undefined || search ? undefined : {
       offset: async (signal) => {
         try {
           const { data } = await animalCommentsApi.getPosition(groupId, animal.id, wantedNote, { order, tagFilter: tagFilter || undefined, signal });
@@ -178,17 +201,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
     loadDeletedNotes();
   };
 
-  const askToDelete = (note: AnimalComment) =>
-    openConfirmDialog('Delete note', 'Are you sure you want to delete this note?', async () => {
-      try {
-        await animalCommentsApi.delete(groupId, animal.id, note.id);
-        if (user) forgetDeleted(user.public_id, note.id);
-        noteDeleted(note.id);
-      } catch (err) {
-        console.error('Failed to delete the note:', err);
-        toast.showError("Couldn't delete the note. Please try again.");
-      }
-    });
+  const { askToDelete, deleteDialog } = useDeleteNote(groupId, noteDeleted);
 
   const showHistory = async (note: AnimalComment) => {
     try {
@@ -252,7 +265,6 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
               <li><StatusPill status={animal.status} /></li>
               {animal.tags?.map((tag) => <li key={tag.id}><TagPill tag={tag} /></li>)}
             </ul>
-            <PastQuarantines animal={animal} />
           </div>
           {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}
           {canManage && unsavedScripts && unsavedScripts.by === user?.public_id && (
@@ -294,7 +306,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
                 <CheckIcon />
                 <span role="status">
                   {justSaved.mode === 'quick' ? 'Note' : 'Session'} saved for {animal.name}.
-                  {!tagFilter && order === 'desc' && " It's at the top of the notes."}
+                  {!tagFilter && !search && order === 'desc' && " It's at the top of the notes."}
                 </span>
                 <button
                   type="button"
@@ -326,6 +338,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
             </button>
           </div>
 
+          <SearchField label="Search notes" value={typed} onChange={setTyped} />
           <div className="nl-animal__filter">
             <button
               type="button"
@@ -371,7 +384,11 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
             <SkeletonLoader variant="comment" count={3} />
           ) : page.items.length === 0 ? (
             <div className="nl-card nl-animal__message">
-              <p>{chosenTags.length > 0 ? 'No notes with these tags.' : `No notes about ${animal.name} yet.`}</p>
+              <p>
+                {search
+                  ? `No notes ${chosenTags.length > 0 ? 'with these tags ' : ''}match “${search}”.`
+                  : chosenTags.length > 0 ? 'No notes with these tags.' : `No notes about ${animal.name} yet.`}
+              </p>
             </div>
           ) : (
             <>
@@ -392,7 +409,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
                     authorHref={note.user && `/users/${note.user.id}/profile`}
                     onEdit={() => setNoteTask({ kind: 'edit', note: { ...note, animal } })}
                     onHistory={canManage && note.is_edited ? () => showHistory(note) : undefined}
-                    onDelete={isAdmin && !isOwn ? () => askToDelete(note) : undefined}
+                    onDelete={isAdmin || isOwn ? () => askToDelete(animal.id, note.id) : undefined}
                   />
                 );
               })}
@@ -431,15 +448,7 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
         />
       )}
       {history && <CommentHistoryModal history={history} onClose={() => setHistory(null)} />}
-      <ConfirmDialog
-        isOpen={confirmDialog.isOpen}
-        title={confirmDialog.title}
-        message={confirmDialog.message}
-        variant="danger"
-        confirmLabel="Delete"
-        onConfirm={confirmDialog.onConfirm}
-        onCancel={closeConfirmDialog}
-      />
+      {deleteDialog}
     </div>
   );
 };

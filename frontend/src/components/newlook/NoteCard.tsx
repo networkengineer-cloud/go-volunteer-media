@@ -25,7 +25,7 @@ interface NoteCardProps {
   highlight?: 'new' | 'found';
   // The author's profile, when they head the card.
   authorHref?: string;
-  // For those who may see earlier versions, or delete other people's notes.
+  // For those who may see earlier versions, or delete the note.
   onHistory?: () => void;
   onDelete?: () => void;
 }

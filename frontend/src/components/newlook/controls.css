@@ -259,6 +259,16 @@
   font-size: 16px;
 }
 
+/* With its own look, iOS adds the padding and border of these to their size,
+   so that they stick out over what is beside them, and it centers the text. */
+:is(.nl-page, .nl-sheet) .nl-field__input:is([type='date'], [type='time']) {
+  appearance: none;
+}
+
+:is(.nl-page, .nl-sheet) .nl-field__input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 :is(.nl-page, .nl-sheet) .nl-field__input::placeholder {
   color: var(--nl-text-secondary);
 }

@@ -1063,6 +1063,7 @@ export const animalsApi = {
 export const animalCommentsApi = {
   getAll: (groupId: number, animalId: number, options?: {
     tagFilter?: string;
+    search?: string; // words that are all in the note's text
     limit?: number;
     offset?: number;
     order?: 'asc' | 'desc';
@@ -1070,6 +1071,7 @@ export const animalCommentsApi = {
   }) => {
     const params: Record<string, string | number> = {};
     if (options?.tagFilter) params.tags = options.tagFilter;
+    if (options?.search) params.q = options.search;
     if (options?.limit) params.limit = options.limit;
     if (options?.offset) params.offset = options.offset;
     if (options?.order) params.order = options.order;

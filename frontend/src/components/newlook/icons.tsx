@@ -118,14 +118,6 @@ export const RotateIcon = () => (
   </Icon>
 );
 
-export const HistoryIcon = () => (
-  <Icon>
-    <path d="M3 12a9 9 0 1 0 3-6.7" />
-    <path d="M3 4v5h5" />
-    <path d="M12 7v5l3 2" />
-  </Icon>
-);
-
 export const FlipIcon = () => (
   <Icon>
     <path d="M12 3v18M5 8l-3 4 3 4M19 8l3 4-3 4" />

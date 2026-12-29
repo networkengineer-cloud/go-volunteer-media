@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -217,6 +218,65 @@ func TestGetAnimalComments_WithTagFilter(t *testing.T) {
 	// Accept either OK (if JOIN works) or error (SQLite limitations with complex JOINs)
 	// The important thing is the handler doesn't crash
 	assert.True(t, w.Code == http.StatusOK || w.Code == http.StatusInternalServerError)
+}
+
+// noteSearchContents are the notes that assertNoteSearch searches, by content.
+var noteSearchContents = []string{
+	"**Session Goal:** Leash walk\n\n**Session Outcome:** Pulled near the gate",
+	"**Session Goal:** Yard time\n\n**Behavior:** Barked at a stroller",
+	"Ate 100% of the food_bowl",
+}
+
+// assertNoteSearch searches the notes of an animal that has noteSearchContents.
+func assertNoteSearch(t *testing.T, db *gorm.DB, userID, groupID, animalID uint) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	leash, yard, food := noteSearchContents[0], noteSearchContents[1], noteSearchContents[2]
+	for name, tc := range map[string]struct {
+		q    string
+		want []string
+	}{
+		"part of a word, in any case":           {"LEAS", []string{leash}},
+		"every word, in any order":              {"gate  leash", []string{leash}},
+		"not just one of the words":             {"leash stroller", nil},
+		"wildcards are plain characters":        {"0% food_", []string{food}},
+		"a wildcard alone doesn't match others": {"%", []string{food}},
+		"not the labels the form adds":          {"session", nil},
+		"not the label of an escalation":        {"behavior", nil},
+		"blank means everything":                {"  ", []string{leash, yard, food}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest("GET", "/comments?limit=1&order=asc&q="+url.QueryEscape(tc.q), nil)
+			c.Set("user_id", userID)
+			c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(groupID)}, {Key: "animalId", Value: fmt.Sprint(animalID)}}
+			GetAnimalComments(db)(c)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+			var page struct {
+				Comments []models.AnimalComment `json:"comments"`
+				Total    int                    `json:"total"`
+				HasMore  bool                   `json:"hasMore"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			// The total counts what matches, also what isn't on this page.
+			assert.Equal(t, len(tc.want), page.Total)
+			assert.Equal(t, len(tc.want) > 1, page.HasMore)
+			require.Len(t, page.Comments, min(len(tc.want), 1))
+			if len(tc.want) > 0 {
+				assert.Equal(t, tc.want[0], page.Comments[0].Content)
+			}
+		})
+	}
+}
+
+func TestGetAnimalComments_Search(t *testing.T) {
+	db := setupAnimalCommentTestDB(t)
+	for _, content := range noteSearchContents {
+		require.NoError(t, db.Create(&models.AnimalComment{AnimalID: 1, UserID: 1, Content: content}).Error)
+	}
+	assertNoteSearch(t, db, 1, 1, 1)
 }
 
 func TestGetAnimalCommentPosition(t *testing.T) {
