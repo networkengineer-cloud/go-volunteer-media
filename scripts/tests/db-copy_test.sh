@@ -27,6 +27,11 @@ case "$*" in "storage blob"*|"storage container"*)
   [ "${AZURE_STORAGE_CONNECTION_STRING-unset}${AZURE_STORAGE_SAS_TOKEN-unset}" = "" ] || echo "another account could be used" >> "$CALLS" ;;
 esac
 case "$*" in
+  "storage container create"*|"storage container show"*) used=$(arg --name "$@") ;;
+  "storage blob"*) used=$container ;;
+esac
+if [ -n "${used:-}" ] && ! [[ "$used" =~ ^[a-z0-9-]{3,63}$ ]]; then echo "OutOfRangeInput: container $used" >&2; exit 1; fi
+case "$*" in
   "account show"*) echo "00000000-0000-0000-0000-000000000000" ;;
   "keyvault list"*) case "$*" in *prod*) echo kv-prod ;; *) echo kv-dev ;; esac ;;
   "keyvault secret show"*test-login-password*) [ -f "$T/test-password" ] || { echo "(SecretNotFound)" >&2; exit 3; }; cat "$T/test-password" ;;
@@ -128,8 +133,8 @@ chicago_day() { TZ=America/Chicago date -v"$(printf '%+d' "$1")"d +%F 2>/dev/nul
 # --- backing up prod ---------------------------------------------------------------------------
 test_backup_saves_a_dated_dump() {
   run prod-backup; ok
-  grep -qE '^prod-[0-9]{8}-[0-9]{6}\.dump$' "$T/blobs/stvolmediabackup.db" || fail "no dated dump"
-  in_order ' pg_dump ' ' pg_restore --list ' ' pg_restore --file=/dev/null ' 'az storage blob upload .*-c db '
+  grep -qE '^prod-[0-9]{8}-[0-9]{6}\.dump$' "$T/blobs/stvolmediabackup.database" || fail "no dated dump"
+  in_order ' pg_dump ' ' pg_restore --list ' ' pg_restore --file=/dev/null ' 'az storage blob upload .*-c database '
   called ' pg_dump .*-h psql-volunteer-media-prod\.postgres\.database\.azure\.com'
   cleaned_up
 }
@@ -181,7 +186,7 @@ test_backup_only_copies_new_files() {
   called 'copy start .*--destination-blob images/c d.jpg .*https://stvolunteermediaprod.blob.core.windows.net/uploads/images/c%20d.jpg\?sig=sas'
 }
 test_backup_keeps_the_newest_three() {
-  local old="$T/blobs/stvolmediabackup.db" d
+  local old="$T/blobs/stvolmediabackup.database" d
   for d in 100 200 300 400; do echo "prod-$(days_ago $d)-010000.dump"; done > "$old"
   echo "prod-$(days_ago 10)-010000.dump" >> "$old"
   run prod-backup; ok
@@ -190,7 +195,7 @@ test_backup_keeps_the_newest_three() {
   grep -q "$(days_ago 100)" "$old" || fail "deleted the third newest"
 }
 test_backup_deletes_nothing_when_it_fails() {
-  local old="$T/blobs/stvolmediabackup.db" d
+  local old="$T/blobs/stvolmediabackup.database" d
   for d in 100 200 300 400; do echo "prod-$(days_ago $d)-010000.dump"; done > "$old"
   touch "$T/fail.upload"
   run prod-backup; failed; cleaned_up
@@ -211,7 +216,7 @@ test_unknown_commands_are_refused() { run prod-restore; failed; says 'Usage'; }
 
 # --- the sanitized copy ------------------------------------------------------------------------
 COPY=prod-20261228-010000
-seed_backup() { echo "$COPY.dump" > "$T/blobs/stvolmediabackup.db"; echo dump > "$T/content/$COPY.dump"; }
+seed_backup() { echo "$COPY.dump" > "$T/blobs/stvolmediabackup.database"; echo dump > "$T/content/$COPY.dump"; }
 seed_copy() {
   # A newer one without copy.dump was never finished.
   printf '%s\n' "$COPY/copy.dump" "$COPY/files.json" "$COPY/samples/sample.pdf" "$COPY/samples/sample.docx" \
@@ -392,7 +397,7 @@ deploy() { "$ROOT/scripts/deploy-ghcr-az.sh" --skip-build "$@" > "$T/out" 2>&1 <
 
 test_prod_deploy_backs_up_first() {
   deploy --env prod; ok
-  in_order ' pg_dump ' 'blob upload .*-c db ' 'containerapp update'
+  in_order ' pg_dump ' 'blob upload .*-c database ' 'containerapp update'
 }
 test_prod_deploy_stops_without_a_backup() {
   touch "$T/fail.pg_dump"

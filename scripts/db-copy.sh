@@ -219,7 +219,7 @@ backup_setup() {
 POLICY
   az storage account management-policy create -g "$BACKUP_GROUP" --account-name "$BACKUP_ACCOUNT" \
     --policy "@$WORK/policy.json" -o none
-  for container in db sanitized uploads; do storage "$BACKUP_ACCOUNT" container create --name "$container" -o none; done
+  for container in database sanitized uploads; do storage "$BACKUP_ACCOUNT" container create --name "$container" -o none; done
   id=$(az storage account show -g "$BACKUP_GROUP" -n "$BACKUP_ACCOUNT" --query id -o tsv)
   az lock create --name keep-backups --lock-type CanNotDelete --resource "$id" --notes "Backups of prod" -o none
   say "The storage account $BACKUP_ACCOUNT is ready."
@@ -228,7 +228,7 @@ POLICY
 prod_backup() {
   local name user database
   name="prod-$(date -u +%Y%m%d-%H%M%S).dump"
-  storage "$BACKUP_ACCOUNT" container show --name db -o none # Before the dump, which takes a while
+  storage "$BACKUP_ACCOUNT" container show --name database -o none # Before the dump, which takes a while
   # From the app, because restoring a backup moves it to another database.
   database=$(az containerapp show -g "$(group prod)" -n ca-volunteer-media-prod \
     --query "properties.template.containers[0].env[?name=='DB_NAME'].value | [0]" -o tsv)
@@ -241,7 +241,7 @@ prod_backup() {
   pg pg_dump -h "$(server prod).postgres.database.azure.com" -U "$user" -d "$database" \
     -Fc --no-owner --no-acl --no-comments -f "/work/$name" || die "the dump failed"
   check_dump "$name"
-  storage "$BACKUP_ACCOUNT" blob upload -c db -n "$name" -f "$WORK/$name" --no-progress -o none
+  storage "$BACKUP_ACCOUNT" blob upload -c database -n "$name" -f "$WORK/$name" --no-progress -o none
 
   say "Copying new files..."
   list_blobs stvolunteermediaprod uploads > "$WORK/all-files"
@@ -253,11 +253,11 @@ prod_backup() {
 delete_old_backups() {
   local oldest name
   oldest=$(days_ago "$KEEP_DAYS")
-  list_blobs "$BACKUP_ACCOUNT" db prod- | sort -r | tail -n +$((KEEP_NEWEST + 1)) > "$WORK/older"
+  list_blobs "$BACKUP_ACCOUNT" database prod- | sort -r | tail -n +$((KEEP_NEWEST + 1)) > "$WORK/older"
   while IFS= read -r name; do
     [[ "$name" =~ ^prod-([0-9]{8})-[0-9]{6}\.dump$ ]] || continue
     [ "${BASH_REMATCH[1]}" -lt "$oldest" ] || continue
-    storage "$BACKUP_ACCOUNT" blob delete -c db -n "$name" -o none < /dev/null
+    storage "$BACKUP_ACCOUNT" blob delete -c database -n "$name" -o none < /dev/null
   done < "$WORK/older"
 }
 
@@ -295,13 +295,13 @@ start_scratch() {
 
 sanitized_make() {
   local backup copy port rows password file
-  backup=$(list_blobs "$BACKUP_ACCOUNT" db prod- | sort | tail -n 1)
+  backup=$(list_blobs "$BACKUP_ACCOUNT" database prod- | sort | tail -n 1)
   [ -n "$backup" ] || die "there is no backup yet. Run prod-backup first"
   copy=${backup%.dump}
   password=$(test_password)
 
   say "Restoring $backup in a throwaway database..."
-  storage "$BACKUP_ACCOUNT" blob download -c db -n "$backup" -f "$WORK/raw.dump" --no-progress -o none
+  storage "$BACKUP_ACCOUNT" blob download -c database -n "$backup" -f "$WORK/raw.dump" --no-progress -o none
   check_dump raw.dump
   start_scratch
   docker exec "$SCRATCH" pg_restore -U postgres -d sanitize_scratch --no-owner --no-acl --exit-on-error /work/raw.dump

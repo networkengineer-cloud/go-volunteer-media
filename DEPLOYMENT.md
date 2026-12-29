@@ -401,7 +401,7 @@ task prod:backup    # the database and new files
 
 | Container | What | Kept |
 | --- | --- | --- |
-| `db` | A dump of the database for each backup | 90 days, and always the newest three |
+| `database` | A dump of the database for each backup | 90 days, and always the newest three |
 | `uploads` | Photos, videos and documents | Always, also when they are deleted in prod |
 | `sanitized` | Copies for testing, without personal data | Until you delete them |
 
@@ -452,8 +452,8 @@ Run these in one terminal, outside the repository's folder, because the dump has
    ```bash
    export AZURE_STORAGE_ACCOUNT=stvolmediabackup
    export AZURE_STORAGE_KEY=$(az storage account keys list -g rg-volunteer-media-backup -n stvolmediabackup --query '[0].value' -o tsv)
-   az storage blob list -c db --query '[].name' -o tsv
-   az storage blob download -c db -n <dump> -f restore.dump
+   az storage blob list -c database --query '[].name' -o tsv
+   az storage blob download -c database -n <dump> -f restore.dump
    ```
 
 4. Create an empty database, and let this machine reach the server.
