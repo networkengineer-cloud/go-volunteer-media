@@ -274,9 +274,13 @@
 
 .nl-numbers__rows li {
   display: flex;
-  gap: 10px;
+  /* On a narrow phone the rest goes below the name, instead of breaking it up. */
+  flex-wrap: wrap;
+  gap: 2px 10px;
   align-items: center;
+  box-sizing: border-box;
   min-height: 36px;
+  padding: 4px 0;
 }
 
 .nl-numbers__rows li + li {
@@ -284,7 +288,7 @@
 }
 
 .nl-numbers__rows--rough li {
-  gap: 8px;
+  gap: 2px 8px;
   min-height: 40px;
 }
 
