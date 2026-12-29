@@ -147,13 +147,14 @@ const NewLookOnly: React.FC<{ children: React.ReactNode; otherwise?: string }> =
 // What surrounds every page: today's navigation bar, or the new look's shell.
 const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const newLook = useNewLook();
+  const { user } = useAuth();
   const { pathname, search } = useLocation();
   return (
     <>
       {newLook ? <NewLookShell /> : <Navigation />}
       <main id="main-content" role="main" className={newLook ? 'nl-main' : undefined}>
-        {/* The menus stay when a page crashes. */}
-        <CrashBoundary resetKey={pathname + search}>{children}</CrashBoundary>
+        {/* The menus stay when a page crashes. Logging out must still lead to the login page. */}
+        <CrashBoundary resetKey={`${pathname}${search} ${user?.public_id}`}>{children}</CrashBoundary>
       </main>
     </>
   );

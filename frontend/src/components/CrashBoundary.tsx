@@ -43,7 +43,7 @@ const Culprits = () => (
 
 interface Props {
   children: ReactNode;
-  // Tries again when this changes, like the address: the next page may be fine.
+  // Tries again when this changes, like the address or who is signed in.
   resetKey?: string;
 }
 
