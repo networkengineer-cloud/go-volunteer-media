@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/launchdarkly/go-sdk-common/v3/ldvalue"
 	ld "github.com/launchdarkly/go-server-sdk/v7"
 	"github.com/launchdarkly/go-server-sdk/v7/interfaces"
 	"github.com/launchdarkly/go-server-sdk/v7/ldcomponents"
@@ -38,27 +39,42 @@ func TestTargetsOnlyThePilotUser(t *testing.T) {
 	td.Update(flag(true))
 	c := newTestClient(t, td)
 
-	if !c.IsOn(MCPPilot) || !c.EnabledFor(MCPPilot, &pilot) {
+	if !c.IsOn(MCPPilot) || !c.EnabledFor(MCPPilot, &pilot, "terry") {
 		t.Error("the flag should be on, and enabled for the targeted user")
 	}
-	if c.EnabledFor(MCPPilot, &other) || c.EnabledFor(MCPPilot, nil) || c.EnabledFor(MCPPilot, &uuid.Nil) {
+	if c.EnabledFor(MCPPilot, &other, "other") || c.EnabledFor(MCPPilot, nil, "terry") || c.EnabledFor(MCPPilot, &uuid.Nil, "terry") {
 		t.Error("only the targeted user may be enabled")
 	}
 
 	// Off means off for everyone, even with a careless "off variation" of true.
 	td.Update(flag(false).OffVariation(true))
-	if c.IsOn(MCPPilot) || c.EnabledFor(MCPPilot, &pilot) {
+	if c.IsOn(MCPPilot) || c.EnabledFor(MCPPilot, &pilot, "terry") {
 		t.Error("a flag that is switched off must disable everyone at once")
+	}
+}
+
+func TestTargetsByUsername(t *testing.T) {
+	td := ldtestdata.DataSource()
+	td.Update(td.Flag(NewLook).BooleanFlag().On(true).FallthroughVariation(false).
+		IfMatch("name", ldvalue.String("terry"), ldvalue.String("sam")).ThenReturn(true))
+	c := newTestClient(t, td)
+
+	id := uuid.New()
+	if !c.EnabledFor(NewLook, &id, "terry") || !c.EnabledFor(NewLook, &id, "sam") {
+		t.Error("a rule on the name should enable the users it lists")
+	}
+	if c.EnabledFor(NewLook, &id, "other") || c.EnabledFor(NewLook, nil, "terry") {
+		t.Error("only the users in the rule may be enabled, and only with a public ID")
 	}
 }
 
 func TestFailsClosed(t *testing.T) {
 	id := uuid.New()
 	t.Setenv("LAUNCHDARKLY_SDK_KEY", " ")
-	if c := NewFromEnv(); c != nil || c.IsOn(MCPPilot) || c.EnabledFor(MCPPilot, &id) {
+	if c := NewFromEnv(); c != nil || c.IsOn(MCPPilot) || c.EnabledFor(MCPPilot, &id, "terry") {
 		t.Error("no SDK key must mean off")
 	}
-	if c := newTestClient(t, ldtestdata.DataSource()); c.IsOn(MCPPilot) || c.EnabledFor(MCPPilot, &id) {
+	if c := newTestClient(t, ldtestdata.DataSource()); c.IsOn(MCPPilot) || c.EnabledFor(MCPPilot, &id, "terry") {
 		t.Error("a flag that doesn't exist must mean off")
 	}
 }
@@ -84,10 +100,10 @@ func TestUsable_StopsTrustingOldValuesDuringAnOutage(t *testing.T) {
 }
 
 // Everything the SDK could send about a person is in the context.
-func TestContextsCarryOnlyTheKey(t *testing.T) {
+func TestContextsCarryOnlyTheKeyAndUsername(t *testing.T) {
 	id := uuid.New()
-	user, _ := json.Marshal(userContext(id))
-	if want := `{"kind":"user","key":"` + id.String() + `"}`; string(user) != want {
+	user, _ := json.Marshal(userContext(id, "terry"))
+	if want := `{"kind":"user","key":"` + id.String() + `","name":"terry"}`; string(user) != want {
 		t.Errorf("user context = %s, want %s", user, want)
 	}
 	anon, _ := json.Marshal(anonymousContext())

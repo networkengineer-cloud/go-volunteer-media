@@ -66,8 +66,8 @@ const renderPage = (search = '', id = 5) =>
     </MemoryRouter>,
   );
 const queries = () => vi.mocked(animalCommentsApi.getAll).mock.calls.map(([, id, options]) => {
-  const { limit, offset, order, tagFilter } = options!;
-  return { id, limit, offset, order, tagFilter };
+  const { limit, offset, order, tagFilter, search } = options!;
+  return { id, limit, offset, order, tagFilter, search };
 });
 
 beforeEach(() => {
@@ -137,6 +137,8 @@ describe('AnimalPage: profile', () => {
     expect(screen.getByText('Jan 2, 2025 – end date unknown')).toBeInTheDocument();
     expect(screen.getByText('Nipped a hand.')).toBeInTheDocument();
     expect(screen.getByText('June → Juniper · May 6, 2025')).toBeInTheDocument();
+    // Only there.
+    expect(screen.getAllByText(/past quarantine|quarantine history/i)).toHaveLength(1);
     expect(screen.queryByText(/Deleted notes/)).not.toBeInTheDocument();
     expect(animalCommentsApi.getDeleted).not.toHaveBeenCalled();
   });
@@ -211,80 +213,6 @@ describe('AnimalPage: bite quarantine', () => {
   });
 });
 
-describe('AnimalPage: past quarantines', () => {
-  const incident = (id: number, start: string, end: string | null, details = '') => ({
-    id, animal_id: 5, start_date: `${start}T00:00:00Z`, end_date: end && `${end}T00:00:00Z`, incident_details: details, created_at: '',
-  });
-  const withPast = (...bq_incidents: ReturnType<typeof incident>[]) => {
-    animals[1] = animal(5, 'Juniper', { arrival_date: '2026-10-26T00:00:00Z', bq_incidents });
-  };
-  const desktop = () => vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
-    ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
-
-  it('has no line for an animal without any', async () => {
-    withPast();
-    renderPage();
-    await screen.findByText('Note 1');
-    expect(screen.queryByText(/past quarantine/)).not.toBeInTheDocument();
-  });
-
-  it('counts them and names the month of the latest', async () => {
-    withPast(incident(1, '2025-03-04', '2025-03-14'), incident(2, '2026-11-03', '2026-11-13'), incident(3, '2024-01-02', null));
-    renderPage();
-    expect(await screen.findByRole('button', { name: '3 past quarantines · Nov 2026' })).toBeInTheDocument();
-  });
-
-  it('opens them in a sheet on phones, newest first', async () => {
-    withPast(incident(1, '2025-12-28', '2026-01-07'), incident(2, '2026-11-03', '2026-11-13', 'Nipped a hand.'));
-    renderPage();
-    const line = await screen.findByRole('button', { name: '2 past quarantines · Nov 2026' });
-    await userEvent.click(line);
-    const sheet = within(screen.getByRole('dialog', { name: 'Past bite quarantines' }));
-    expect(sheet.getByText('These quarantines are over. They stay here as background for handling Juniper.')).toBeInTheDocument();
-    expect(sheet.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Nov 3 – Nov 13, 202610 daysNipped a hand.',
-      'Dec 28, 2025 – Jan 7, 202610 days, during an earlier stay',
-    ]);
-    expect(sheet.getByText('The same history is under About.')).toBeInTheDocument();
-    await userEvent.click(sheet.getByText('Close'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(line).toHaveFocus();
-  });
-
-  it('counts one that was still going on at arrival with this stay', async () => {
-    withPast(incident(1, '2026-10-20', '2026-10-30'));
-    renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /past quarantine/ }));
-    expect(within(screen.getByRole('dialog')).getByRole('listitem')).toHaveTextContent(/10 days$/);
-  });
-
-  it('says when the end is not known, and when it was an earlier stay', async () => {
-    withPast(incident(1, '2026-11-03', null), incident(2, '2025-05-06', null), incident(3, '2026-11-01', '2026-11-01'), incident(4, '2026-10-30', '2026-10-31'));
-    renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /past quarantines/ }));
-    expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Nov 3, 2026 – end date unknown',
-      'Nov 1 – Nov 1, 2026Same day',
-      'Oct 30 – Oct 31, 20261 day',
-      'May 6, 2025 – end date unknownDuring an earlier stay',
-    ]);
-  });
-
-  it('opens in place on desktop, closed at first', async () => {
-    desktop();
-    withPast(incident(1, '2026-11-03', '2026-11-13'));
-    renderPage();
-    const line = await screen.findByText('1 past quarantine · Nov 2026');
-    const fold = line.closest('details')!;
-    expect(fold).not.toHaveAttribute('open');
-    await userEvent.click(line);
-    expect(fold).toHaveAttribute('open');
-    expect(within(fold).getByText('Nov 3 – Nov 13, 2026')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.queryByText(/This quarantine is over/)).not.toBeInTheDocument();
-  });
-});
-
 describe('AnimalPage: notes', () => {
   it('filters and sorts, and keeps both in the address', async () => {
     renderPage();
@@ -350,10 +278,31 @@ describe('AnimalPage: notes', () => {
     renderPage('?comment=2');
     await userEvent.click(within((await screen.findByText('Mine')).closest('article')!).getByRole('button', { name: /Edit/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete note' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByText('Mine')).not.toBeInTheDocument());
     expect(screen.getByText('Note 1')).toBeInTheDocument();
     expect(animalCommentsApi.getAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('searches once someone stops typing, and keeps it in the address', async () => {
+    renderPage('?tags=medical&comment=2');
+    await screen.findByText('Note 1');
+    const field = screen.getByRole('searchbox', { name: 'Search notes' });
+    await userEvent.type(field, 'leash walk ');
+    await waitFor(() => expect(address()).toBe('/groups/7/animals/5/view?tags=medical&q=leash+walk'));
+    await waitFor(() => expect(queries()[queries().length - 1]).toMatchObject({ offset: 0, tagFilter: 'medical', search: 'leash walk' }));
+    expect(queries().filter(({ search }) => search)).toHaveLength(1);
+    expect(field).toHaveValue('leash walk ');
+    await userEvent.clear(field);
+    await waitFor(() => expect(address()).toBe('/groups/7/animals/5/view?tags=medical'));
+  });
+
+  it('opens with the search from the address, and says when nothing matches', async () => {
+    notes = [];
+    renderPage('?q=leash');
+    expect(await screen.findByText('No notes match “leash”.')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search notes' })).toHaveValue('leash');
+    expect(queries()).toEqual([expect.objectContaining({ search: 'leash' })]);
   });
 
   it('keeps the filter while someone looks at another tab', async () => {
@@ -369,7 +318,7 @@ describe('AnimalPage: notes', () => {
     renderPage();
     await screen.findByText('Mine');
     expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
-    for (const name of ['Delete', 'History', 'Export', 'Choose scripts']) {
+    for (const name of ['History', 'Export', 'Choose scripts']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
     vi.mocked(animalCommentsApi.update).mockImplementation(() => answer({ ...notes[1], content: 'Mine, better' }));
@@ -379,6 +328,20 @@ describe('AnimalPage: notes', () => {
     await userEvent.click(sheet.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Mine, better')).toBeInTheDocument();
     expect(screen.queryByText(/It's at the top/)).not.toBeInTheDocument();
+  });
+
+  it('lets a volunteer delete their own note from its card', async () => {
+    vi.mocked(animalCommentsApi.delete).mockImplementation(() => answer({}));
+    renderPage();
+    await screen.findByText('Mine');
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' })); // the only one
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(animalCommentsApi.delete).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText('Mine')).not.toBeInTheDocument());
+    expect(animalCommentsApi.delete).toHaveBeenCalledWith(7, 5, 2);
+    expect(screen.getByText('Note 1')).toBeInTheDocument();
   });
 
   it('gives a group admin earlier versions, scripts and details', async () => {
@@ -399,7 +362,8 @@ describe('AnimalPage: notes', () => {
     renderPage();
     expect(await screen.findByText('Note 40')).toBeInTheDocument();
     expect(screen.queryByText('Note 41')).not.toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const card = (await screen.findByText('Note 1')).closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: 'Delete' }));
     expect(animalCommentsApi.delete).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByText('Note 1')).not.toBeInTheDocument());
@@ -416,7 +380,10 @@ describe('AnimalPage: logging sessions', () => {
     return sheet;
   };
   type Sheet = Awaited<ReturnType<typeof openSheet>>;
-  const time = (sheet: Sheet, label: string, value: string) => fireEvent.change(sheet.getByLabelText(label), { target: { value } });
+  const time = (sheet: Sheet, label: string, value: string) => {
+    if (sheet.getByLabelText(label).tagName === 'BUTTON') fireEvent.click(sheet.getByLabelText(label));
+    fireEvent.change(sheet.getByLabelText(label), { target: { value } });
+  };
   const sent = () => vi.mocked(animalCommentsApi.create).mock.calls.map(([, id, , , tags, metadata]) => ({ id, tags, metadata }));
 
   it('saves a session with its times, rating and escalation', async () => {
@@ -424,8 +391,7 @@ describe('AnimalPage: logging sessions', () => {
     const sheet = await openSheet();
     expect(sheet.getByText('Juniper · Dec 26')).toBeInTheDocument();
     time(sheet, 'Start', '13:10');
-    await userEvent.click(sheet.getByRole('button', { name: '45 min' }));
-    expect(sheet.getByLabelText('End')).toHaveValue('13:55');
+    time(sheet, 'End', '13:55');
     await userEvent.selectOptions(sheet.getByLabelText('Date'), 'Yesterday');
     expect(sheet.getByText('Juniper · Dec 25')).toBeInTheDocument();
     await userEvent.type(sheet.getByLabelText('Goal'), 'Lobby walk');
@@ -446,14 +412,6 @@ describe('AnimalPage: logging sessions', () => {
     const card = (await screen.findByText('Lobby walk')).closest('article')!;
     expect(card).toHaveClass('nl-note--new');
     expect(within(card).getByText(/just now/)).toBeInTheDocument();
-  });
-
-  it('counts back from the end when there is no start', async () => {
-    renderPage();
-    const sheet = await openSheet();
-    await userEvent.click(sheet.getByRole('button', { name: '30 min' }));
-    expect(sheet.getByLabelText('Start')).toHaveValue('18:30');
-    expect(sheet.getByLabelText('End')).toHaveValue('19:00');
   });
 
   it('says what is missing rather than save an empty session', async () => {
@@ -580,7 +538,7 @@ describe('AnimalPage: logging sessions', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Biscuit/ }));
     const sheet = within(screen.getByRole('dialog', { name: 'Log a session' }));
     expect(await sheet.findByText('Biscuit · Dec 25')).toBeInTheDocument();
-    expect(sheet.getByLabelText('Start')).toHaveValue('');
+    expect(sheet.getByRole('button', { name: 'Start Set time' })).toBeInTheDocument();
     expect(sheet.queryByText(/When Juniper's ended/)).not.toBeInTheDocument();
     await userEvent.type(sheet.getByLabelText('Goal'), 'Before the bite');
     await userEvent.click(sheet.getByRole('button', { name: 'Save session' }));
@@ -618,7 +576,8 @@ describe('AnimalPage: logging sessions', () => {
     await logSession('13:50');
     await userEvent.click(within(screen.getByText('Lobby walk').closest('article')!).getByRole('button', { name: /Edit/ }));
     const sheet = within(screen.getByRole('dialog', { name: 'Edit note' }));
-    fireEvent.change(await sheet.findByLabelText('End'), { target: { value: '14:05' } });
+    await waitFor(() => expect(sheet.getByLabelText('End')).toHaveValue('13:50'));
+    fireEvent.change(sheet.getByLabelText('End'), { target: { value: '14:05' } });
     await userEvent.click(sheet.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await startOfNext()).toBe('14:05');
@@ -630,7 +589,7 @@ describe('AnimalPage: logging sessions', () => {
     await logSession('13:50');
     await userEvent.click(within(screen.getByText('Lobby walk').closest('article')!).getByRole('button', { name: /Edit/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete note' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByText('Lobby walk')).not.toBeInTheDocument());
     expect(screen.queryByText('Log another animal?')).not.toBeInTheDocument();
     expect(screen.queryByText(/saved for Juniper/)).not.toBeInTheDocument();

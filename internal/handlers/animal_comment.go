@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/networkengineer-cloud/go-volunteer-media/internal/authz"
@@ -250,6 +251,26 @@ func applyTagFilter(query *gorm.DB, tagNames []string) *gorm.DB {
 		Group("animal_comments.id")
 }
 
+// noteTextSQL is a note's text in lower case, without the labels that the session
+// form puts in it (useSessionForm.ts). Every session has those, so a search for
+// "session" would match them all.
+const noteTextSQL = `LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(animal_comments.content,
+	'**Session Goal:**', ''), '**Session Outcome:**', ''), '**Behavior:**', ''), '**Medical:**', ''), '**Other Notes:**', ''))`
+
+// maxNoteSearchWords keeps a pasted text from becoming a huge query.
+const maxNoteSearchWords = 10
+
+// applyNoteSearch leaves the notes that have every word of search in their text.
+// It goes by parts of words and not by the full-text index, as the list changes
+// while someone types.
+func applyNoteSearch(query *gorm.DB, search string) *gorm.DB {
+	words := strings.Fields(strings.ToLower(search))
+	for _, word := range words[:min(len(words), maxNoteSearchWords)] {
+		query = query.Where(noteTextSQL+` LIKE ? ESCAPE '\'`, "%"+escapeSQLWildcards(word)+"%")
+	}
+	return query
+}
+
 // GetAnimalComments returns comments for an animal with pagination support
 func GetAnimalComments(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -303,6 +324,7 @@ func GetAnimalComments(db *gorm.DB) gin.HandlerFunc {
 		if tagFilter != "" {
 			query = applyTagFilter(query, splitAndTrim(tagFilter))
 		}
+		query = applyNoteSearch(query, c.Query("q"))
 
 		// Get total count
 		var total int64
@@ -310,6 +332,7 @@ func GetAnimalComments(db *gorm.DB) gin.HandlerFunc {
 		if tagFilter != "" {
 			countQuery = applyTagFilter(countQuery, splitAndTrim(tagFilter))
 		}
+		countQuery = applyNoteSearch(countQuery, c.Query("q"))
 		if err := countQuery.Count(&total).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count comments"})
 			return

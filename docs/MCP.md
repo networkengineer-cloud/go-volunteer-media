@@ -53,24 +53,26 @@ There are no tools that change anything. Dates mean the shelter's calendar day.
 ## Setup
 
 Do this once per environment. Dev and prod have separate SDK keys and separate
-user IDs.
+users.
 
-1. **Find your `public_id`.** Log in to the portal in that environment, open the
-   browser's developer tools, go to *Network*, reload, and click the request
-   named `me`. Copy `public_id` from the response. It is different in dev and
-   prod, and changes if the database is re-seeded.
-2. **Create the flag in LaunchDarkly.** Make a boolean flag with the key
-   `mcp-pilot`. In the environment, add an individual target for the context
-   kind `user` whose key is your `public_id`, serving **true**. Set the default
-   rule to **false**. Turn targeting **on**.
-3. **Copy the SDK key.** In LaunchDarkly's settings for that environment, copy
+1. **Create the flag in LaunchDarkly.** Make a boolean flag with the key
+   `mcp-pilot`. In the environment, add a rule for the context kind `user`:
+   attribute `name`, *is one of*, your username, serving **true**. Set the
+   default rule to **false**. Turn targeting **on**. Copy the username from the
+   portal's Users page: upper and lower case have to match.
+   A rule follows the username, not the person. When an admin changes the
+   username of someone in the rule, change it there too: the old name is free
+   for another account. To follow the person, add an individual target with
+   their `public_id` as the key instead.
+   LaunchDarkly lists people it has seen by username, with that key.
+2. **Copy the SDK key.** In LaunchDarkly's settings for that environment, copy
    the **server-side SDK key** (it starts with `sdk-`).
-4. **Give the app the key.** In the environment's HCP Terraform workspace, add a
+3. **Give the app the key.** In the environment's HCP Terraform workspace, add a
    Terraform variable `launchdarkly_sdk_key` with the key as its value and mark
    it *Sensitive*. Then run a Terraform plan and apply for that environment;
    `scripts/deploy-ghcr-az.sh` only changes the image and doesn't add the key.
    Outside Terraform, set the environment variable `LAUNCHDARKLY_SDK_KEY`.
-5. **Check it.** `curl -i -X POST https://www.myhaws.org/mcp` should answer 401.
+4. **Check it.** `curl -i -X POST https://www.myhaws.org/mcp` should answer 401.
    A 404 means the flag is off or the app can't reach LaunchDarkly. If curl
    works but Claude can't connect, look in Cloudflare's security events: claude.ai
    calls from Anthropic's servers, which bot protection may block. Allow `/mcp`,
@@ -102,7 +104,7 @@ Then run `/mcp` in Claude Code and pick `myhaws` to sign in.
 ## Turn it off
 
 - **For everyone:** turn the flag off in LaunchDarkly. The next call is a 404.
-- **For one person:** remove their target.
+- **For one person:** take them out of the rule, or remove their target.
 - **One connection:** remove the connector in Claude. That deletes Claude's copy
   of the tokens. An unused connection lapses after 30 days. To end it on the
   server at once, turn the flag off or delete the connection's row from
@@ -127,8 +129,8 @@ So a flag you turn off during an outage can look on for that long.
   Only hashes are stored (`mcp_grants`, `mcp_tokens`).
 - MCP tokens don't work on the REST API, and app logins and API tokens don't
   work on `/mcp`.
-- LaunchDarkly receives your `public_id`, or the word `anonymous` before
-  sign-in. It never gets a numeric ID, name or email.
+- LaunchDarkly receives your `public_id` and username, or the word `anonymous`
+  before sign-in. It never gets a numeric ID, real name or email.
 - Every tool call is logged as the audit event `mcp_tool_call` with the user's
   ID, tool, time and whether it worked, never what was asked or returned.
 

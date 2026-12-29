@@ -5,6 +5,7 @@ import { useShelterTimeZone } from '../../../hooks/useShelterTimeZone';
 import { addDays, timeInZone, todayInZone } from '../../../utils/shelterTime';
 import { length, minutesBetween, shiftTime, shortDate } from '../noteTime';
 import { RATINGS } from '../ratings';
+import TimeField from './TimeField';
 import './SessionForm.css';
 
 export interface SessionFormHandle {
@@ -37,7 +38,7 @@ interface SessionFormProps extends Omit<SessionFormOptions, 'keepUnsent'> {
   ref: React.Ref<SessionFormHandle>;
 }
 
-const LENGTHS = [[30, '30 min'], [45, '45 min'], [60, '1 hr']] as const;
+const USUAL_LENGTH = 30;
 const LONG_SESSION = 4 * 60;
 
 interface TextFieldProps {
@@ -139,16 +140,14 @@ const SessionForm: React.FC<SessionFormProps> = ({
     if (mode !== 'quick' && options.hasPhotos) problem += ' For just photos, send a quick note instead.';
   }
 
-  const setLength = (minutes: number) => {
-    if (start) {
-      form.setSessionEndTime(shiftTime(start, minutes));
-    } else {
-      const until = end || timeInZone(timeZone);
-      form.setSessionEndTime(until);
-      form.setSessionStartTime(shiftTime(until, -minutes));
-    }
+  // To the last five minutes, as people would say it.
+  const justNow = () => {
+    const now = timeInZone(timeZone);
+    return shiftTime(now, -(Number(now.slice(3)) % 5));
   };
-  const minutes = start && end ? minutesBetween(start, end) : undefined;
+  // Shows a slip like PM for AM at a glance.
+  const lasted = start && end ? length(start, end) : '';
+  const isLong = lasted !== '' && minutesBetween(start, end) > LONG_SESSION;
   const showDateInput = otherDay || (sessionDate !== today && sessionDate !== yesterday);
 
   const dateField = {
@@ -188,29 +187,21 @@ const SessionForm: React.FC<SessionFormProps> = ({
             </select>
           )}
         </div>
-        <div className="nl-field">
-          <label htmlFor={`${fieldId}-start`} className="nl-field__label">Start</label>
-          <input
-            id={`${fieldId}-start`}
-            className="nl-field__input"
-            type="time"
-            value={start}
-            disabled={submitting}
-            onChange={(e) => form.setSessionStartTime(e.target.value)}
-          />
-          {startHint && start === options.opening?.startTime && <p className="nl-field__hint">{startHint}</p>}
-        </div>
-        <div className="nl-field">
-          <label htmlFor={`${fieldId}-end`} className="nl-field__label">End</label>
-          <input
-            id={`${fieldId}-end`}
-            className="nl-field__input"
-            type="time"
-            value={end}
-            disabled={submitting}
-            onChange={(e) => form.setSessionEndTime(e.target.value)}
-          />
-        </div>
+        <TimeField
+          label="Start"
+          value={start}
+          onChange={form.setSessionStartTime}
+          suggest={() => shiftTime(end || justNow(), -USUAL_LENGTH)}
+          hint={start === options.opening?.startTime ? startHint : undefined}
+          disabled={submitting}
+        />
+        <TimeField
+          label="End"
+          value={end}
+          onChange={form.setSessionEndTime}
+          suggest={() => (start ? shiftTime(start, USUAL_LENGTH) : justNow())}
+          disabled={submitting}
+        />
       </div>
 
       {error === 'date' && isTooLate ? (
@@ -224,32 +215,9 @@ const SessionForm: React.FC<SessionFormProps> = ({
         </p>
       )}
 
-      <div className="nl-length" role="group" aria-label="Length">
-        <span className="nl-field__hint" aria-hidden="true">Length</span>
-        {LENGTHS.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className="nl-chip"
-            aria-pressed={minutes === value}
-            disabled={submitting}
-            onClick={() => setLength(value)}
-          >
-            {label}
-          </button>
-        ))}
-        <button
-          type="button"
-          className="nl-chip"
-          disabled={submitting}
-          onClick={() => form.setSessionEndTime(timeInZone(timeZone))}
-        >
-          Ends now
-        </button>
-      </div>
-      {minutes !== undefined && minutes > LONG_SESSION && (
-        <p className="nl-field__hint" role="status">That's {length(start, end)}. Check the times.</p>
-      )}
+      <p className="nl-field__hint nl-note-form__length" role="status">
+        {isLong ? `That's ${lasted}. Check the times.` : lasted}
+      </p>
 
       <TextField
         label="Goal"

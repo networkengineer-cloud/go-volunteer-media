@@ -5,8 +5,10 @@
 // Everything fails closed: no SDK key, no connection to LaunchDarkly, a
 // missing flag or an evaluation error all mean "off".
 //
-// LaunchDarkly only ever receives User.PublicID, or the fixed key "anonymous"
-// when nobody is signed in: never the numeric ID, a name or an email.
+// LaunchDarkly only ever receives User.PublicID and the username, or the fixed
+// key "anonymous" when nobody is signed in: never the numeric ID, a real name or
+// an email. The ID is the key, because an admin can change someone's username.
+// The username is there to recognize people by, and to target them with.
 package featureflag
 
 import (
@@ -91,11 +93,11 @@ func (c *Client) IsOn(flag string) bool {
 
 // EnabledFor reports whether the flag is on and serves true to this user.
 // A user without a public ID is never enabled.
-func (c *Client) EnabledFor(flag string, publicID *uuid.UUID) bool {
+func (c *Client) EnabledFor(flag string, publicID *uuid.UUID, username string) bool {
 	if publicID == nil || *publicID == uuid.Nil {
 		return false
 	}
-	value, on := c.evaluate(flag, userContext(*publicID))
+	value, on := c.evaluate(flag, userContext(*publicID, username))
 	return on && value
 }
 
@@ -103,8 +105,10 @@ func anonymousContext() ldcontext.Context {
 	return ldcontext.NewBuilder("anonymous").Anonymous(true).Build()
 }
 
-func userContext(publicID uuid.UUID) ldcontext.Context {
-	return ldcontext.New(publicID.String())
+// userContext has the username as its "name", which is what LaunchDarkly's
+// dashboard shows people by.
+func userContext(publicID uuid.UUID, username string) ldcontext.Context {
+	return ldcontext.NewBuilder(publicID.String()).Name(username).Build()
 }
 
 // evaluate returns the flag's value and whether its targeting is on. The value

@@ -42,7 +42,7 @@ import (
 // Flags is the part of featureflag.Client this package needs.
 type Flags interface {
 	IsOn(flag string) bool
-	EnabledFor(flag string, publicID *uuid.UUID) bool
+	EnabledFor(flag string, publicID *uuid.UUID, username string) bool
 }
 
 // Server holds the MCP endpoint and its OAuth authorization server.
@@ -183,7 +183,7 @@ func (s *Server) loadUser(ctx context.Context, id uint) (*models.User, error) {
 }
 
 func (s *Server) isPilot(user *models.User) bool {
-	return s.flags.EnabledFor(featureflag.MCPPilot, user.PublicID)
+	return s.flags.EnabledFor(featureflag.MCPPilot, user.PublicID, user.Username)
 }
 
 const userKey = "user"

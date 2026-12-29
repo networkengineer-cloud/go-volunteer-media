@@ -217,7 +217,7 @@ func Login(db *gorm.DB) gin.HandlerFunc {
 
 // UserFlags is the part of featureflag.Client the handlers need.
 type UserFlags interface {
-	EnabledFor(flag string, publicID *uuid.UUID) bool
+	EnabledFor(flag string, publicID *uuid.UUID, username string) bool
 }
 
 // GetCurrentUser returns the current authenticated user
@@ -265,7 +265,7 @@ func GetCurrentUser(db *gorm.DB, flags UserFlags) gin.HandlerFunc {
 			"created_at":                  user.CreatedAt,
 			"updated_at":                  user.UpdatedAt,
 			"last_login":                  user.LastLogin,
-			"new_look_available":          flags.EnabledFor(featureflag.NewLook, user.PublicID),
+			"new_look_available":          flags.EnabledFor(featureflag.NewLook, user.PublicID, user.Username),
 		}
 
 		c.JSON(http.StatusOK, response)

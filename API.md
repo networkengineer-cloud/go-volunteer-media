@@ -69,6 +69,23 @@ Permanently deletes a video and its Azure blobs. Only the uploader or a site adm
 
 ## Animal Notes
 
+### List an animal's notes
+
+```
+GET /api/groups/:id/animals/:animalId/comments
+```
+
+Requires group membership.
+
+| Query | Notes |
+|-------|-------|
+| `limit`, `offset` | A page of at most 100, 10 unless given |
+| `order` | `desc` (newest first, the default) or `asc` |
+| `tags` | Comma-separated tag names; notes with any of them |
+| `q` | Words to search for; notes with all of them in their text, in any case, also as part of a word |
+
+**Response** `200 OK` with `comments`, `total` (all that match), `limit`, `offset` and `hasMore`.
+
 ### Create or edit a note
 
 ```

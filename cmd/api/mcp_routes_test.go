@@ -19,8 +19,8 @@ import (
 
 type fakeFlags bool
 
-func (f fakeFlags) IsOn(string) bool                   { return bool(f) }
-func (f fakeFlags) EnabledFor(string, *uuid.UUID) bool { return bool(f) }
+func (f fakeFlags) IsOn(string) bool                           { return bool(f) }
+func (f fakeFlags) EnabledFor(string, *uuid.UUID, string) bool { return bool(f) }
 
 func registerTestMCPRoutes(t *testing.T, router *gin.Engine, on bool) {
 	t.Helper()

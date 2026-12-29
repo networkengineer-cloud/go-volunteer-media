@@ -53,8 +53,11 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       try {
         await page.goto(`/groups/${group}/animals/${first.id}/view`);
         await page.getByRole('button', { name: 'Log a session' }).click();
+        await sheet.getByRole('button', { name: 'Start Set time' }).click();
         await sheet.getByLabel('Start').fill('09:10');
-        await sheet.getByRole('button', { name: '45 min' }).click();
+        await sheet.getByRole('button', { name: 'End Set time' }).click();
+        await sheet.getByLabel('End').fill('09:55');
+        await expect(sheet.getByText('45 min', { exact: true })).toBeVisible();
         await sheet.getByLabel('Goal').fill(goal);
         await sheet.getByText('Great', { exact: true }).click();
         await sheet.getByRole('button', { name: 'Save session' }).click();
@@ -62,6 +65,12 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
         await expect(page.getByText(`Session saved for ${first.name}. It's at the top of the notes.`)).toBeVisible();
         await expect(notes.first()).toContainText(goal);
         await expect(notes.first()).toContainText('9:10 – 9:55 AM (45 min) · just now');
+        await expect(page).toHaveURL(new RegExp(`/animals/${first.id}/view$`));
+
+        await page.getByRole('searchbox', { name: 'Search notes' }).fill(goal.toUpperCase());
+        await expect(notes).toHaveCount(1);
+        await expect(notes.first()).toContainText(goal);
+        await page.getByRole('searchbox', { name: 'Search notes' }).fill('');
         await expect(page).toHaveURL(new RegExp(`/animals/${first.id}/view$`));
 
         await page.getByRole('list', { name: 'Animals' }).getByRole('button', { name: second.name, exact: true }).click();

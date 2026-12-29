@@ -52,7 +52,7 @@ dropping is not automatic.
 | `shelterclock` | "What day is it at the shelter": the `shelter_timezone` site setting (fallback `SHELTER_TIMEZONE`, else America/Chicago). |
 | `storage` | `storageProvider` abstraction: `postgres` (default) or `azure` blob. See the `image-upload` skill. |
 | `mcpserver` | Read-only MCP server at `/mcp` with its own OAuth sign-in, so Claude can read the portal as a pilot user. See `docs/MCP.md`. |
-| `featureflag` | Per-user flags from LaunchDarkly. Fails closed; sends only `User.PublicID`. |
+| `featureflag` | Per-user flags from LaunchDarkly. Fails closed; sends only `User.PublicID` (the key) and the username (`name`). |
 | `email` | Provider abstraction: Resend or SMTP. No-ops cleanly when unconfigured. |
 | `groupme` | Outbound GroupMe bot posts for announcements/coverage requests. |
 | `embedding` | Voyage embeddings + a background reconciliation sweep that backfills missing vectors. |
