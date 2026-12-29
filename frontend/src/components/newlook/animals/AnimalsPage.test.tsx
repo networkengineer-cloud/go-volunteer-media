@@ -65,7 +65,7 @@ describe('AnimalsPage', () => {
   ])('shows the days at the shelter as chosen in My settings: %s, %s', async (chosen, status) => {
     me.show_length_of_stay = chosen;
     getAll.mockImplementation(() => answer([animal(1, 'Rex', status, { breed: 'Shepherd mix', arrival_date: '2026-01-02T00:00:00Z' })]));
-    renderPage(`?view=animals&status=${status}`);
+    renderPage(`&status=${status}`);
     await shows('Rex');
     const row = screen.getByRole('listitem');
     expect(row).toHaveTextContent('Shepherd mix');
