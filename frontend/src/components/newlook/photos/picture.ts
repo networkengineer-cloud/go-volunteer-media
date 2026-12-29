@@ -37,6 +37,14 @@ const isWhole = (area: Area) => area.width > 99.5 && area.height > 99.5;
 export const isCropped = ({ area }: Edits) => area !== undefined && !isWhole(area);
 export const isEdited = (edits: Edits) => edits.turns !== 0 || edits.flipped || isCropped(edits);
 
+const WHOLE: Area = { x: 0, y: 0, width: 100, height: 100 };
+const SIDES = ['x', 'y', 'width', 'height'] as const;
+
+// Whether both give the same picture. The editor reports the area a little off.
+export const isSameEdit = (a: Edits, b: Edits) =>
+  a.turns === b.turns && a.flipped === b.flipped
+  && SIDES.every((side) => Math.abs((a.area ?? WHOLE)[side] - (b.area ?? WHOLE)[side]) < 0.5);
+
 // A quarter turn to the left, as it looks. What was cut off comes back.
 export const rotated = ({ turns, flipped, shape }: Edits): Edits =>
   ({ turns: (turns + (flipped ? 1 : 3)) % 4, flipped, shape });
@@ -64,7 +72,7 @@ export async function makePicture(source: Blob, edits: Edits = NO_EDITS): Promis
   const onItsSide = edits.turns % 2 === 1;
   const fullWidth = onItsSide ? naturalHeight : naturalWidth;
   const fullHeight = onItsSide ? naturalWidth : naturalHeight;
-  const area = edits.area && isCropped(edits) ? edits.area : { x: 0, y: 0, width: 100, height: 100 };
+  const area = edits.area && isCropped(edits) ? edits.area : WHOLE;
   const cropWidth = (fullWidth * area.width) / 100;
   const cropHeight = (fullHeight * area.height) / 100;
   const scale = Math.min(1, MAX_SIDE / Math.max(cropWidth, cropHeight));

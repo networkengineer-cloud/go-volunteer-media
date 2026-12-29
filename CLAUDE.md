@@ -144,6 +144,7 @@ before touching authorization.
   without the rest. After an answer that got lost, `findOut` looks what the server has
   before anything is sent again. A change of scripts is applied to a fresh copy, because the
   server replaces the whole set.
+  A photo that was just added there can be edited in `photos/EditPhotoSheet`, always from its original.
   `photos/PhotosView` is that page's Photos tab, at the address of today's
   `PhotoGallery`, which picks between the two looks. Every new photo goes through
   `photos/picture.ts`, which turns it upright and shrinks it in the browser: the

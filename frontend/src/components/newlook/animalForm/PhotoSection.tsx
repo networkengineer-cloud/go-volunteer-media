@@ -1,6 +1,9 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { animalsApi } from '../../../api/client';
 import { CameraIcon } from '../icons';
+import EditPhotoSheet from '../photos/EditPhotoSheet';
+import { NO_EDITS } from '../photos/picture';
+import type { Edits } from '../photos/picture';
 import PickPhotoSheet from '../photos/PickPhotoSheet';
 import { PICTURE_MAX_MB, PICTURE_TYPES, usePictureUpload } from '../photos/usePictureUpload';
 import Section from './Section';
@@ -20,12 +23,20 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
   const send = usePictureUpload(animalsApi.uploadImage);
   const inputRef = useRef<HTMLInputElement>(null);
   const [picking, setPicking] = useState(false);
+  // The original of the one that was added here, so that editing it again
+  // doesn't start from a cropped one.
+  const [added, setAdded] = useState<{ file: File; edits: Edits; url: string } | null>(null);
+  const [editing, setEditing] = useState(false);
 
-  const upload = async (file: File) => {
+  const upload = async (file: File, edits: Edits = NO_EDITS) => {
     onUploading(true);
-    const url = await send(file);
-    if (url) onChange(url);
+    const url = await send(file, edits);
+    if (url) {
+      setAdded({ file, edits, url });
+      onChange(url);
+    }
     onUploading(false);
+    return url !== undefined;
   };
 
   // The ones on the animal's photos page.
@@ -59,6 +70,9 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
             <CameraIcon />
             {uploading ? 'Adding photo…' : imageUrl ? 'Change photo' : 'Take or pick a photo'}
           </button>
+          {added && added.url === imageUrl && (
+            <button type="button" className="nl-button" disabled={uploading} onClick={() => setEditing(true)}>Edit photo</button>
+          )}
           {animalId !== undefined && (
             <button type="button" className="nl-button" disabled={uploading} onClick={() => setPicking(true)}>
               Pick from {name}'s photos
@@ -78,6 +92,14 @@ const PhotoSection: React.FC<PhotoSectionProps> = ({ groupId, animalId, name, im
             setPicking(false);
           }}
           onClose={() => setPicking(false)}
+        />
+      )}
+      {editing && added && (
+        <EditPhotoSheet
+          file={added.file}
+          edits={added.edits}
+          onDone={(edits) => upload(added.file, edits)}
+          onClose={() => setEditing(false)}
         />
       )}
     </Section>
