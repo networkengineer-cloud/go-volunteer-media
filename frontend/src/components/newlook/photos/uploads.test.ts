@@ -42,7 +42,7 @@ beforeEach(async () => {
         fail: (error = new Error('offline')) => reject(error),
       });
     }));
-  api.setProfilePicture.mockImplementation((_g, _a, id) => Promise.resolve({ data: { id, is_profile_picture: true } }));
+  api.setProfilePicture.mockImplementation((_g, _a, id) => Promise.resolve({ data: { message: 'Updated', image: { id, is_profile_picture: true } } }));
   kept.keepPhoto.mockResolvedValue(true);
   kept.forgetPhoto.mockResolvedValue(undefined);
   kept.holdPhoto.mockResolvedValue(() => {});

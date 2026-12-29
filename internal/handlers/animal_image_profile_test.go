@@ -118,6 +118,15 @@ func TestSetAnimalProfilePictureGroupScoped(t *testing.T) {
 			isAdmin:        false,
 			expectedStatus: http.StatusOK,
 			checkResult: func(t *testing.T, w *httptest.ResponseRecorder, db *gorm.DB) {
+				// The frontend shows the image from this answer
+				var response struct {
+					Image models.AnimalImage `json:"image"`
+				}
+				assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+				assert.Equal(t, image2.ID, response.Image.ID)
+				assert.True(t, response.Image.IsProfilePicture)
+				assert.False(t, response.Image.CreatedAt.IsZero())
+
 				// Verify the image is now the profile picture
 				var updatedImage models.AnimalImage
 				err := db.First(&updatedImage, image2.ID).Error

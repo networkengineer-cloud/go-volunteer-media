@@ -1004,7 +1004,7 @@ export const animalsApi = {
   getDeletedImages: (groupId: number) =>
     api.get<{ data: AnimalImage[] }>('/admin/groups/' + groupId + '/deleted-images'),
   setProfilePicture: (groupId: number, animalId: number, imageId: number) =>
-    api.put<AnimalImage>(`/groups/${groupId}/animals/${animalId}/images/${imageId}/set-profile`),
+    api.put<{ message: string; image: AnimalImage }>(`/groups/${groupId}/animals/${animalId}/images/${imageId}/set-profile`),
   // Protocol document API
   uploadProtocolDocument: (groupId: number, animalId: number, file: File) => {
     const formData = new FormData();
