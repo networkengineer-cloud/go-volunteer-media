@@ -162,6 +162,18 @@ describe('NumbersRow', () => {
     expect(screen.getByRole('link')).toHaveAttribute('href', '/groups/7/animals/numbers');
   });
 
+  it('counts only animals without a session in the last 14 days, not ones that came back since', async () => {
+    const last_logged = [
+      { id: 1, name: 'Never', date: null, none_lately: true },
+      { id: 2, name: 'Long ago', date: '2026-12-13', none_lately: true },
+      { id: 3, name: 'Edge', date: '2026-12-14', none_lately: false },
+      { id: 4, name: 'Came back', date: '2026-12-25', none_lately: true },
+    ];
+    getNumbers.mockImplementation(() => answer({ ...numbers, sessions: { ...numbers.sessions, rough_week: [], last_logged } }));
+    renderRow();
+    await vi.waitFor(() => expect(screen.getByRole('link')).toHaveTextContent('Numbers2 with no session logged in 2 weeks'));
+  });
+
   it('still leads there when they fail to load', async () => {
     getNumbers.mockImplementation(() => Promise.reject(new Error('offline')));
     renderRow();

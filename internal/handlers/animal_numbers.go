@@ -207,7 +207,7 @@ func countAnimals(animals []models.Animal, today time.Time, loc *time.Location) 
 		byStatus[a.Status]++
 		if a.Status == "bite_quarantine" {
 			counts.InQuarantine = append(counts.InQuarantine, quarantinedAnimal{
-				ID: a.ID, Name: a.Name, EndDate: quarantineEnd(a, loc), ApprovalStatus: a.QuarantineApprovalStatus,
+				ID: a.ID, Name: a.Name, EndDate: quarantineEnd(a), ApprovalStatus: a.QuarantineApprovalStatus,
 			})
 		}
 		if a.ArrivalDate != nil {
@@ -222,7 +222,10 @@ func countAnimals(animals []models.Animal, today time.Time, loc *time.Location) 
 	return counts
 }
 
-func quarantineEnd(a models.Animal, loc *time.Location) *string {
+// quarantineEnd is the UTC date, as on the animal's card and everywhere else in
+// the app. Some older quarantines have a time of day, and at the shelter that
+// can be the evening before, which would end them a day early.
+func quarantineEnd(a models.Animal) *string {
 	end := a.QuarantineEndDate
 	if end == nil {
 		end = models.ComputeQuarantineEndDate(a.QuarantineStartDate)
@@ -230,7 +233,7 @@ func quarantineEnd(a models.Animal, loc *time.Location) *string {
 	if end == nil {
 		return nil
 	}
-	date := shelterclock.StoredDate(*end, loc).Format(isoDate)
+	date := end.UTC().Format(isoDate)
 	return &date
 }
 

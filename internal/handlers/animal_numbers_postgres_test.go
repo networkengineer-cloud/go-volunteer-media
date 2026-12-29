@@ -161,6 +161,23 @@ func TestAnimalNumbers_RightNow(t *testing.T) {
 	assert.Equal(t, 2, n.Animals.ArrivedThisMonth)
 }
 
+// Quarantines used to start at the time of day they were entered. Theirs must end
+// on the date the animal's card shows, not on the evening before in Chicago.
+func TestAnimalNumbers_QuarantineStartedInTheEvening(t *testing.T) {
+	f := newNumbersFixture(t)
+	start := time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC) // 9 PM on Dec 16
+	f.animal("Computed", "bite_quarantine", func(a *models.Animal) { a.QuarantineStartDate = &start })
+	f.animal("Stored", "bite_quarantine", func(a *models.Animal) {
+		a.QuarantineStartDate, a.QuarantineEndDate = &start, models.ComputeQuarantineEndDate(&start)
+	})
+
+	n, _ := f.numbers()
+	require.Len(t, n.Animals.InQuarantine, 2)
+	for _, a := range n.Animals.InQuarantine {
+		assert.Equal(t, "2026-12-28", *a.EndDate, a.Name)
+	}
+}
+
 func TestAnimalNumbers_NothingAboutArchivedAnimals(t *testing.T) {
 	f := newNumbersFixture(t)
 	require.NoError(t, f.tx.Model(&f.user).Update("show_length_of_stay", true).Error)

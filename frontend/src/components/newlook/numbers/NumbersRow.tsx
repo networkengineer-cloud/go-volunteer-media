@@ -3,15 +3,18 @@ import { Link } from 'react-router-dom';
 import { animalsApi } from '../../../api/client';
 import type { AnimalNumbers } from '../../../api/client';
 import { numbersPath } from '../../../utils/groupView';
+import { addDays } from '../../../utils/shelterTime';
 import { ForwardIcon, NumbersIcon } from '../icons';
 import { useLoad } from '../useLoad';
 import { days } from './words';
 import './Numbers.css';
 
-function summary({ sessions, length_of_stay }: AnimalNumbers): string {
+function summary({ as_of, sessions, length_of_stay }: AnimalNumbers): string {
   const average = length_of_stay?.average_days ?? null;
   const rough = sessions.rough_week.length;
-  const without = sessions.last_logged.filter(({ none_lately }) => none_lately).length;
+  // Not none_lately: that is also true for an animal that came back after a recent session.
+  const twoWeeks = addDays(as_of, -13); // Today is one of the 14 days.
+  const without = sessions.last_logged.filter(({ date }) => date === null || date < twoWeeks).length;
   const parts = [
     average !== null && `Average stay ${days(average)}`,
     rough > 0 && `${rough} had a rough week`,
