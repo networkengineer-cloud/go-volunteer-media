@@ -113,7 +113,7 @@ beforeEach(() => {
     }));
   vi.mocked(animalsApi.setProfilePicture).mockImplementation((_, __, id) => {
     images = images.map((i) => ({ ...i, is_profile_picture: i.id === id }));
-    return answer(images.find((i) => i.id === id)!);
+    return answer({ message: 'Updated', image: images.find((i) => i.id === id)! });
   });
   vi.mocked(animalsApi.deleteImage).mockImplementation((_, __, id) => {
     images = images.filter((i) => i.id !== id);
@@ -265,6 +265,21 @@ describe('PhotosView: adding', () => {
     await click('Add a new main photo');
     await userEvent.upload(screen.getByLabelText('Photos to add'), file());
     expect(screen.getByRole('switch', { name: /main photo/ })).toBeChecked();
+  });
+
+  it('uploads an edited copy of the main photo, which becomes the main one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['x']) })));
+    renderView('?photo=1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await click('Upload copy');
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    await answerUpload('succeed');
+    expect(await screen.findByText('Photo added to Juniper.')).toBeInTheDocument();
+    expect(animalsApi.setProfilePicture).toHaveBeenCalledWith(7, 5, 15);
+    expect(await within(tiles()).findByRole('button', { name: /^Fresh ?Main ?New$/ })).toBeInTheDocument();
+    expect(within(tiles()).getByRole('button', { name: 'Photo 1' })).toBeInTheDocument();
   });
 
   it('can try a failed one again', async () => {

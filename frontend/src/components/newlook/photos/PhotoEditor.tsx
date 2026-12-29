@@ -129,7 +129,10 @@ export const CropStage: React.FC<CropStageProps> = ({ source, edits, onArea }) =
   }
 
   const reportArea = useCallback((area: Area) => onArea(area), [onArea]);
-  const zoomBy = (factor: number) => setZoom((now) => between(1, now * factor, MAX_ZOOM));
+  // The frame fills the stage again when a crop is opened again, so a small one
+  // needs more zoom than it was made with. With less, it would become larger.
+  const maxZoom = start ? Math.max(MAX_ZOOM, 100 / Math.min(start.width, start.height)) : MAX_ZOOM;
+  const zoomBy = (factor: number) => setZoom((now) => between(1, now * factor, maxZoom));
   const aspect = turned && (shape === 'free' ? freeAspect ?? startAspect ?? turned.aspect : ASPECTS[shape] ?? turned.aspect);
 
   return (
@@ -147,7 +150,7 @@ export const CropStage: React.FC<CropStageProps> = ({ source, edits, onArea }) =
             image={turned.url}
             crop={crop}
             zoom={zoom}
-            maxZoom={MAX_ZOOM}
+            maxZoom={maxZoom}
             aspect={aspect}
             cropSize={shape === 'free' ? box : undefined}
             onCropChange={setCrop}

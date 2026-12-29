@@ -1,6 +1,6 @@
 import { useToast } from '../../../hooks/useToast';
 import { makePicture } from './picture';
-import type { Picture } from './picture';
+import type { Edits, Picture } from './picture';
 import { whyNot } from './uploads';
 
 export const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -13,7 +13,7 @@ type Send = (file: File, options: { timeout: number }) => Promise<{ data: { url:
 // or nothing after telling what went wrong.
 export function usePictureUpload(send: Send) {
   const toast = useToast();
-  return async (file: File): Promise<string | undefined> => {
+  return async (file: File, edits?: Edits): Promise<string | undefined> => {
     if (!PICTURE_TYPES.includes(file.type)) {
       toast.showError('That file type is not supported. Pick a JPG, PNG, GIF or WebP.');
       return;
@@ -24,7 +24,7 @@ export function usePictureUpload(send: Send) {
     }
     let picture: Picture;
     try {
-      picture = await makePicture(file);
+      picture = await makePicture(file, edits);
     } catch (error) {
       console.error('Failed to read the photo:', error);
       toast.showError("That photo can't be opened. Try another one.");

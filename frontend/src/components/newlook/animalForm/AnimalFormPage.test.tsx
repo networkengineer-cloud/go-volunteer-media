@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { animalCommentsApi, animalsApi, animalTagsApi, commentTagsApi, groupsApi, scriptsApi } from '../../../api/client';
@@ -7,12 +8,22 @@ import type { Animal, Group, Script } from '../../../api/client';
 import { ToastProvider } from '../../../contexts/ToastContext';
 import UnsavedScripts from '../animal/UnsavedScripts';
 import { makePicture } from '../photos/picture';
+import type { Area, Edits } from '../photos/picture';
 import AnimalFormPage from './AnimalFormPage';
 import DeleteAnimal from './DeleteAnimal';
 
 vi.mock('../../../hooks/useShelterTimeZone', () => ({ useShelterTimeZone: () => 'America/Chicago' }));
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 1, public_id: 'me' } }) }));
 vi.mock('../photos/picture', async (importOriginal) => ({ ...(await importOriginal<typeof import('../photos/picture')>()), makePicture: vi.fn() }));
+// The real frame needs a canvas and a size. This one crops to the top left quarter.
+vi.mock('../photos/PhotoEditor', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../photos/PhotoEditor')>()),
+  CropStage: ({ edits, onArea }: { edits: Edits; onArea: (area: Area) => void }) => {
+    const [start] = useState(edits.area ?? { x: 0, y: 0, width: 100, height: 100 });
+    useEffect(() => onArea(start), [onArea, start]);
+    return <button type="button" onClick={() => onArea({ x: 0, y: 0, width: 50, height: 50 })}>Crop to a quarter</button>;
+  },
+}));
 vi.mock('../../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/client')>();
   return {
@@ -679,6 +690,85 @@ describe('AnimalFormPage: photo', () => {
     await save();
     await saved();
     expect(sentUpdate().image_url).toBe('/new.jpg');
+  });
+
+  describe('editing the one that was just added', () => {
+    const original = new File(['x'], 'walk.jpg', { type: 'image/jpeg' });
+    const quarter = { x: 0, y: 0, width: 50, height: 50 };
+    const add = async () => {
+      let uploaded = 0;
+      vi.mocked(animalsApi.uploadImage).mockImplementation(() => answer({ url: `/new${++uploaded}.jpg` }));
+      await renderForm();
+      expect(screen.queryByRole('button', { name: 'Edit photo' })).not.toBeInTheDocument();
+      pick(original);
+      await screen.findByRole('button', { name: 'Edit photo' });
+      await click('Edit photo');
+    };
+
+    it('uses the edited one, and starts from the original again the next time', async () => {
+      await add();
+      await click('Crop to a quarter');
+      await click('Done');
+      await waitFor(() => expect(photo()).toHaveAttribute('src', '/new2.jpg'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(makePicture).toHaveBeenLastCalledWith(original, expect.objectContaining({ area: quarter }));
+
+      await click('Edit photo');
+      await click('Rotate');
+      await click('Done');
+      await waitFor(() => expect(photo()).toHaveAttribute('src', '/new3.jpg'));
+      expect(makePicture).toHaveBeenLastCalledWith(original, expect.objectContaining({ turns: 3 }));
+    });
+
+    it('keeps the editor and its edits when a tablet is turned', async () => {
+      let isDesktop = false;
+      const listeners = new Set<() => void>();
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        get matches() { return isDesktop; },
+        media: query,
+        addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+      }) as unknown as MediaQueryList);
+      await add();
+      await click('Crop to a quarter');
+      act(() => {
+        isDesktop = true;
+        listeners.forEach((listener) => listener());
+      });
+      await click('Done');
+      await waitFor(() => expect(photo()).toHaveAttribute('src', '/new2.jpg'));
+      expect(makePicture).toHaveBeenLastCalledWith(original, expect.objectContaining({ area: quarter }));
+      expect(screen.getByRole('button', { name: 'Edit photo' })).toBeInTheDocument();
+    });
+
+    it('uploads nothing when nothing was changed', async () => {
+      await add();
+      await click('Done');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(animalsApi.uploadImage).toHaveBeenCalledOnce();
+    });
+
+    it('asks before it throws edits away', async () => {
+      await add();
+      await click('Flip');
+      await userEvent.click(dialog('Edit photo').getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByText('Close without keeping your edits?')).toBeInTheDocument();
+      await click('Discard');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(photo()).toHaveAttribute('src', '/new1.jpg');
+    });
+
+    it('stays open with the edits when the upload fails', async () => {
+      await add();
+      await click('Crop to a quarter');
+      vi.mocked(animalsApi.uploadImage).mockImplementationOnce(dropConnection);
+      await click('Done');
+      expect(await screen.findByText(/The photo wasn't added/)).toBeInTheDocument();
+      expect(photo()).toHaveAttribute('src', '/new1.jpg');
+      await click('Done');
+      await waitFor(() => expect(photo()).toHaveAttribute('src', '/new2.jpg'));
+      expect(makePicture).toHaveBeenLastCalledWith(original, expect.objectContaining({ area: quarter }));
+    });
   });
 
   it('picks one of the animal\'s photos, which counts on saving', async () => {

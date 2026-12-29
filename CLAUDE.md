@@ -114,6 +114,9 @@ before touching authorization.
 - `components/` — shared UI (`Modal`, `Toast`, `ConfirmDialog`, `FormField`,
   `ProtocolViewer`/`ProtocolPdfViewer`/`ProtocolDocxViewer`, `VideoUpload`…).
   A new dialog gets its focus trap, Escape and scroll lock from `hooks/useDialog`.
+- `components/CrashBoundary` shows a crash screen instead of a blank page, in both looks. One is
+  around the page in `App.tsx`, so the menus stay, and one around the whole app in `main.tsx`: it
+  can't use contexts or the router.
 - `components/newlook/` — the new look (flag `new-look-toggle`, below).
   `NewLookShell` replaces `Navigation` and the group page's tab strip: header and
   bottom nav below 900px, one bar from there up. A new signed-in page needs its
@@ -141,6 +144,7 @@ before touching authorization.
   without the rest. After an answer that got lost, `findOut` looks what the server has
   before anything is sent again. A change of scripts is applied to a fresh copy, because the
   server replaces the whole set.
+  A photo that was just added there can be edited in `photos/EditPhotoSheet`, always from its original.
   `photos/PhotosView` is that page's Photos tab, at the address of today's
   `PhotoGallery`, which picks between the two looks. Every new photo goes through
   `photos/picture.ts`, which turns it upright and shrinks it in the browser: the
