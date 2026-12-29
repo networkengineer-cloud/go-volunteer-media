@@ -1,7 +1,8 @@
 package sanitize
 
 import (
-	"math/rand/v2"
+	// Picks filler text, the same on every run. Nothing secret depends on it.
+	"math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"strings"
 )
 
