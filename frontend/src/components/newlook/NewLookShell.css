@@ -244,3 +244,10 @@
     display: none;
   }
 }
+
+/* With every tab and Admin, the group's name needs the room. */
+@media (min-width: 900px) and (max-width: 1023px) {
+  .nl-bar .nl-bar__item {
+    padding: 0 9px;
+  }
+}

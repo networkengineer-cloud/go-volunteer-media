@@ -35,6 +35,13 @@ const PAGE_TITLES: Record<string, string> = {
   '/oauth/authorize': 'Connect Claude',
 };
 
+// Group admins have no Admin page. They get to these from their group's pages.
+const groupAdminView = (path: string, params: URLSearchParams): GroupView | undefined => {
+  if (path === '/users' || path === '/users/new') return 'members';
+  if (path === '/admin/animal-tags') return params.get('tab') === 'member' ? 'members' : 'animals';
+  return path === '/admin/animals' ? 'animals' : undefined;
+};
+
 const isAdminPage = (path: string) => path === '/users' || path === '/users/new' || path.startsWith('/admin/');
 
 // The new look's frame around every signed-in page: a header with the title and
@@ -97,7 +104,9 @@ const NewLookShell: React.FC = () => {
     if (groupId) return groupViewPath(groupId, target);
     return target === 'more' ? '/dashboard?view=more' : '/dashboard';
   };
-  const pageView = animalPage ? 'animals' : announcementPage ? 'activity' : undefined;
+  const pageView = animalPage ? 'animals'
+    : announcementPage ? 'activity'
+    : isAdmin ? undefined : groupAdminView(pathname, new URLSearchParams(search));
   const activeView = view ?? pageView;
   const inMore = activeView !== undefined && !['activity', 'animals', 'schedule'].includes(activeView);
   const onAdminPage = isAdminPage(pathname);
@@ -164,6 +173,7 @@ const NewLookShell: React.FC = () => {
             {showSchedule && barTab('schedule', 'Schedule')}
             {group?.has_protocols && barTab('protocols', 'Scripts')}
             {groupId && barTab('documents', 'Docs')}
+            {groupId && barTab('members', 'Members')}
           </nav>
           <div className="nl-bar__items nl-bar__items--end">
             {isAdmin && (
@@ -182,7 +192,7 @@ const NewLookShell: React.FC = () => {
               groupId={groupId}
               groups={groups}
               view={view === 'more' ? undefined : view}
-              active={onAccountPage || activeView === 'members' || (onAdminPage && !isAdmin)}
+              active={onAccountPage}
             />
           </div>
         </div>
@@ -192,7 +202,7 @@ const NewLookShell: React.FC = () => {
         {tab('activity', activeView === 'activity', 'nl-bottom__item', <><HomeIcon />Home</>)}
         {groupId && tab('animals', activeView === 'animals', 'nl-bottom__item', <><AnimalsIcon />Animals</>)}
         {showSchedule && tab('schedule', activeView === 'schedule', 'nl-bottom__item', <><ScheduleIcon />Schedule</>)}
-        {tab('more', inMore || onAdminPage || onAccountPage, 'nl-bottom__item', <><MoreIcon />More</>)}
+        {tab('more', inMore || (onAdminPage && !pageView) || onAccountPage, 'nl-bottom__item', <><MoreIcon />More</>)}
       </nav>
     </>
   );

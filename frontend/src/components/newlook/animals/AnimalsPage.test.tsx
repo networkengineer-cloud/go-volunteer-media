@@ -60,6 +60,13 @@ beforeEach(() => {
 });
 
 describe('AnimalsPage', () => {
+  it.each([true, false])('has the tools to edit many animals and the tags only for admins: %s', async (canManage) => {
+    renderPage('', canManage);
+    await screen.findAllByRole('listitem');
+    const links = ['Edit several', 'Manage tags'].map((name) => screen.queryByRole('link', { name })?.getAttribute('href'));
+    expect(links).toEqual(canManage ? ['/admin/animals', '/admin/animal-tags?group=7'] : [undefined, undefined]);
+  });
+
   it.each([
     [true, 'available'], [false, 'available'], [true, 'foster'], [false, 'foster'],
   ])('shows the days at the shelter as chosen in My settings: %s, %s', async (chosen, status) => {

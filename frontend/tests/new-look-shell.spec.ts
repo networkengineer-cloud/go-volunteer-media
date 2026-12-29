@@ -301,8 +301,8 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       const manageTags = page.getByRole('link', { name: 'Manage tags' });
 
       await expect(announcement(page)).toBeVisible();
-      await page.goto(`/groups/${group}?view=more`);
-      await expect(manageTags).toHaveAttribute('href', '/admin/animal-tags');
+      await page.goto(`/groups/${group}?view=animals`);
+      await expect(manageTags).toHaveAttribute('href', `/admin/animal-tags?group=${group}`);
 
       await page.goto(`/groups/${group}`);
       await page.getByRole('combobox', { name: 'Viewing as' }).selectOption('member');
@@ -311,6 +311,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       await page.goto(`/groups/${group}?view=animals`);
       await expect(page.getByText('Previewing as Member')).toBeVisible();
       await expect(addAnimal(page)).toHaveCount(0);
+      await expect(manageTags).toHaveCount(0);
 
       await page.goto(`/groups/${group}?view=protocols`);
       await expect(page.locator(PANELS.protocols).getByText(/^\d+ scripts?$/)).toBeVisible();
@@ -318,7 +319,6 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
 
       await page.goto(`/groups/${group}?view=more`);
       await expect(page.getByRole('link', { name: 'Admin tools' })).toBeVisible();
-      await expect(manageTags).toHaveCount(0);
     });
 
     test('volunteers have none of them', async ({ page }) => {
@@ -346,6 +346,7 @@ test('new look: no page is wider than a phone', async ({ page }) => {
   const pages: [string, Locator][] = [
     [`/groups/${group}`, page.getByRole('combobox', { name: 'Viewing as' })],
     [`/groups/${group}?view=animals`, page.locator('.nl-animals__row').first()],
+    [`/groups/${group}?view=members`, page.locator('.nl-members .nl-list__row').first()],
     [`/groups/${group}/announcements/new`, page.getByRole('switch', { name: /Email/ })],
     ['/admin/groups', page.locator('.nl-groups__row').first()],
     ['/admin/animals', page.locator('.nl-admin-animals__row').first()],
@@ -373,10 +374,10 @@ test.describe('new look on desktop', () => {
     await turnOnNewLook(page);
     const group = await openGroup(page);
     await expect(page.locator('.nl-bottom')).toBeHidden();
-    await expect(nav(page).getByRole('link')).toHaveText(['Home', 'Animals', 'Schedule', 'Scripts', 'Docs']);
+    await expect(nav(page).getByRole('link')).toHaveText(['Home', 'Animals', 'Schedule', 'Scripts', 'Docs', 'Members']);
     await expect(header(page).getByRole('link', { name: 'Admin' })).toHaveCount(0);
 
-    const steps = [['Animals', 'animals'], ['Schedule', 'schedule'], ['Scripts', 'protocols'], ['Docs', 'documents'], ['Home', 'activity']] as const;
+    const steps = [['Animals', 'animals'], ['Schedule', 'schedule'], ['Scripts', 'protocols'], ['Docs', 'documents'], ['Members', 'members'], ['Home', 'activity']] as const;
     for (const [link, view] of steps) {
       await nav(page).getByRole('link', { name: link }).click();
       await expect(page).toHaveURL(`/groups/${group}?view=${view}`);
@@ -390,30 +391,24 @@ test.describe('new look on desktop', () => {
     }
   });
 
-  test('the My settings menu holds Members, Switch group, Theme and Log out', async ({ page }) => {
+  test('the My settings menu holds Settings, Switch group and Log out', async ({ page }) => {
     await loginAsVolunteer(page);
     await turnOnNewLook(page);
     const group = await openGroup(page);
     const button = header(page).getByRole('button', { name: 'My settings' });
-    const members = header(page).getByRole('link', { name: 'Members' });
+    const settings = header(page).getByRole('link', { name: 'Settings', exact: true });
 
     await button.click();
-    await expect(members).toBeVisible();
+    await expect(page.locator('#nl-account-menu').getByRole('link')).toHaveText([/^Settings/]);
     await expect(page.getByRole('combobox', { name: 'Switch group' })).toHaveValue(group);
-    await expect(header(page).getByRole('combobox', { name: 'Theme' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(members).toBeHidden();
+    await expect(settings).toBeHidden();
     await expect(button).toBeFocused();
 
     await button.click();
-    await members.click();
-    await expect(page).toHaveURL(`/groups/${group}?view=members`);
-    await expect(members).toBeHidden();
-    await expect(page.locator(PANELS.members)).toBeVisible();
-
-    await button.click();
-    await header(page).getByRole('link', { name: 'Settings', exact: true }).click();
+    await settings.click();
     await expect(page).toHaveURL('/settings');
+    await expect(settings).toBeHidden();
 
     await button.click();
     await header(page).getByRole('button', { name: 'Log out' }).click();
@@ -430,13 +425,33 @@ test.describe('new look on desktop', () => {
     await expect(header(page).getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
   });
 
-  test('group admins keep the three admin pages they may open', async ({ page }) => {
+  test("group admins get to their admin pages from the group's own", async ({ page }) => {
     await loginAsGroupAdmin(page);
     await turnOnNewLook(page);
-    for (const [link, path] of [['Edit animals', '/admin/animals'], ['Manage tags', '/admin/animal-tags'], ['Team members', '/users']]) {
-      await header(page).getByRole('button', { name: 'My settings' }).click();
-      await header(page).getByRole('link', { name: link }).click();
+    const group = await openGroup(page);
+    const steps = [
+      ['Animals', 'Edit several', '/admin/animals'],
+      ['Animals', 'Manage tags', `/admin/animal-tags?group=${group}`],
+      ['Members', 'Manage member tags', `/admin/animal-tags?group=${group}&tab=member`],
+      ['Members', 'Add user', '/users/new'],
+      ['Members', /^Manage Alex R\./, /\/users\?person=\d+$/],
+    ] as const;
+    for (const [tab, link, path] of steps) {
+      await nav(page).getByRole('link', { name: tab }).click();
+      await page.getByRole('link', { name: link }).click();
       await expect(page).toHaveURL(path);
+      await expect(nav(page).getByRole('link', { name: tab })).toHaveAttribute('aria-current', 'page');
     }
+  });
+
+  test('the bar fits the narrowest window that has it', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 860 });
+    await loginAsAdmin(page);
+    await turnOnNewLook(page);
+    await openGroup(page);
+    await expect(header(page).getByRole('link', { name: 'Admin' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(900);
+    // The group's name gives way first.
+    expect(await header(page).locator('.nl-bar__group').evaluate((name) => name.scrollWidth - name.clientWidth)).toBe(0);
   });
 });

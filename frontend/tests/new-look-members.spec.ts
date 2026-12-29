@@ -66,7 +66,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
       await search.fill(first.name);
       await search.press('Enter');
       await expect(page.getByText(/^1 of \d+ /)).toBeVisible();
-      await page.getByRole('link', { name: device === 'phone' ? 'Alex R.' : 'Profile of Alex R.' }).click();
+      await page.getByRole('link', { name: device === 'phone' ? 'Alex R.' : 'Profile of Alex R.', exact: true }).click();
       await expect(page).toHaveURL(/\/users\/\d+\/profile$/);
       await page.goBack();
       await expect(search).toHaveValue(first.name);
