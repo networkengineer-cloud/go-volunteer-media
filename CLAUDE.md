@@ -114,6 +114,9 @@ before touching authorization.
 - `components/` — shared UI (`Modal`, `Toast`, `ConfirmDialog`, `FormField`,
   `ProtocolViewer`/`ProtocolPdfViewer`/`ProtocolDocxViewer`, `VideoUpload`…).
   A new dialog gets its focus trap, Escape and scroll lock from `hooks/useDialog`.
+- `components/CrashBoundary` shows a crash screen instead of a blank page, in both looks. One is
+  around the page in `App.tsx`, so the menus stay, and one around the whole app in `main.tsx`: it
+  can't use contexts or the router.
 - `components/newlook/` — the new look (flag `new-look-toggle`, below).
   `NewLookShell` replaces `Navigation` and the group page's tab strip: header and
   bottom nav below 900px, one bar from there up. A new signed-in page needs its

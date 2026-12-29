@@ -1,0 +1,160 @@
+/*
+ * What shows instead of a page that crashed, in both looks. .crash outranks
+ * index.css, which styles all buttons, links and headings.
+ */
+.crash {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  max-width: 520px;
+  min-height: 70dvh;
+  margin: 0 auto;
+  padding: 24px 20px;
+  color: var(--nl-text);
+  text-align: center;
+}
+
+.crash .crash__title {
+  margin: 0;
+  color: var(--nl-heading);
+  font-size: 24px;
+  letter-spacing: normal;
+  line-height: 1.25;
+}
+
+.crash .crash__joke,
+.crash .crash__help {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.crash .crash__help {
+  color: var(--nl-text-secondary);
+  font-size: 14px;
+}
+
+.crash .crash__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.crash .crash__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0 20px;
+  background: none;
+  border: 1px solid var(--nl-control-border);
+  border-radius: 12px;
+  color: var(--nl-heading);
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crash .crash__button--main {
+  background: var(--nl-button);
+  border-color: var(--nl-button);
+  color: var(--nl-button-text);
+}
+
+.crash .crash__button:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+/* --- The picture --- */
+
+.crash__picture {
+  width: min(320px, 100%);
+  height: auto;
+  margin-bottom: 8px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.crash__shadow {
+  fill: var(--nl-line);
+}
+
+.crash__dog {
+  fill: var(--nl-okay-text);
+}
+
+.crash__dog-ear,
+.crash__muzzle {
+  fill: var(--nl-okay-bg);
+  stroke: var(--nl-okay-text);
+  stroke-width: 3;
+}
+
+.crash__dog-tail {
+  fill: none;
+  stroke: var(--nl-okay-text);
+  stroke-width: 12;
+}
+
+.crash__cat {
+  fill: var(--nl-control-border);
+}
+
+.crash__cat-tail {
+  fill: none;
+  stroke: var(--nl-control-border);
+  stroke-width: 10;
+}
+
+.crash__cat-face {
+  stroke: var(--nl-paper);
+  stroke-width: 2.5;
+}
+
+.crash__eyes {
+  fill: var(--nl-paper);
+}
+
+.crash__pupils {
+  fill: var(--nl-paper-text);
+}
+
+.crash__collar {
+  fill: var(--nl-header);
+}
+
+.crash__cable {
+  stroke: var(--nl-text);
+  stroke-width: 6;
+}
+
+.crash__wires {
+  stroke: var(--nl-danger-border);
+  stroke-width: 2.5;
+}
+
+.crash__spark {
+  fill: var(--nl-danger-border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .crash__dog-tail {
+    animation: crash-wag 0.5s ease-in-out infinite alternate;
+    transform-origin: 58px 150px;
+  }
+
+  @keyframes crash-wag {
+    from { transform: rotate(-6deg); }
+    to { transform: rotate(10deg); }
+  }
+}
