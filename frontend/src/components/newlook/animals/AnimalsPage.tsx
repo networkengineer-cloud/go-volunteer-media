@@ -12,6 +12,7 @@ import { todayInZone } from '../../../utils/shelterTime';
 import SkeletonLoader from '../../SkeletonLoader';
 import HeaderAction from '../HeaderAction';
 import { FilterIcon, PlusIcon } from '../icons';
+import NumbersRow from '../numbers/NumbersRow';
 import SearchField from '../SearchField';
 import { usePagedList } from '../usePagedList';
 import AnimalFilterSheet from './AnimalFilterSheet';
@@ -77,6 +78,8 @@ const AnimalsPage: React.FC<AnimalsPageProps> = ({ groupId, canManage, viewingAs
     <div className="nl-page nl-animals">
       {viewingAs}
       <h1 className="nl-visually-hidden">Animals</h1>
+
+      <NumbersRow groupId={groupId} />
 
       <div className="nl-animals__top">
         <SearchField

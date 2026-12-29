@@ -67,6 +67,60 @@ Permanently deletes a video and its Azure blobs. Only the uploader or a site adm
 
 ---
 
+## Animals
+
+### Get the numbers of a group's animals
+
+```
+GET /api/groups/:id/animals/numbers
+```
+
+Counts about a group's animals and their sessions, for anyone who can see the group. Read-only, without parameters.
+
+Archived animals are never counted, listed or named here, and neither are their sessions. Nothing here tells how many animals left the group. Both are on purpose.
+
+**Response `200 OK`**
+```json
+{
+  "as_of": "2026-12-27",
+  "animals": {
+    "total": 6,
+    "by_status": [{ "status": "available", "count": 3 }, ...],
+    "in_quarantine": [{ "id": 2, "name": "Biscuit", "quarantine_end_date": "2026-12-29", "quarantine_approval_status": "" }],
+    "arrived_this_month": 3
+  },
+  "sessions": {
+    "this_month": 61,
+    "by_week": [{ "start": "2026-11-29", "count": 14 }, ...],
+    "by_rating": [{ "rating": 5, "count": 14 }, ...],
+    "rough_week": [{ "id": 3, "name": "Pepper", "status": "under_behavior_mod", "fair_or_poor": 3, "rated": 4 }],
+    "last_logged": [{ "id": 5, "name": "Olive", "date": null, "none_lately": true }, ...]
+  },
+  "length_of_stay": {
+    "average_days": 46,
+    "longest": [{ "id": 4, "name": "Tater", "days": 140 }, ...]
+  }
+}
+```
+
+Every date is a day at the shelter (the `shelter_timezone` setting), and so are the edges of months and weeks. A session is a note with at least one session field. It counts on its `session_date`, or on the day it was written if it has none. Sessions dated after today are left out.
+
+| Field | Notes |
+|-------|-------|
+| `as_of` | Today |
+| `animals.by_status` | Always `available`, `under_behavior_mod`, `under_vet_care`, `bite_quarantine` and `foster`, also at 0 |
+| `animals.in_quarantine` | `quarantine_end_date` is `null` when it isn't known; `quarantine_approval_status` is the clearance |
+| `sessions.this_month` | Includes sessions without a rating |
+| `sessions.by_week` | Weeks start on Sunday and count only their days in this month, so the first `start` can be in the month before |
+| `sessions.by_rating` | This month's, from 5 (Great) to 1 (Poor), without the ones that have no rating |
+| `sessions.rough_week` | Animals with 2 or more sessions rated Fair or Poor in the last 7 days, today included; `rated` is all their rated sessions in those days |
+| `sessions.last_logged` | Every animal, longest ago first, starting with the ones without any (`date` is `null`). `none_lately`: none in the last 14 days, or none since it arrived |
+| `length_of_stay` | Only there when the caller has `show_length_of_stay` on. Days since the arrival date, with the five longest. `average_days` is `null` when no arrival date is known |
+
+**Errors:** `403` not in the group
+
+---
+
 ## Animal Notes
 
 ### List an animal's notes

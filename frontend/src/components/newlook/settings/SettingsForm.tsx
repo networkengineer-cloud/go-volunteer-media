@@ -135,7 +135,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
     // The API has them apart, so one can fail and the other not.
     const parts: [boolean, (now: SettingsDraft) => Promise<void>, string][] = [
       [profileChanged, saveProfile, "Your profile and who sees it weren't saved."],
-      [preferencesChanged, savePreferences, "Your choices for emails and days at shelter weren't saved."],
+      [preferencesChanged, savePreferences, "Your choices for emails and days at the shelter weren't saved."],
     ];
     const failed: { message: string; reason: string }[] = [];
     const latest = isChanged ? withLatest() : null;
@@ -234,7 +234,7 @@ const SettingsForm: React.FC<SettingsFormProps> = ({ user, justSwitched, onSwitc
           <Switch label="Hide my email from other volunteers" {...choice('hide_email')} />
           <Switch label="Hide my phone number" {...choice('hide_phone_number')} />
           <Switch label="Email me group notifications" {...choice('email_notifications_enabled')} />
-          <Switch label="Show days at shelter on cards" {...choice('show_length_of_stay')} />
+          <Switch label="Show days at the shelter" hint="On animal cards and in Numbers" {...choice('show_length_of_stay')} />
         </div>
         <p className="nl-field__hint">
           Admins can always see your email and phone number. Emails about your password always come.

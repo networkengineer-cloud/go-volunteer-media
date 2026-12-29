@@ -1,19 +1,15 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import type { Animal } from '../../../api/client';
-import { animalFacts, quarantineDays, weekdayDate } from '../animal/facts';
+import { animalFacts, capitalize, quarantineDays, quarantinePermission, weekdayDate } from '../animal/facts';
 import AnimalPhoto from '../AnimalPhoto';
 import { ForwardIcon } from '../icons';
 import { StatusPill, TagPill } from '../Pills';
 
 function quarantineText(animal: Animal, today: string): string {
   const { end } = quarantineDays(animal, today);
-  const permission = {
-    granted: 'cleared to work',
-    requested: 'not cleared to work yet, permission requested',
-    '': 'not cleared to work yet',
-  }[animal.quarantine_approval_status ?? ''];
-  return end ? `Until ${weekdayDate(end)} · ${permission}` : permission.charAt(0).toUpperCase() + permission.slice(1);
+  const permission = quarantinePermission(animal.quarantine_approval_status);
+  return end ? `Until ${weekdayDate(end)} · ${permission}` : capitalize(permission);
 }
 
 interface AnimalRowProps {

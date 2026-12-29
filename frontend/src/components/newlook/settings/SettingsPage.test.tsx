@@ -68,7 +68,7 @@ describe('SettingsPage', () => {
     expect(toggle('Hide my email from other volunteers')).not.toBeChecked();
     expect(toggle('Hide my phone number')).toBeChecked();
     expect(toggle('Email me group notifications')).not.toBeChecked();
-    expect(toggle('Show days at shelter on cards')).toBeChecked();
+    expect(toggle(/^Show days at the shelter/)).toBeChecked();
     expect(status()).toBe('');
   });
 
@@ -89,7 +89,7 @@ describe('SettingsPage', () => {
   it('saves the choices only', async () => {
     await open();
     await userEvent.click(toggle('Email me group notifications'));
-    await userEvent.click(toggle('Show days at shelter on cards'));
+    await userEvent.click(toggle(/^Show days at the shelter/));
     await press('Save changes');
     await waitFor(() => expect(status()).toBe('Saved'));
     expect(api.updateEmailPreferences).toHaveBeenCalledWith(true, false);
@@ -148,7 +148,7 @@ describe('SettingsPage', () => {
     await open();
     api.getCurrentUser.mockImplementation(() => answer({ ...ann, phone_number: '555.0199', hide_email: true, email_notifications_enabled: true }));
     await userEvent.click(toggle('Hide my phone number'));
-    await userEvent.click(toggle('Show days at shelter on cards'));
+    await userEvent.click(toggle(/^Show days at the shelter/));
     await press('Save changes');
     await waitFor(() => expect(status()).toBe('Saved'));
     expect(api.updateCurrentUserProfile).toHaveBeenCalledWith(
@@ -197,7 +197,7 @@ describe('SettingsPage', () => {
     await retype('Last name', 'Kim');
     await userEvent.click(toggle('Email me group notifications'));
     await press('Save changes');
-    expect(await screen.findByRole('alert')).toHaveTextContent("Your choices for emails and days at shelter weren't saved. Server is busy.");
+    expect(await screen.findByRole('alert')).toHaveTextContent("Your choices for emails and days at the shelter weren't saved. Server is busy.");
     expect(status()).toBe('Not saved yet');
     expect(toggle('Email me group notifications')).toBeChecked();
     await userEvent.click(toggle('Hide my phone number'));

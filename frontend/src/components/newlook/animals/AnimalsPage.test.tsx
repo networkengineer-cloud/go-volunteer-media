@@ -11,10 +11,11 @@ vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: me }) }));
 vi.mock('../../../hooks/useShelterTimeZone', () => ({ useShelterTimeZone: () => 'America/Chicago' }));
 vi.mock('../../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/client')>();
-  return { ...actual, animalsApi: { ...actual.animalsApi, getAll: vi.fn() } };
+  return { ...actual, animalsApi: { ...actual.animalsApi, getAll: vi.fn(), getNumbers: vi.fn() } };
 });
 
 const getAll = vi.mocked(animalsApi.getAll);
+const getNumbers = vi.mocked(animalsApi.getNumbers);
 const answer = <T,>(data: T) => Promise.resolve({ data }) as never;
 const animal = (id: number, name: string, status: string, more: Partial<Animal> = {}) => ({ id, name, status, ...more }) as Animal;
 const shy = { id: 3, name: 'Shy', color: '#ff0000' } as NonNullable<Animal['tags']>[number];
@@ -52,15 +53,19 @@ const shows = (...expected: string[]) => waitFor(() => expect(names()).toEqual(e
 beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  getNumbers.mockReset();
+  getNumbers.mockImplementation(() => new Promise(() => {}));
   getAll.mockReset();
   getAll.mockImplementation((_, status) => answer(status === 'all' ? [...current, archived] : current));
 });
 
 describe('AnimalsPage', () => {
-  it.each([true, false])('shows the days at the shelter as chosen in My settings: %s', async (chosen) => {
+  it.each([
+    [true, 'available'], [false, 'available'], [true, 'foster'], [false, 'foster'],
+  ])('shows the days at the shelter as chosen in My settings: %s, %s', async (chosen, status) => {
     me.show_length_of_stay = chosen;
-    getAll.mockImplementation(() => answer([animal(1, 'Rex', 'available', { breed: 'Shepherd mix', arrival_date: '2026-01-02T00:00:00Z' })]));
-    renderPage();
+    getAll.mockImplementation(() => answer([animal(1, 'Rex', status, { breed: 'Shepherd mix', arrival_date: '2026-01-02T00:00:00Z' })]));
+    renderPage(`&status=${status}`);
     await shows('Rex');
     const row = screen.getByRole('listitem');
     expect(row).toHaveTextContent('Shepherd mix');
@@ -72,7 +77,7 @@ describe('AnimalsPage', () => {
     await shows('Bella', 'Milo', 'Rex', 'rex');
     expect(getAll.mock.calls[0].slice(0, 3)).toEqual([7, 'available,bite_quarantine,under_vet_care,under_behavior_mod,foster', '']);
 
-    const rows = screen.getAllByRole('link').map((row) => row.textContent);
+    const rows = within(screen.getByRole('list')).getAllByRole('link').map((row) => row.textContent);
     expect(rows[0]).toMatch(/Bella.*Bite quarantine.*Until Tue Dec 29 · not cleared to work yet.*Shy/);
     expect(rows[1]).toMatch(/Milo.*Behavior mod.*Returned.*Shy.*Strong/);
     expect(rows[2]).toMatch(/Rex1 of 2Available.*Shepherd mix/);

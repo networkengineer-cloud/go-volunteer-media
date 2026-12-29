@@ -33,7 +33,7 @@ export const isShown = (animal: Animal, { show, group, name }: AdminAnimalFilter
 export const count = (animals: number) => `${animals} ${animals === 1 ? 'animal' : 'animals'}`;
 export const inDays = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
 
-// Undefined for one that isn't at the shelter.
+// Undefined for one that is archived or has no arrival date.
 export const daysHere = (animal: Animal, today: string) => animalFacts(animal, today).daysHere;
 
 export function countAnimals(animals: Animal[], today: string) {

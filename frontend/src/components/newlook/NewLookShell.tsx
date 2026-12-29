@@ -106,7 +106,7 @@ const NewLookShell: React.FC = () => {
   let title = pageTitle ?? PAGE_TITLES[pathname] ?? '';
   if (onRegularHours) title = 'Regular hours';
   else if (view) title = (openFile ? pageTitle : null) ?? VIEW_TITLES[view] ?? group?.name ?? '';
-  else if (!title && animalPage) title = animalPage.endsWith('/new') ? 'Add animal' : 'Animal';
+  else if (!title && animalPage) title = animalPage.endsWith('/new') ? 'Add animal' : animalPage.endsWith('/numbers') ? 'Numbers' : 'Animal';
   else if (!title && announcementPage) title = announcementPage.endsWith('/new') ? 'New announcement' : 'Announcement';
   else if (!title && onAccountPage) title = 'Profile';
 
