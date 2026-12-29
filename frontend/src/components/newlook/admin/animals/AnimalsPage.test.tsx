@@ -201,12 +201,12 @@ it('has rows with a Select all on phones', async () => {
 });
 
 describe('the numbers', () => {
-  it('count the stay only of animals that are here', () => {
+  it('count the stay of every animal but the archived ones', () => {
     const arrived = (status: string, arrival_date?: string) => animal(9, 'X', status, 1, { arrival_date });
     expect(countAnimals(
-      [arrived('available', '2026-12-20'), arrived('bite_quarantine', '2026-12-10'), arrived('archived', '2020-01-01'), arrived('available')],
+      [arrived('available', '2026-12-20'), arrived('bite_quarantine', '2026-12-10'), arrived('foster', '2026-12-25'), arrived('archived', '2020-01-01'), arrived('available')],
       '2026-12-28',
-    )).toEqual({ total: 4, available: 2, foster: 0, quarantine: 1, archived: 1, averageStay: 13 });
+    )).toEqual({ total: 5, available: 2, foster: 1, quarantine: 1, archived: 1, averageStay: 10 });
     expect(countAnimals([], '2026-12-28').averageStay).toBeUndefined();
   });
 

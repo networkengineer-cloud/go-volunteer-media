@@ -114,11 +114,16 @@ describe('AnimalPage: profile', () => {
       .toEqual(['Available', 'Reactive']);
   });
 
-  it('counts no days for an animal that is not at the shelter', async () => {
+  it('counts the days of an animal in foster too, but not of an archived one', async () => {
     animals[1] = animal(5, 'Juniper', { arrival_date: '2026-10-26T00:00:00Z', status: 'foster' });
+    const { unmount } = renderPage();
+    expect(await screen.findByText(/Shepherd mix · 61 days/)).toBeInTheDocument();
+    expect(screen.getByText('Foster')).toBeInTheDocument();
+    unmount();
+
+    animals[1] = animal(5, 'Juniper', { arrival_date: '2026-10-26T00:00:00Z', status: 'archived' });
     renderPage();
     expect(await screen.findByText('Shepherd mix')).toBeInTheDocument();
-    expect(screen.getByText('Foster')).toBeInTheDocument();
   });
 
   it('keeps everything else about the animal under About', async () => {
