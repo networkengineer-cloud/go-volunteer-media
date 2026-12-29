@@ -99,6 +99,8 @@ jobs:
         # server but 404 on refresh in production. `dev` stubs frontend/dist.
         # test.yml has the race detector, which takes much longer.
         run: go test -tags dev ./...
+      - name: Script tests
+        run: bash scripts/tests/db-copy_test.sh
 
   frontend-lint:
     name: Frontend lint & types

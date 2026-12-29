@@ -58,6 +58,7 @@ dropping is not automatic.
 | `embedding` | Voyage embeddings + a background reconciliation sweep that backfills missing vectors. |
 | `convert` | LibreOffice-backed DOCX→PDF conversion for uploaded documents. |
 | `telemetry`, `logging` | OpenTelemetry (no-op without an OTLP endpoint) and structured logging. |
+| `sanitize` | Turns a restored prod backup into a copy without personal data (`cmd/sanitize`, `scripts/db-copy.sh`). Every column needs a rule in `rules.go`. |
 | `upload`, `maintenance`, `lifecycle`, `version` | Upload validation, maintenance mode, shutdown hooks, build SHA. |
 
 Handlers are **closures over dependencies** — `handlers.CreateAnimal(db, emailService, embedder)` returns a `gin.HandlerFunc`. Routes are all registered in
@@ -214,6 +215,7 @@ Vite dev server proxies `/api` and `/uploads` to `localhost:8080`.
 make docker-run                      # full stack (see dev-environment skill)
 make dev-backend / make dev-frontend # local-only iteration
 make seed / make db-reseed           # demo data (users in internal/database/seed.go)
+task --list                          # prod backups, the sanitized copy, Azure dev on/off (DEPLOYMENT.md)
 go build ./... && go vet ./... && gofmt -l internal/
 cd frontend && npx tsc -b && npx vitest run   # not `tsc --noEmit`: the root tsconfig only holds references, so it checks nothing
 cd frontend && npm run test:e2e      # Playwright, specs in frontend/tests/
