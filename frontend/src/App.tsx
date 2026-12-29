@@ -15,6 +15,7 @@ import AddUserPage from './components/newlook/admin/people/AddUserPage';
 import AddGroupPage from './components/newlook/admin/groups/AddGroupPage';
 import AnnouncementPage from './components/newlook/announcements/AnnouncementPage';
 import NewAnnouncementPage from './components/newlook/announcements/NewAnnouncementPage';
+import NumbersPage from './components/newlook/numbers/NumbersPage';
 import LoadingSpinner from './components/LoadingSpinner';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -36,6 +37,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import AdminApiTokensPage from './pages/AdminApiTokensPage';
 import AuthorizeClaudePage from './pages/AuthorizeClaudePage';
 import { groupViewPath } from './utils/groupView';
+import type { GroupView } from './utils/groupView';
 import { sessionHasExpired } from './utils/sessionToken';
 import './App.css';
 
@@ -137,11 +139,18 @@ const UsersRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
+interface NewLookOnlyProps {
+  children: React.ReactNode;
+  otherwise?: string;
+  // The group's tab to show instead, without another address.
+  tab?: GroupView;
+}
+
 // For pages that only the new look has. Today's look shows another page, the
 // group's feed unless told otherwise.
-const NewLookOnly: React.FC<{ children: React.ReactNode; otherwise?: string }> = ({ children, otherwise }) => {
+const NewLookOnly: React.FC<NewLookOnlyProps> = ({ children, otherwise, tab = 'activity' }) => {
   const { groupId = '' } = useParams();
-  return useNewLook() ? <>{children}</> : <Navigate to={otherwise ?? groupViewPath(groupId, 'activity')} replace />;
+  return useNewLook() ? <>{children}</> : <Navigate to={otherwise ?? groupViewPath(groupId, tab)} replace />;
 };
 
 // What surrounds every page: today's navigation bar, or the new look's shell.
@@ -236,6 +245,16 @@ function App() {
                   <AnnouncementPage />
                 </NewLookOnly>
               </ReturnAfterLoginRoute>
+            }
+          />
+          <Route
+            path="/groups/:groupId/animals/numbers"
+            element={
+              <PrivateRoute>
+                <NewLookOnly tab="animals">
+                  <NumbersPage />
+                </NewLookOnly>
+              </PrivateRoute>
             }
           />
           <Route

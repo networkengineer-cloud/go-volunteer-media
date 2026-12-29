@@ -933,6 +933,29 @@ export const scheduleApi = {
     api.post<SendCoverageReminderResult>(`/groups/${groupId}/schedule/coverage-requests/remind`),
 };
 
+// Counts about a group's animals that aren't archived. Dates are YYYY-MM-DD at the shelter.
+export interface AnimalNumbers {
+  as_of: string;
+  animals: {
+    total: number;
+    by_status: { status: string; count: number }[];
+    in_quarantine: { id: number; name: string; quarantine_end_date: string | null; quarantine_approval_status: string }[];
+    arrived_this_month: number;
+  };
+  sessions: {
+    this_month: number; // Also the ones without a rating
+    by_week: { start: string; count: number }[]; // Only the days in this month
+    by_rating: { rating: number; count: number }[];
+    rough_week: { id: number; name: string; status: string; fair_or_poor: number; rated: number }[];
+    last_logged: { id: number; name: string; date: string | null; none_lately: boolean }[];
+  };
+  // Left out unless the person has show_length_of_stay on.
+  length_of_stay?: {
+    average_days: number | null;
+    longest: { id: number; name: string; days: number }[];
+  };
+}
+
 // Animals API
 export const animalsApi = {
   getAll: (groupId: number, status?: string, name?: string, options?: { signal?: AbortSignal }) => {
@@ -941,6 +964,8 @@ export const animalsApi = {
     if (name) params.name = name;
     return api.get<Animal[]>('/groups/' + groupId + '/animals', { params, signal: options?.signal });
   },
+  getNumbers: (groupId: number, options?: { signal?: AbortSignal }) =>
+    api.get<AnimalNumbers>('/groups/' + groupId + '/animals/numbers', { signal: options?.signal }),
   getById: (groupId: number, id: number) =>
     api.get<Animal>('/groups/' + groupId + '/animals/' + id),
   checkDuplicates: (groupId: number, name: string) =>

@@ -43,6 +43,15 @@
   --nl-paper-text: #111827;
   --nl-paper-secondary: #4b5563;
   --nl-paper-link: #006b54;
+  /* Bars and their dots in Numbers, the same in both themes. The number is always beside them. */
+  --nl-chart-forest: #15803d;
+  --nl-chart-green: #4fb589;
+  --nl-chart-yellow: #eab308;
+  --nl-chart-amber: #d97706;
+  --nl-chart-orange: #f97316;
+  --nl-chart-red: #dc2626;
+  --nl-chart-blue: #3b82f6;
+  --nl-chart-violet: #8b5cf6;
 }
 
 [data-theme='dark'] {

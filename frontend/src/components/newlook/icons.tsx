@@ -53,6 +53,12 @@ export const AnnouncementIcon = () => (
   </Icon>
 );
 
+export const NumbersIcon = () => (
+  <Icon>
+    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+  </Icon>
+);
+
 export const PlusIcon = () => (
   <Icon>
     <path d="M12 5v14M5 12h14" />

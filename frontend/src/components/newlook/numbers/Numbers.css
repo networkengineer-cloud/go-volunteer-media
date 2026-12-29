@@ -1,0 +1,382 @@
+/*
+ * A group's numbers in the new look, and the row that leads there from its
+ * animals. .nl-page outranks index.css, which styles all links, headings and
+ * paragraphs.
+ */
+.nl-page .nl-numbers-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  box-sizing: border-box;
+  /* Room for two lines, so that the list stays put when they come in. */
+  min-height: 74px;
+  padding: 8px 14px;
+  background: var(--nl-card);
+  border: 1px solid var(--nl-line);
+  border-radius: 14px;
+  color: var(--nl-text-secondary);
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.nl-page .nl-numbers-row > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.nl-numbers-row__icon {
+  display: flex;
+  flex: none;
+  color: var(--nl-link);
+}
+
+.nl-numbers-row__what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nl-page .nl-numbers-row__title {
+  color: var(--nl-heading);
+  font-size: 15px;
+}
+
+.nl-page .nl-numbers-row:hover .nl-numbers-row__title {
+  color: var(--nl-link);
+}
+
+.nl-page .nl-numbers-row:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+/* --- The page --- */
+
+.nl-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--nl-text);
+  font-size: 14px;
+}
+
+.nl-numbers p {
+  margin: 0;
+}
+
+.nl-numbers ul,
+.nl-numbers ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nl-numbers .nl-numbers__about,
+.nl-numbers .nl-numbers__arrived {
+  color: var(--nl-text-secondary);
+  line-height: 1.4;
+}
+
+.nl-numbers__cards,
+.nl-numbers__animals {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.nl-numbers .nl-numbers__card {
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+}
+
+.nl-numbers .nl-numbers__message {
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.nl-numbers .nl-numbers__total {
+  color: var(--nl-text-secondary);
+}
+
+.nl-numbers__total strong {
+  margin-right: 4px;
+  color: var(--nl-heading);
+  font-size: 30px;
+  line-height: 1;
+}
+
+.nl-numbers .nl-numbers__heading {
+  margin: 0 0 6px;
+  color: var(--nl-heading);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: 1.4;
+}
+
+.nl-numbers__name {
+  min-width: 0;
+  color: var(--nl-heading);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nl-numbers__value {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+  text-align: right;
+}
+
+/* --- A bar in parts --- */
+
+.nl-numbers__bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 7px;
+}
+
+.nl-numbers__bar:empty {
+  background: var(--nl-line);
+}
+
+.nl-numbers__bar span {
+  flex-basis: 0;
+  min-width: 4px;
+  background: var(--color);
+}
+
+.nl-numbers__parts li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 28px;
+}
+
+.nl-numbers__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: var(--color);
+  border-radius: 50%;
+}
+
+.nl-numbers__label {
+  flex: 1;
+}
+
+.nl-numbers__parts strong {
+  min-width: 28px;
+  color: var(--nl-heading);
+  text-align: right;
+}
+
+/* --- Longest stays --- */
+
+.nl-numbers__stays li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 74px;
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+}
+
+.nl-numbers__track {
+  height: 10px;
+  overflow: hidden;
+  background: var(--nl-line);
+  border-radius: 5px;
+}
+
+.nl-numbers__track span {
+  display: block;
+  height: 100%;
+  background: var(--nl-chart-green);
+  border-radius: 5px;
+}
+
+/* --- Quarantine --- */
+
+.nl-numbers .nl-numbers__quarantine {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--nl-danger-bg);
+  border: 1px solid var(--nl-danger-border);
+  border-radius: 10px;
+  color: var(--nl-danger-text);
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.nl-numbers__quarantine strong {
+  font-size: 14px;
+}
+
+/* --- Weeks --- */
+
+.nl-numbers .nl-numbers__weeks {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.nl-numbers__weeks li {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.nl-numbers__week-count {
+  font-size: 12px;
+}
+
+.nl-numbers__week-bar {
+  width: 100%;
+  height: calc(var(--share) * 44px);
+  min-height: 2px;
+  background: var(--nl-chart-green);
+  border-radius: 4px;
+}
+
+/* This week isn't over. */
+.nl-numbers__weeks li:last-child .nl-numbers__week-bar {
+  opacity: 0.45;
+}
+
+.nl-numbers__week {
+  color: var(--nl-text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* --- Lists of animals --- */
+
+.nl-numbers__rows li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+}
+
+.nl-numbers__rows li + li {
+  border-top: 1px solid var(--nl-line);
+}
+
+.nl-numbers__rows--rough li {
+  gap: 8px;
+  min-height: 40px;
+}
+
+.nl-numbers .nl-numbers__rows .nl-pill {
+  flex: none;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+/* The pill goes beside the date rather than the name. */
+.nl-numbers__rows--last .nl-pill {
+  margin-left: auto;
+}
+
+.nl-numbers__rows--last .nl-pill + .nl-numbers__value {
+  min-width: 64px;
+  margin-left: 0;
+}
+
+.nl-numbers .nl-numbers__none {
+  padding-top: 6px;
+}
+
+.nl-numbers .nl-numbers__setting {
+  line-height: 1.4;
+}
+
+.nl-numbers .nl-numbers__setting a {
+  color: var(--nl-link);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.nl-numbers .nl-numbers__setting a:focus-visible {
+  outline: 2px solid var(--nl-link);
+  outline-offset: 2px;
+}
+
+@media (max-width: 899px) {
+  .nl-numbers .nl-numbers__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .nl-numbers .nl-numbers__back,
+  .nl-numbers__who {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .nl-page .nl-numbers-row {
+    min-height: 56px;
+  }
+
+  .nl-numbers {
+    gap: 20px;
+    padding: 28px 32px 40px;
+  }
+
+  .nl-numbers__top {
+    display: flex;
+    gap: 16px;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+
+  .nl-numbers .nl-numbers__title {
+    margin: 0 0 4px;
+    color: var(--nl-heading);
+    font-size: 26px;
+    letter-spacing: normal;
+    line-height: 1.25;
+  }
+
+  .nl-numbers .nl-numbers__back {
+    flex: none;
+  }
+
+  .nl-numbers__cards {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 20px;
+    align-items: start;
+  }
+
+  .nl-numbers__sessions {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}

@@ -132,6 +132,10 @@ before touching authorization.
   (`DayChange`) and put on top of the hours that are saved now, or it would undo planned changes.
   `animals/AnimalsPage` is its list of animals there, which loads every animal but
   the archived ones and filters in the browser (`utils/animalFilters.ts`).
+  `numbers/NumbersPage` is a group's numbers (`numbersPath`), which today's look doesn't have, and
+  `NumbersRow` sums them up above that list. `handlers/animal_numbers.go` never counts or names
+  archived animals or their sessions and shows no departures. That is on purpose: archived can mean
+  that an animal died. The length of stay is only in the answer for who has `show_length_of_stay` on.
   Announcements are pages there, which today's look doesn't have:
   `/groups/:groupId/announcements/new` and `/:id`, in `announcements/`.
   `animal/AnimalPage` is an animal's page there; `AnimalDetailPage` picks between
@@ -299,7 +303,7 @@ flag the frontend needs through an API response. The flags:
   shows the "Try the new look" switch in `pages/Settings.tsx`. It is the only
   gate. The switch is stored per device under the user's `public_id`
   (`frontend/src/utils/newLook.ts`). So far it changes the navigation, a
-  group's Home, its schedule, its animals, an animal's page and photos,
+  group's Home, its schedule, its animals and their numbers, an animal's page and photos,
   adding and editing an animal, announcements, a group's scripts, members and
   documents, My settings, people's profiles, the Admin page, Users, Groups,
   Tags, Site settings, API tokens and the admins' animals; the other pages are today's.

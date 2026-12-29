@@ -19,11 +19,10 @@ export function animalFacts(animal: Animal, today: string, withDays = true): { f
   return { facts: [...facts, `${days} ${days === 1 ? 'day' : 'days'}`], daysHere: days };
 }
 
+export const capitalize = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
 // "Bite quarantine", "Vet care"
-export const statusLabel = (status: string) => {
-  const words = status.replace(/^under_/, '').replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
+export const statusLabel = (status: string) => capitalize(status.replace(/^under_/, '').replace(/_/g, ' '));
 
 export const statusTone = (status: string) =>
   ({ available: 'good', bite_quarantine: 'poor', under_vet_care: 'info' })[status] ?? 'okay';
@@ -38,6 +37,11 @@ export function quarantineDays(animal: Animal, today: string): { end?: string; d
   const length = daysBetween(start, end);
   return day <= length ? { end, day, length } : { end };
 }
+
+// Whether people may work with an animal in quarantine.
+export const quarantinePermission = (approval: string | undefined): string =>
+  ({ granted: 'cleared to work', requested: 'not cleared to work yet, permission requested' })[approval ?? '']
+  ?? 'not cleared to work yet';
 
 // "Tue Dec 29"
 export const weekdayDate = (date: string) =>

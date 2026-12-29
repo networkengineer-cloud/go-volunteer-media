@@ -439,6 +439,7 @@ func main() {
 			group.GET("/animals", handlers.GetAnimals(db))
 			group.GET("/animals/:animalId", handlers.GetAnimal(db))
 			group.GET("/animals/check-duplicates", handlers.CheckDuplicateNames(db))
+			group.GET("/animals/numbers", handlers.GetAnimalNumbers(db))
 
 			// Hybrid search over animals, comments, and updates: Postgres
 			// full-text keyword ranking, fused via RRF with semantic
