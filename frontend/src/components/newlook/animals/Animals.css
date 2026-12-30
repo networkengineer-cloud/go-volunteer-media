@@ -16,7 +16,20 @@
 
 .nl-animals__top {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+/* What admins can do with all of them. On phones it has a line of its own. */
+.nl-animals__tools {
+  display: flex;
+  flex-basis: 100%;
+  gap: 20px;
+}
+
+.nl-animals .nl-animals__tools .nl-text-button {
+  /* Room to tap, without the space it would take. */
+  margin: -8px 0;
 }
 
 .nl-animals__top .nl-animals__search {
@@ -123,8 +136,27 @@
     padding: 24px 32px;
   }
 
+  .nl-animals__top {
+    flex-wrap: nowrap;
+  }
+
   .nl-animals__top .nl-animals__search {
     max-width: 420px;
+  }
+
+  .nl-animals__tools {
+    flex-basis: auto;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .nl-animals__tools + .nl-page-action {
+    display: flex; /* as tall as the buttons beside it */
+    margin-left: 0;
+  }
+
+  .nl-animals .nl-animals__tools .nl-button {
+    text-decoration: none;
   }
 
   .nl-animals .nl-animals__list {

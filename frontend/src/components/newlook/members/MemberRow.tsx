@@ -13,10 +13,12 @@ interface MemberRowProps {
   isDesktop: boolean;
   // Undefined for who may not change tags.
   onTags?: () => void;
+  // Whether to link to their account.
+  canManage: boolean;
 }
 
 // A row on phones; on desktop its parts are columns.
-const MemberRow: React.FC<MemberRowProps> = ({ member, name, isMe, isDesktop, onTags }) => {
+const MemberRow: React.FC<MemberRowProps> = ({ member, name, isMe, isDesktop, onTags, canManage }) => {
   const profile = `/users/${member.user_id}/profile`;
   const contact = [member.email, member.phone_number].filter(Boolean);
   // The table has the username anyway.
@@ -31,7 +33,11 @@ const MemberRow: React.FC<MemberRowProps> = ({ member, name, isMe, isDesktop, on
     </span>
   );
   const tagsButton = onTags && (
-    <button type="button" className="nl-text-button nl-members__tags-button" aria-label={`Tags for ${name}`} onClick={onTags}>Tags</button>
+    <button type="button" className="nl-text-button nl-members__button" aria-label={`Tags for ${name}`} onClick={onTags}>Tags</button>
+  );
+
+  const manageLink = canManage && (
+    <Link to={`/users?person=${member.user_id}`} className="nl-text-button nl-members__button" aria-label={`Manage ${name}`}>Manage</Link>
   );
 
   if (!isDesktop) {
@@ -46,6 +52,7 @@ const MemberRow: React.FC<MemberRowProps> = ({ member, name, isMe, isDesktop, on
           )}
         </span>
         {tagsButton}
+        {manageLink}
       </li>
     );
   }
@@ -67,6 +74,7 @@ const MemberRow: React.FC<MemberRowProps> = ({ member, name, isMe, isDesktop, on
         <span className="nl-members__actions">
           <Link to={profile} className="nl-text-button" aria-label={`Profile of ${name}`}>Profile</Link>
           {tagsButton}
+          {manageLink}
         </span>
       </td>
     </tr>

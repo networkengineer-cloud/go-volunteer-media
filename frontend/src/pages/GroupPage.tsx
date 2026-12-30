@@ -652,7 +652,7 @@ const GroupPage: React.FC = () => {
 
   // Before the error below, so that Log out stays reachable when a group won't load.
   if (viewMode === 'more') {
-    return <MorePage group={group} groups={groups} canManage={canManage} />;
+    return <MorePage group={group} groups={groups} />;
   }
 
   if (error || !group) {

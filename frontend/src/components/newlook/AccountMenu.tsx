@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useAuth } from '../../hooks/useAuth';
 import type { Group, User } from '../../api/client';
-import { groupViewPath } from '../../utils/groupView';
 import type { GroupView } from '../../utils/groupView';
 import Avatar from './Avatar';
-import { GroupAdminRows, LinkRow, LogOutRow, SwitchGroupRow, ThemeRow } from './MenuRows';
+import { LinkRow, LogOutRow, SwitchGroupRow } from './MenuRows';
 
 interface AccountMenuProps {
   user: User;
@@ -14,10 +12,9 @@ interface AccountMenuProps {
   active: boolean;
 }
 
-// "My settings" in the desktop bar: what the More page holds on phones, less
-// what the bar itself already shows.
+// "My settings" in the desktop bar: only what is the person's own. A group's
+// pages are in the bar, and what its admins can do is on those pages.
 const AccountMenu: React.FC<AccountMenuProps> = ({ user, groupId, groups, view, active }) => {
-  const { isAdmin, isGroupAdmin } = useAuth();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -62,10 +59,7 @@ const AccountMenu: React.FC<AccountMenuProps> = ({ user, groupId, groups, view, 
       </button>
       <div id="nl-account-menu" className="nl-account__menu nl-rows" hidden={!open}>
         <LinkRow to="/settings">Settings</LinkRow>
-        {groupId !== undefined && <LinkRow to={groupViewPath(groupId, 'members')}>Members</LinkRow>}
-        {isGroupAdmin && !isAdmin && <GroupAdminRows />}
         <SwitchGroupRow groupId={groupId} groups={groups} view={view} />
-        <ThemeRow />
         <LogOutRow />
       </div>
     </div>

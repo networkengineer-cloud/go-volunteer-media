@@ -87,7 +87,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
 
     test('a group admin sees who is in their groups', async ({ page }) => {
       await open(page, loginAsGroupAdmin, '/users');
-      await expect(page.getByRole('heading', { name: 'Team members' })).toBeAttached();
+      await expect(page.getByRole('heading', { name: 'Manage members' })).toBeAttached();
       await page.getByRole('link', { name: 'Alex R.' }).click();
       await expect(page).toHaveURL(/\/users\?person=\d+$/);
       await expect(page.getByRole('heading', { name: 'Alex R.' })).toBeVisible();

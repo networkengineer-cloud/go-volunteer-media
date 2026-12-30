@@ -171,7 +171,8 @@ before touching authorization.
   the two looks. How much it shows follows from which of `GetUserProfile`'s three answers
   came: only the person and site admins get statistics, and group admins get tags.
   `admin/AdminHome` is the Admin page there, and `admin/people/UsersPage` everyone's
-  accounts, which group admins get as Team members, for their own groups. The person that is
+  accounts, which group admins get as Manage members, for their own groups. They have no Admin
+  page: they get to it, the tags and `/admin/animals` from the group's Members and Animals. The person that is
   open is `?person=` in its address: a page on phones, beside the table on desktop. Adding
   someone has a page of its own, `/users/new`, which today's look doesn't have. The list loads
   everyone and filters in the browser. `permissions` in `people.ts` follows `internal/authz`,

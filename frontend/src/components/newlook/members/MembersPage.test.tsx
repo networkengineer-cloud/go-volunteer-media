@@ -8,6 +8,8 @@ import { ToastProvider } from '../../../contexts/ToastContext';
 import MembersPage from './MembersPage';
 
 const desktop = vi.hoisted(() => ({ is: false }));
+const viewer = vi.hoisted(() => ({ isAdmin: false }));
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => viewer }));
 vi.mock('../useIsDesktop', () => ({ useIsDesktop: () => desktop.is }));
 vi.mock('../../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/client')>();
@@ -41,11 +43,12 @@ const renderPage = ({ search = '', canManage = true } = {}) =>
       </MemoryRouter>
     </ToastProvider>,
   );
-const names = () => screen.queryAllByRole('listitem').map((row) => within(row).getByRole('link').textContent);
+const names = () => screen.queryAllByRole('listitem').map((row) => within(row).getAllByRole('link')[0].textContent);
 const shows = (...expected: string[]) => waitFor(() => expect(names()).toEqual(expected));
 
 beforeEach(() => {
   desktop.is = false;
+  viewer.isAdmin = false;
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   getMembers.mockReset().mockImplementation(() => answer(members));
@@ -63,7 +66,30 @@ describe('MembersPage', () => {
     expect(within(rows[2]).getByRole('link')).toHaveAttribute('href', '/users/2/profile');
     expect(screen.getByText('4 members')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Tags/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Manage member tags' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^(Manage|Add)/ })).not.toBeInTheDocument();
+  });
+
+  it.each([[false, false], [false, true], [true, false], [true, true]])(
+    'links admins to the accounts they can manage (site admin: %s, desktop: %s)',
+    async (isAdmin, isDesktop) => {
+      viewer.isAdmin = isAdmin;
+      desktop.is = isDesktop;
+      getMembers.mockImplementation(() => answer([...members, member(5, 'Sage', { is_site_admin: true })]));
+      renderPage();
+      expect(await screen.findByRole('link', { name: 'Manage Casey W.' })).toHaveAttribute('href', '/users?person=2');
+      expect(screen.getByRole('link', { name: 'Manage Morgan W.' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Add user' })).toHaveAttribute('href', '/users/new');
+      // Your own is in My settings.
+      expect(screen.queryByRole('link', { name: /^Manage Alex/ })).not.toBeInTheDocument();
+      expect(screen.queryAllByRole('link', { name: 'Manage Sage W.' })).toHaveLength(isAdmin ? 1 : 0);
+    },
+  );
+
+  it('leaves out deleted accounts, which the API gives without a name', async () => {
+    getMembers.mockImplementation(() => answer([...members, member(6, '', { username: '', last_name: '' })]));
+    renderPage();
+    await shows('Morgan W.', 'Alex W. (you)', 'Casey W.', 'Lee W.');
+    expect(screen.getByText('4 members')).toBeInTheDocument();
   });
 
   it('finds people by name, tag and role, and keeps that in the address', async () => {

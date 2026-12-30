@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { groupsApi } from '../../../api/client';
 import type { Group, GroupMember } from '../../../api/client';
+import { useAuth } from '../../../hooks/useAuth';
 import { formatDisplayName } from '../../../utils/formatName';
 import { memberTagsPath } from '../../../utils/groupView';
 import SkeletonLoader from '../../SkeletonLoader';
-import { FilterIcon } from '../icons';
+import HeaderAction from '../HeaderAction';
+import { FilterIcon, PlusIcon } from '../icons';
 import ListTop from '../ListTop';
 import Notice from '../Notice';
 import { useIsDesktop } from '../useIsDesktop';
@@ -29,6 +31,7 @@ interface MembersPageProps {
 
 // A group's members in the new look. It needs a key by group.
 const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, viewingAs }) => {
+  const { isAdmin } = useAuth();
   const isDesktop = useIsDesktop();
   const [searchParams, setSearchParams] = useSearchParams();
   const address = parseMemberFilters(searchParams);
@@ -57,7 +60,8 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
         groupsApi.getUserSkillTags(group.id),
       ]);
       // The admins first, as they are who people look for.
-      const items = [...(members ?? [])].sort(
+      // A deleted account is still in the list, without a name.
+      const items = (members ?? []).filter(({ username }) => username).sort(
         (a, b) =>
           Number(isAdminHere(b)) - Number(isAdminHere(a)) ||
           formatDisplayName(a).localeCompare(formatDisplayName(b), undefined, { sensitivity: 'base' }) ||
@@ -83,6 +87,8 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
       isMe={member.user_id === userId}
       isDesktop={isDesktop}
       onTags={canManage ? () => setTagging(member) : undefined}
+      // Your own account is in My settings, and only site admins manage each other.
+      canManage={canManage && member.user_id !== userId && (isAdmin || !member.is_site_admin)}
     />
   ));
 
@@ -96,7 +102,10 @@ const MembersPage: React.FC<MembersPageProps> = ({ group, userId, canManage, vie
           canManage ? "You see everyone's email and phone, as an admin." : 'Email and phone show only when someone shares them.'
         }`}
         action={canManage && (
-          <Link to={memberTagsPath(group.id)} className={isDesktop ? 'nl-button' : 'nl-text-button'}>Manage member tags</Link>
+          <div className="nl-members__tools">
+            <Link to={memberTagsPath(group.id)} className={isDesktop ? 'nl-button' : 'nl-text-button'}>Manage member tags</Link>
+            <HeaderAction label="Add user" shortLabel="Add" icon={<PlusIcon />} to="/users/new" />
+          </div>
         )}
         // On phones the search does, as it finds tags too, unless the address has a filter.
         filter={(isDesktop || filterCount > 0) && (

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { animalsApi } from '../../../api/client';
 import type { Animal } from '../../../api/client';
 import { useAuth } from '../../../hooks/useAuth';
@@ -8,12 +8,14 @@ import {
   animalFilterParams, CURRENT_STATUSES, hasStatus, matchesFilters, needsArchived, parseAnimalFilters,
 } from '../../../utils/animalFilters';
 import type { AnimalFilters, AnimalShow } from '../../../utils/animalFilters';
+import { animalTagsPath } from '../../../utils/groupView';
 import { todayInZone } from '../../../utils/shelterTime';
 import SkeletonLoader from '../../SkeletonLoader';
 import HeaderAction from '../HeaderAction';
 import { FilterIcon, PlusIcon } from '../icons';
 import NumbersRow from '../numbers/NumbersRow';
 import SearchField from '../SearchField';
+import { useIsDesktop } from '../useIsDesktop';
 import { usePagedList } from '../usePagedList';
 import AnimalFilterSheet from './AnimalFilterSheet';
 import AnimalRow from './AnimalRow';
@@ -32,6 +34,7 @@ interface AnimalsPageProps {
 
 // A group's animals in the new look. It needs a key by group.
 const AnimalsPage: React.FC<AnimalsPageProps> = ({ groupId, canManage, viewingAs }) => {
+  const isDesktop = useIsDesktop();
   const [searchParams, setSearchParams] = useSearchParams();
   const today = todayInZone(useShelterTimeZone());
   const showDays = useAuth().user?.show_length_of_stay ?? false;
@@ -74,6 +77,8 @@ const AnimalsPage: React.FC<AnimalsPageProps> = ({ groupId, canManage, viewingAs
   const filterCount = filters.tags.length + (CHIPS.some(([show]) => show === filters.show) ? 0 : 1);
   const isFiltered = filters.show !== 'active' || filters.tags.length > 0 || name.trim() !== '';
 
+  const toolLook = isDesktop ? 'nl-button' : 'nl-text-button';
+
   return (
     <div className="nl-page nl-animals">
       {viewingAs}
@@ -93,7 +98,15 @@ const AnimalsPage: React.FC<AnimalsPageProps> = ({ groupId, canManage, viewingAs
           <FilterIcon />
           {filterCount > 0 ? `Filter · ${filterCount}` : 'Filter'}
         </button>
-        {canManage && <HeaderAction label="Add animal" icon={<PlusIcon />} to={`/groups/${groupId}/animals/new`} />}
+        {canManage && (
+          <>
+            <div className="nl-animals__tools">
+              <Link to="/admin/animals" className={toolLook}>Edit several</Link>
+              <Link to={animalTagsPath(groupId)} className={toolLook}>Manage tags</Link>
+            </div>
+            <HeaderAction label="Add animal" icon={<PlusIcon />} to={`/groups/${groupId}/animals/new`} />
+          </>
+        )}
       </div>
 
       <div className="nl-animals__chips" role="group" aria-label="Status">

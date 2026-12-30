@@ -25,8 +25,11 @@ export const scheduleTabPath = (groupId: number | string, tab: ScheduleTabName) 
 export const groupFilePath = (groupId: number | string, view: 'protocols' | 'documents', fileId: number) =>
   `${groupViewPath(groupId, view)}&file=${fileId}`;
 
-// The Tags page, open at this group's member tags.
-export const memberTagsPath = (groupId: number | string) => `/admin/animal-tags?group=${groupId}&tab=member`;
+// The Tags page, open at this group's animal tags.
+export const animalTagsPath = (groupId: number | string) => `/admin/animal-tags?group=${groupId}`;
+
+// The same, open at its member tags.
+export const memberTagsPath = (groupId: number | string) => `${animalTagsPath(groupId)}&tab=member`;
 
 interface Viewer {
   // Null while the group is loading: the tab then gets the benefit of the doubt.

@@ -67,11 +67,20 @@
 }
 
 /* On top of the link that fills the row. */
-.nl-list .nl-members__tags-button {
+.nl-list .nl-members__button {
   position: relative;
   flex: none;
   justify-content: center;
   min-width: 44px;
+}
+
+.nl-members__tools {
+  display: flex;
+  gap: 8px;
+}
+
+.nl-members .nl-members__tools .nl-button {
+  text-decoration: none;
 }
 
 /* --- Table, on desktop --- */

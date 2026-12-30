@@ -68,15 +68,3 @@ export const LogOutRow: React.FC = () => {
     </button>
   );
 };
-
-export const ManageTagsRow: React.FC = () => <LinkRow to="/admin/animal-tags">Manage tags</LinkRow>;
-
-// Site admins have the admin dashboard, which links to every admin page. Group
-// admins may only open these three, so they get them one by one.
-export const GroupAdminRows: React.FC = () => (
-  <>
-    <LinkRow to="/admin/animals">Edit animals</LinkRow>
-    <ManageTagsRow />
-    <LinkRow to="/users">Team members</LinkRow>
-  </>
-);

@@ -31,7 +31,7 @@ const UsersPage: React.FC = () => {
   const goBack = useGoBack();
   const viewerId = user?.id ?? 0;
   const viewer = { id: viewerId, isSiteAdmin: isAdmin };
-  const title = isAdmin ? 'Users' : 'Team members';
+  const title = isAdmin ? 'Users' : 'Manage members';
 
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
