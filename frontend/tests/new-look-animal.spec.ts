@@ -134,3 +134,46 @@ test('new look: tabs on a phone, everything at once on desktop', async ({ page }
   await expect(about).toBeVisible();
   await expect(notes).toBeVisible();
 });
+
+test('new look: the profile stays while the notes scroll on desktop', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const { group, animals } = await openGroup(page);
+  const { id, name } = animals[0];
+  await page.route(`**/api/groups/${group}/animals/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), protocol_document_url: '/api/documents/none', protocol_document_name: 'Plan.pdf' },
+    });
+  });
+  await page.route(`**/api/groups/${group}/animals/${id}/comments?*`, (route) => {
+    const comments = Array.from({ length: 20 }, (_, i) => ({
+      id: 900000 + i, animal_id: id, user_id: 0, content: `Note ${i}\nA walk\nand a rest`, created_at: '2026-01-05T15:00:00Z', tags: [],
+    }));
+    return route.fulfill({ json: { comments, total: comments.length, limit: 20, offset: 0, hasMore: false } });
+  });
+  await page.goto(`/groups/${group}/animals/${id}/view`);
+  const heading = page.getByRole('heading', { level: 1, name });
+  await expect(page.getByRole('article')).toHaveCount(20);
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.getByRole('article').first()).not.toBeInViewport();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+
+  // The document opens over the whole page, the bar at the top included.
+  await page.getByRole('button', { name: 'Plan.pdf' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await page.evaluate(() => Boolean(document.elementFromPoint(5, 5)?.closest('[role="banner"], header')))).toBe(false);
+  await page.getByRole('dialog').getByRole('button', { name: /close/i }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // In a low window the profile scrolls by itself, down to its last line.
+  await page.setViewportSize({ width: DESKTOP.width, height: 420 });
+  const before = await page.evaluate(() => window.scrollY);
+  const last = page.getByRole('link', { name: 'Photos and videos' });
+  await expect(last).not.toBeInViewport();
+  await heading.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
