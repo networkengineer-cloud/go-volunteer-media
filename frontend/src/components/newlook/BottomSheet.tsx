@@ -2,6 +2,8 @@ import React, { useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '../../hooks/useDialog';
 import { CloseIcon } from './icons';
+import { useIsDesktop } from './useIsDesktop';
+import { useSheetDrag } from './useSheetDrag';
 import './controls.css';
 import './BottomSheet.css';
 
@@ -22,15 +24,16 @@ interface BottomSheetProps {
 }
 
 // The new look's dialog: a sheet from the bottom on phones, centered on desktop.
-// It behaves like Modal.
+// It behaves like Modal, and on phones it can also be dragged down to close it.
 const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, title, className = '', leading, subtitle, action, footer, children }) => {
   const sheetRef = useDialog(isOpen, onClose);
   const titleId = useId();
+  const { grip, onClickCapture } = useSheetDrag(sheetRef, onClose, !useIsDesktop());
 
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="nl-scrim" onClick={onClose} role="presentation">
+    <div className="nl-scrim" onClickCapture={onClickCapture} onClick={onClose} role="presentation">
       <div
         ref={sheetRef}
         className={`nl-sheet ${className}`}
@@ -41,10 +44,10 @@ const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, title, class
         tabIndex={-1}
       >
         {/* Drawn as the handle on phones and as an X on desktop. */}
-        <button type="button" className="nl-sheet__close" aria-label="Close" onClick={onClose}>
+        <button type="button" className="nl-sheet__close" aria-label="Close" onClick={onClose} {...grip}>
           <CloseIcon />
         </button>
-        <div className={`nl-sheet__header ${leading ? 'nl-sheet__header--centered' : ''}`}>
+        <div className={`nl-sheet__header ${leading ? 'nl-sheet__header--centered' : ''}`} {...grip}>
           {leading}
           <div>
             <h2 id={titleId} className="nl-sheet__title">

@@ -23,6 +23,19 @@
   border-radius: 20px 20px 0 0;
   color: var(--nl-text);
   animation: nl-sheet-in 0.25s ease-out;
+  /* Back up after a drag that didn't close it. */
+  transition: transform 0.2s ease-out;
+}
+
+.nl-scrim .nl-sheet[data-dragging] {
+  transition: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* What the sheet is dragged by. Otherwise the browser takes the drag to scroll or reload the page. */
+.nl-scrim :is(.nl-sheet__close, .nl-sheet__header) {
+  touch-action: none;
 }
 
 .nl-scrim .nl-sheet:focus {
@@ -168,5 +181,6 @@
 @media (prefers-reduced-motion: reduce) {
   .nl-scrim .nl-sheet {
     animation: none;
+    transition: none;
   }
 }
