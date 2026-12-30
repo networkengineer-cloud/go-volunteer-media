@@ -247,56 +247,58 @@ const AnimalView: React.FC<AnimalViewProps> = ({ groupId, animal, group, members
   return (
     <div className="nl-page nl-animal">
       <div className={`nl-animal__columns nl-animal__columns--${tab}`}>
-        <section className="nl-animal__profile" aria-label="Profile">
-          <div className="nl-animal__who">
-            {animal.image_url
-              ? (
-                <button type="button" className="nl-animal__photo" aria-label={`See ${animal.name}'s photo`} onClick={() => setPhotoOpen(true)}>
-                  <img src={animal.image_url} alt={animal.name} />
-                </button>
-              )
-              : <span className="nl-animal__photo" aria-hidden="true">{animal.name.charAt(0)}</span>}
-            <h1 className="nl-animal__name">{animal.name}</h1>
-            <span className="nl-animal__facts">
-              {facts.join(' · ')}
-              {daysHere !== undefined && <span className="nl-animal__at-shelter"> at shelter</span>}
-            </span>
-            <ul className="nl-animal__tags" aria-label="Status and tags">
-              <li><StatusPill status={animal.status} /></li>
-              {animal.tags?.map((tag) => <li key={tag.id}><TagPill tag={tag} /></li>)}
-            </ul>
-          </div>
-          {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}
-          {canManage && unsavedScripts && unsavedScripts.by === user?.public_id && (
-            <UnsavedScripts
-              groupId={groupId}
-              animal={animal}
-              scriptIds={unsavedScripts.ids}
-              onChanged={onAnimalChanged}
-              onClose={() => keepState({ saved })}
-            />
-          )}
-        </section>
-
-        <AnimalTabs groupId={groupId} animal={animal} group={group} tab={tab} noteCount={page?.total} />
-
-        <div className="nl-animal__details">
-          {showFiles && (
-            <section className="nl-animal__scripts" aria-labelledby="nl-scripts-title">
-              <h2 id="nl-scripts-title" className="nl-card__label">Protocol and scripts</h2>
-              <AnimalFiles groupId={groupId} animal={animal} canManage={canManage && Boolean(group?.has_protocols)} onChanged={onAnimalChanged} />
-            </section>
-          )}
-          <section className="nl-animal__about" aria-labelledby="nl-about-title">
-            <h2 id="nl-about-title" className="nl-card__label">About</h2>
-            <AboutAnimal animal={animal} deletedNotes={deletedNotes} />
-            <Link to={photosAddress} className="nl-text-button nl-animal__photos-link">
-              Photos and videos{pictureCount ? ` ${pictureCount}` : ''}
-            </Link>
-            {canManage && (
-              <Link to={`/groups/${groupId}/animals/${animal.id}`} className="nl-text-button">Edit details</Link>
+        <div className="nl-animal__side">
+          <section className="nl-animal__profile" aria-label="Profile">
+            <div className="nl-animal__who">
+              {animal.image_url
+                ? (
+                  <button type="button" className="nl-animal__photo" aria-label={`See ${animal.name}'s photo`} onClick={() => setPhotoOpen(true)}>
+                    <img src={animal.image_url} alt={animal.name} />
+                  </button>
+                )
+                : <span className="nl-animal__photo" aria-hidden="true">{animal.name.charAt(0)}</span>}
+              <h1 className="nl-animal__name">{animal.name}</h1>
+              <span className="nl-animal__facts">
+                {facts.join(' · ')}
+                {daysHere !== undefined && <span className="nl-animal__at-shelter"> at shelter</span>}
+              </span>
+              <ul className="nl-animal__tags" aria-label="Status and tags">
+                <li><StatusPill status={animal.status} /></li>
+                {animal.tags?.map((tag) => <li key={tag.id}><TagPill tag={tag} /></li>)}
+              </ul>
+            </div>
+            {animal.status === 'bite_quarantine' && <QuarantineCard animal={animal} />}
+            {canManage && unsavedScripts && unsavedScripts.by === user?.public_id && (
+              <UnsavedScripts
+                groupId={groupId}
+                animal={animal}
+                scriptIds={unsavedScripts.ids}
+                onChanged={onAnimalChanged}
+                onClose={() => keepState({ saved })}
+              />
             )}
           </section>
+
+          <AnimalTabs groupId={groupId} animal={animal} group={group} tab={tab} noteCount={page?.total} />
+
+          <div className="nl-animal__details">
+            {showFiles && (
+              <section className="nl-animal__scripts" aria-labelledby="nl-scripts-title">
+                <h2 id="nl-scripts-title" className="nl-card__label">Protocol and scripts</h2>
+                <AnimalFiles groupId={groupId} animal={animal} canManage={canManage && Boolean(group?.has_protocols)} onChanged={onAnimalChanged} />
+              </section>
+            )}
+            <section className="nl-animal__about" aria-labelledby="nl-about-title">
+              <h2 id="nl-about-title" className="nl-card__label">About</h2>
+              <AboutAnimal animal={animal} deletedNotes={deletedNotes} />
+              <Link to={photosAddress} className="nl-text-button nl-animal__photos-link">
+                Photos and videos{pictureCount ? ` ${pictureCount}` : ''}
+              </Link>
+              {canManage && (
+                <Link to={`/groups/${groupId}/animals/${animal.id}`} className="nl-text-button">Edit details</Link>
+              )}
+            </section>
+          </div>
         </div>
 
         <section className="nl-animal__notes" aria-label="Notes" aria-busy={!page && !error}>

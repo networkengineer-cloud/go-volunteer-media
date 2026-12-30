@@ -34,6 +34,11 @@
   text-align: center;
 }
 
+/* On phones its parts are the page's own. On desktop it is the left column. */
+.nl-animal__side {
+  display: contents;
+}
+
 /* --- Profile: a photo beside a few lines on phones --- */
 
 .nl-animal__profile {
@@ -416,9 +421,8 @@
 
   .nl-animal__columns {
     display: grid;
-    grid-template-rows: auto 1fr;
     grid-template-columns: 340px minmax(0, 1fr);
-    gap: 0 24px;
+    gap: 24px;
     align-items: start;
   }
 
@@ -426,30 +430,33 @@
     display: none;
   }
 
-  /* These two look like one card. */
-  .nl-animal__profile,
-  .nl-animal__details {
+  /* Stays beside the notes wherever they are scrolled to, below the 55px bar.
+     One that is taller than the window scrolls by itself. */
+  .nl-animal__side {
+    position: sticky;
+    top: 79px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    box-sizing: border-box;
+    max-height: calc(100dvh - 103px);
     padding: 18px;
     background: var(--nl-card);
     border: 1px solid var(--nl-line);
+    border-radius: 16px;
+    overflow-y: auto;
   }
 
-  .nl-animal__profile {
-    border-bottom: none;
-    border-radius: 16px 16px 0 0;
+  /* They would shrink rather than let it scroll. */
+  .nl-animal__side > * {
+    flex: none;
   }
 
   .nl-animal__details {
-    grid-column: 1;
     gap: 20px;
-    padding-top: 0;
-    border-top: none;
-    border-radius: 0 0 16px 16px;
   }
 
   .nl-animal__notes {
-    grid-row: 1 / span 2;
-    grid-column: 2;
     gap: 14px;
   }
 

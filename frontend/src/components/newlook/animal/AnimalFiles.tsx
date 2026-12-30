@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Animal, Script } from '../../../api/client';
 import ManageScriptsModal from '../../ManageScriptsModal';
 import Modal from '../../Modal';
@@ -58,7 +59,11 @@ const AnimalFiles: React.FC<AnimalFilesProps> = ({ groupId, animal, canManage, o
       {url && protocolOpen && (
         <ProtocolViewerErrorBoundary onClose={() => setProtocolOpen(false)}>
           <Suspense fallback={<p role="status">Opening the protocol…</p>}>
-            <ProtocolViewer documentUrl={url} documentName={name} onClose={() => setProtocolOpen(false)} />
+            {/* In the column that stays beside the notes, the top bar would cover it. */}
+            {createPortal(
+              <ProtocolViewer documentUrl={url} documentName={name} onClose={() => setProtocolOpen(false)} />,
+              document.body,
+            )}
           </Suspense>
         </ProtocolViewerErrorBoundary>
       )}
