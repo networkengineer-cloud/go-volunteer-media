@@ -399,7 +399,7 @@
   /* Or what gets the focus could be under the header or the bottom nav. */
   .nl-admin-form__form :is(input, textarea, button) {
     scroll-margin-top: 110px;
-    scroll-margin-bottom: 90px;
+    scroll-margin-bottom: calc(var(--nl-bottom-nav-height) + 14px);
   }
 }
 

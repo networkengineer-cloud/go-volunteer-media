@@ -102,7 +102,7 @@
   padding: 12px 16px;
   background: var(--nl-nav);
   border-top: 1px solid var(--nl-line);
-  scroll-margin-bottom: 90px;
+  scroll-margin-bottom: calc(var(--nl-bottom-nav-height) + 14px);
 }
 
 /* On a line of its own. */
@@ -139,7 +139,7 @@
 @media (max-width: 899px) {
   /* Or what gets the focus could be under the bottom nav. Taller phones need more, see below. */
   .nl-settings :is(input, select, button) {
-    scroll-margin-bottom: 90px;
+    scroll-margin-bottom: calc(var(--nl-bottom-nav-height) + 14px);
   }
 
   /* The header above shows it. */
@@ -156,16 +156,16 @@
 @media (max-width: 899px) and (min-height: 600px) {
   .nl-settings__save {
     position: sticky;
-    bottom: 76px;
+    bottom: var(--nl-bottom-nav-height);
     z-index: 1;
   }
 
   .nl-settings :is(input, select, .nl-row) {
-    scroll-margin-bottom: 170px;
+    scroll-margin-bottom: calc(var(--nl-bottom-nav-height) + 94px);
   }
 
   .nl-settings .nl-settings__form--notice :is(input, select, .nl-row) {
-    scroll-margin-bottom: 330px;
+    scroll-margin-bottom: calc(var(--nl-bottom-nav-height) + 254px);
   }
 }
 
