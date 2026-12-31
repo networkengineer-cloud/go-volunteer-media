@@ -3,6 +3,11 @@
  * whole bar fits, one top bar. Selectors carry an .nl-bar or .nl-bottom ancestor
  * to outrank index.css, which styles every link and button (a:hover and so on).
  */
+:root {
+  /* Pages also use it, to keep things clear of the bottom nav. */
+  --nl-bottom-nav-height: 55px;
+}
+
 .nl-skip-link {
   position: absolute;
   top: 0;
@@ -87,8 +92,8 @@
   z-index: 100;
   display: flex;
   box-sizing: border-box;
-  height: 76px;
-  padding: 0 8px 12px;
+  height: var(--nl-bottom-nav-height);
+  padding: 0 8px;
   background: var(--nl-nav);
   border-top: 1px solid var(--nl-line);
 }
@@ -121,7 +126,7 @@
   box-sizing: border-box;
   min-height: calc(100dvh - 60px);
   /* Room to scroll the last line clear of the bottom nav. */
-  padding-bottom: 76px;
+  padding-bottom: var(--nl-bottom-nav-height);
   background: var(--nl-page);
 }
 
@@ -143,7 +148,7 @@
 
   /* The dog page's button floats where the bottom nav is. */
   .nl-main .btn-scroll-to-top-floating {
-    bottom: calc(76px + 1rem);
+    bottom: calc(var(--nl-bottom-nav-height) + 1rem);
   }
 }
 
