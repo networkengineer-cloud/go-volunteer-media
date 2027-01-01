@@ -73,7 +73,6 @@ const AboutAnimal: React.FC<AboutAnimalProps> = ({ animal, deletedNotes }) => {
           </ul>
         </Fold>
       )}
-      <p className="nl-card__meta">ID {animal.id}</p>
     </>
   );
 };

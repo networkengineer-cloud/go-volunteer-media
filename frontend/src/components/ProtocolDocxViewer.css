@@ -1,4 +1,5 @@
 .protocol-docx-viewer {
+  position: relative;
   flex: 1;
   min-height: 0; /* lets it shrink to what the dialog has left */
   display: flex;
@@ -35,4 +36,14 @@
   color: var(--danger);
   padding: 2rem;
   text-align: center;
+}
+
+/* Over the frame, which would cover an outline of its own. */
+.protocol-docx-viewer--focused::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  outline: 2px solid var(--brand);
+  outline-offset: -3px;
+  pointer-events: none;
 }

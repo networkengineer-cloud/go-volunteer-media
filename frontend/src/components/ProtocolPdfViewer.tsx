@@ -237,7 +237,8 @@ const ProtocolPdfViewer: React.FC<ProtocolPdfViewerProps> = ({ blob, fileName })
           Page {currentPage} of {totalPages}
         </div>
       </div>
-      <div className="protocol-pdf-container" ref={containerRef} />
+      {/* The tabIndex lets the arrow keys scroll it. */}
+      <div className="protocol-pdf-container" ref={containerRef} tabIndex={0} role="region" aria-label="Pages" />
     </div>
   );
 };

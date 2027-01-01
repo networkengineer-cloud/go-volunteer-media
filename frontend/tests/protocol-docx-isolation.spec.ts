@@ -168,6 +168,39 @@ test('Escape closes the viewer, also from inside the document', async ({ page })
 
   await doc.getByText('Walk Rex twice a day.').click();
   await expect(viewer.locator('iframe')).toBeFocused();
+  await expect(viewer.locator('.protocol-docx-viewer--focused')).toHaveCount(0); // only for the keyboard
   await page.keyboard.press('Escape');
   await expect(viewer).toBeHidden();
 });
+
+for (const [kind, links] of Object.entries({ 'without links': {}, 'with a link': { 'the plan': 'https://example.com/plan' } })) {
+  test(`the keyboard scrolls a Word protocol ${kind}, and stays in the viewer`, async ({ page }) => {
+    const { viewer, doc } = await openProtocol(page, await makeDocx({
+      body: Array.from({ length: 80 }, (_, i) => paragraph(`Step ${i + 1}`)),
+      links,
+    }));
+    const frame = viewer.locator('iframe');
+    const download = viewer.getByRole('button', { name: 'Download protocol document' });
+    const close = viewer.getByRole('button', { name: 'Close protocol document' });
+    await expect(doc.getByText('Step 1', { exact: true })).toBeVisible();
+
+    // Backwards from the start, to the last stop.
+    await page.keyboard.press('Shift+Tab');
+    await expect(frame).toBeFocused();
+    await expect(viewer.locator('.protocol-docx-viewer--focused')).toBeVisible();
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => doc.locator('html').evaluate((html) => html.scrollTop)).toBeGreaterThan(0);
+
+    for (const text of Object.keys(links)) {
+      await page.keyboard.press('Tab');
+      await expect(doc.locator('a', { hasText: text })).toBeFocused();
+    }
+    await page.keyboard.press('Tab');
+    await expect(download).toBeFocused();
+    await expect(viewer.locator('.protocol-docx-viewer--focused')).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(frame).toBeFocused();
+  });
+}

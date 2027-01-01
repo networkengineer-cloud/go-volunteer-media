@@ -110,6 +110,8 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // By the keyboard. CSS can't tell: a frame never matches :focus.
+  const [focused, setFocused] = useState(false);
 
   // Ensure a fresh frame per blob render.
   // `docx-preview` imperatively renders into a provided element; by remounting the
@@ -140,15 +142,34 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
       }
     };
 
-    // A key pressed in the frame stays in the frame. Pass Escape on, as it closes
-    // the dialog around it. Safari may not run this listener
+    // A key pressed in the frame stays in the frame. Pass on what the dialog around
+    // it needs: Escape, which closes it, and a Tab that would leave the document, which
+    // it may send elsewhere. Safari may not run this listener
     // (https://bugs.webkit.org/show_bug.cgi?id=218086).
-    const passOnEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        frame.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-      }
+    const passOnKeys = (e: KeyboardEvent) => {
+      const lastLink = [...page.querySelectorAll('a[href]')].pop();
+      const leaves = e.key === 'Tab' && !e.shiftKey && (!lastLink || page.activeElement === lastLink);
+      if (e.key !== 'Escape' && !leaves) return;
+      const passedOn = new KeyboardEvent('keydown', { key: e.key, bubbles: true, cancelable: true });
+      if (!frame.dispatchEvent(passedOn)) e.preventDefault();
     };
-    page.addEventListener('keydown', passOnEscape);
+    page.addEventListener('keydown', passOnKeys);
+
+    // A click focuses the frame after the button goes down.
+    let clicked = false;
+    const onMouseDown = () => {
+      clicked = true;
+      setFocused(false);
+    };
+    const onFocus = () => setFocused(!clicked);
+    const onBlur = () => {
+      clicked = false;
+      setFocused(false);
+    };
+    const view = page.defaultView;
+    page.addEventListener('mousedown', onMouseDown);
+    view?.addEventListener('focus', onFocus);
+    view?.addEventListener('blur', onBlur);
 
     const renderDocument = async () => {
       try {
@@ -211,7 +232,10 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
       cancelled = true;
       if (rafId != null) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
-      page.removeEventListener('keydown', passOnEscape);
+      page.removeEventListener('keydown', passOnKeys);
+      page.removeEventListener('mousedown', onMouseDown);
+      view?.removeEventListener('focus', onFocus);
+      view?.removeEventListener('blur', onBlur);
     };
   }, [blob, frame]);
 
@@ -224,7 +248,7 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
   }
 
   return (
-    <div className="protocol-docx-viewer">
+    <div className={`protocol-docx-viewer ${focused ? 'protocol-docx-viewer--focused' : ''}`}>
       {loading && (
         <div className="protocol-docx-loading">
           <span className="loading-spinner" aria-label="Loading DOCX document"></span>
@@ -243,6 +267,8 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
         style={{ display: loading ? 'none' : 'block' }}
         // Its links can't be clicked until they have been checked.
         inert={loading}
+        // So that the dialog around it counts it as a Tab stop: the keyboard scrolls it.
+        tabIndex={loading ? -1 : 0}
       />
     </div>
   );
