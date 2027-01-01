@@ -87,6 +87,16 @@ describe('AnnouncementPage', () => {
     expect(screen.queryByText(/Also sent/)).not.toBeInTheDocument();
   });
 
+  it('goes back to where they were, or to the feed when it was opened directly', async () => {
+    const fromElsewhere = renderAt('50');
+    await userEvent.click(await screen.findByRole('button', { name: 'Home' }));
+    expect(address()).toBe('/before');
+    fromElsewhere.unmount();
+    renderAt('50', []);
+    await userEvent.click(await screen.findByRole('button', { name: 'Home' }));
+    expect(address()).toBe('/groups/7?view=activity');
+  });
+
   it('is deleted by group admins, who are asked first', async () => {
     isGroupAdmin = true;
     vi.mocked(updatesApi.delete).mockImplementationOnce(() => Promise.reject(new Error('offline')));
