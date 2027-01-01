@@ -11,6 +11,8 @@ import (
 	"gorm.io/gorm"
 )
 
+// The day counts below are in UTC days, so these tests subtract days in UTC: in
+// local time, a clock change in between can make it a day more or less.
 func TestAnimal_LengthOfStay(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -25,7 +27,7 @@ func TestAnimal_LengthOfStay(t *testing.T) {
 		{
 			name: "arrived today",
 			arrivalDate: func() *time.Time {
-				now := time.Now()
+				now := time.Now().UTC()
 				return &now
 			}(),
 			expected: 0,
@@ -33,7 +35,7 @@ func TestAnimal_LengthOfStay(t *testing.T) {
 		{
 			name: "arrived 1 day ago",
 			arrivalDate: func() *time.Time {
-				yesterday := time.Now().AddDate(0, 0, -1)
+				yesterday := time.Now().UTC().AddDate(0, 0, -1)
 				return &yesterday
 			}(),
 			expected: 1,
@@ -41,7 +43,7 @@ func TestAnimal_LengthOfStay(t *testing.T) {
 		{
 			name: "arrived 7 days ago",
 			arrivalDate: func() *time.Time {
-				weekAgo := time.Now().AddDate(0, 0, -7)
+				weekAgo := time.Now().UTC().AddDate(0, 0, -7)
 				return &weekAgo
 			}(),
 			expected: 7,
@@ -49,7 +51,7 @@ func TestAnimal_LengthOfStay(t *testing.T) {
 		{
 			name: "arrived 30 days ago",
 			arrivalDate: func() *time.Time {
-				monthAgo := time.Now().AddDate(0, 0, -30)
+				monthAgo := time.Now().UTC().AddDate(0, 0, -30)
 				return &monthAgo
 			}(),
 			expected: 30,
@@ -57,7 +59,7 @@ func TestAnimal_LengthOfStay(t *testing.T) {
 		{
 			name: "arrived 365 days ago",
 			arrivalDate: func() *time.Time {
-				yearAgo := time.Now().AddDate(0, 0, -365)
+				yearAgo := time.Now().UTC().AddDate(0, 0, -365)
 				return &yearAgo
 			}(),
 			expected: 365,
@@ -91,7 +93,7 @@ func TestAnimal_CurrentStatusDuration(t *testing.T) {
 		{
 			name: "status changed today",
 			lastStatusChange: func() *time.Time {
-				now := time.Now()
+				now := time.Now().UTC()
 				return &now
 			}(),
 			expected: 0,
@@ -99,7 +101,7 @@ func TestAnimal_CurrentStatusDuration(t *testing.T) {
 		{
 			name: "status changed 1 day ago",
 			lastStatusChange: func() *time.Time {
-				yesterday := time.Now().AddDate(0, 0, -1)
+				yesterday := time.Now().UTC().AddDate(0, 0, -1)
 				return &yesterday
 			}(),
 			expected: 1,
@@ -107,7 +109,7 @@ func TestAnimal_CurrentStatusDuration(t *testing.T) {
 		{
 			name: "status changed 10 days ago",
 			lastStatusChange: func() *time.Time {
-				tenDaysAgo := time.Now().AddDate(0, 0, -10)
+				tenDaysAgo := time.Now().UTC().AddDate(0, 0, -10)
 				return &tenDaysAgo
 			}(),
 			expected: 10,
@@ -115,7 +117,7 @@ func TestAnimal_CurrentStatusDuration(t *testing.T) {
 		{
 			name: "status changed 45 days ago",
 			lastStatusChange: func() *time.Time {
-				ago := time.Now().AddDate(0, 0, -45)
+				ago := time.Now().UTC().AddDate(0, 0, -45)
 				return &ago
 			}(),
 			expected: 45,
@@ -239,57 +241,40 @@ func TestComputeQuarantineEndDate(t *testing.T) {
 	}
 }
 
-func TestAnimal_AgeDisplay(t *testing.T) {
+func TestAnimal_ageAt(t *testing.T) {
+	date := func(year int, month time.Month, day int) *time.Time {
+		d := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+		return &d
+	}
+	midMonth := date(2026, time.June, 15)
+
 	tests := []struct {
 		name           string
+		now            *time.Time
 		birthDate      *time.Time
 		ageFallback    int
 		expectedYears  int
 		expectedMonths int
 	}{
-		{
-			name:           "nil birth date falls back to Age field",
-			birthDate:      nil,
-			ageFallback:    5,
-			expectedYears:  5,
-			expectedMonths: 0,
-		},
-		{
-			name: "exactly 2 years ago",
-			birthDate: func() *time.Time {
-				bd := time.Now().AddDate(-2, 0, 0)
-				return &bd
-			}(),
-			expectedYears:  2,
-			expectedMonths: 0,
-		},
-		{
-			name: "1 year 6 months ago",
-			birthDate: func() *time.Time {
-				bd := time.Now().AddDate(-1, -6, 0)
-				return &bd
-			}(),
-			expectedYears:  1,
-			expectedMonths: 6,
-		},
-		{
-			name: "3 months ago",
-			birthDate: func() *time.Time {
-				bd := time.Now().AddDate(0, -3, 0)
-				return &bd
-			}(),
-			expectedYears:  0,
-			expectedMonths: 3,
-		},
-		{
-			name: "future date returns 0,0",
-			birthDate: func() *time.Time {
-				bd := time.Now().AddDate(1, 0, 0)
-				return &bd
-			}(),
-			expectedYears:  0,
-			expectedMonths: 0,
-		},
+		{name: "nil birth date falls back to Age field", now: midMonth, ageFallback: 5, expectedYears: 5},
+		{name: "exactly 2 years ago", now: midMonth, birthDate: date(2024, time.June, 15), expectedYears: 2},
+		{name: "1 year 6 months ago", now: midMonth, birthDate: date(2024, time.December, 15), expectedYears: 1, expectedMonths: 6},
+		{name: "3 months ago", now: midMonth, birthDate: date(2026, time.March, 15), expectedMonths: 3},
+		{name: "a day short of 3 months", now: midMonth, birthDate: date(2026, time.March, 16), expectedMonths: 2},
+		{name: "born today", now: midMonth, birthDate: midMonth},
+		{name: "future date returns 0,0", now: midMonth, birthDate: date(2027, time.June, 15)},
+
+		// Around the end of a month, where the two months differ in length.
+		{name: "Dec 31, born on the 30th", now: date(2026, time.December, 31), birthDate: date(2026, time.September, 30), expectedMonths: 3},
+		{name: "Dec 31, born on the 1st", now: date(2026, time.December, 31), birthDate: date(2026, time.October, 1), expectedMonths: 2},
+		{name: "born on the 31st, last day of a 30-day month", now: date(2026, time.April, 30), birthDate: date(2026, time.January, 31), expectedMonths: 2},
+		{name: "born on the 31st, the day after a 30-day month", now: date(2026, time.May, 1), birthDate: date(2026, time.January, 31), expectedMonths: 3},
+		{name: "born on the 31st, last day of February", now: date(2026, time.February, 28), birthDate: date(2026, time.January, 31)},
+		{name: "day before the first birthday", now: date(2026, time.December, 30), birthDate: date(2025, time.December, 31), expectedMonths: 11},
+		{name: "a day old across New Year", now: date(2027, time.January, 1), birthDate: date(2026, time.December, 31)},
+		{name: "born on Feb 29, Feb 28 of a common year", now: date(2026, time.February, 28), birthDate: date(2024, time.February, 29), expectedYears: 1, expectedMonths: 11},
+		{name: "born on Feb 29, Mar 1 of a common year", now: date(2026, time.March, 1), birthDate: date(2024, time.February, 29), expectedYears: 2},
+		{name: "born on Feb 29, next leap day", now: date(2028, time.February, 29), birthDate: date(2024, time.February, 29), expectedYears: 4},
 	}
 
 	for _, tt := range tests {
@@ -298,14 +283,24 @@ func TestAnimal_AgeDisplay(t *testing.T) {
 				Age:                tt.ageFallback,
 				EstimatedBirthDate: tt.birthDate,
 			}
-			years, months := animal.AgeDisplay()
+			years, months := animal.ageAt(*tt.now)
 			if years != tt.expectedYears {
-				t.Errorf("AgeDisplay() years = %d, expected %d", years, tt.expectedYears)
+				t.Errorf("ageAt() years = %d, expected %d", years, tt.expectedYears)
 			}
 			if months != tt.expectedMonths {
-				t.Errorf("AgeDisplay() months = %d, expected %d", months, tt.expectedMonths)
+				t.Errorf("ageAt() months = %d, expected %d", months, tt.expectedMonths)
 			}
 		})
+	}
+}
+
+// AgeDisplay goes by today's date. The extra 15 days keep the birth date clear of
+// month ends, where AddDate can land in the next month; TestAnimal_ageAt has those.
+func TestAnimal_AgeDisplay(t *testing.T) {
+	bd := time.Now().AddDate(-2, 0, -15)
+	animal := &Animal{EstimatedBirthDate: &bd}
+	if years, months := animal.AgeDisplay(); years != 2 || months != 0 {
+		t.Errorf("AgeDisplay() = %d, %d, expected 2, 0", years, months)
 	}
 }
 
@@ -326,9 +321,9 @@ func TestAnimal_AgeYearsFromBirthDate(t *testing.T) {
 func TestAnimal_MethodsWithRealData(t *testing.T) {
 	// Test with a realistic animal scenario
 	t.Run("realistic shelter animal", func(t *testing.T) {
-		arrivalDate := time.Now().AddDate(0, 0, -15)    // Arrived 15 days ago
-		statusChange := time.Now().AddDate(0, 0, -5)    // Status changed 5 days ago
-		quarantineStart := time.Now().AddDate(0, 0, -7) // Quarantine started 7 days ago
+		arrivalDate := time.Now().UTC().AddDate(0, 0, -15)    // Arrived 15 days ago
+		statusChange := time.Now().UTC().AddDate(0, 0, -5)    // Status changed 5 days ago
+		quarantineStart := time.Now().UTC().AddDate(0, 0, -7) // Quarantine started 7 days ago
 
 		animal := &Animal{
 			Name:                "Buddy",

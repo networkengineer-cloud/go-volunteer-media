@@ -191,10 +191,14 @@ type Animal struct {
 // AgeDisplay computes the animal's age in years and months from EstimatedBirthDate.
 // Falls back to (Age, 0) when EstimatedBirthDate is nil.
 func (a *Animal) AgeDisplay() (years int, months int) {
+	return a.ageAt(time.Now())
+}
+
+// ageAt is AgeDisplay as of now, which tests set to a fixed date.
+func (a *Animal) ageAt(now time.Time) (years int, months int) {
 	if a.EstimatedBirthDate == nil {
 		return a.Age, 0
 	}
-	now := time.Now()
 	bd := *a.EstimatedBirthDate
 	years = now.Year() - bd.Year()
 	months = int(now.Month()) - int(bd.Month())
