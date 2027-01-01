@@ -17,6 +17,19 @@ import { useLoad } from '../useLoad';
 import '../controls.css';
 import './Announcements.css';
 
+// The page around it, with the way back that phones have in the header above.
+const Frame: React.FC<{ groupId: number; busy?: boolean; children: React.ReactNode }> = ({ groupId, busy, children }) => {
+  const goBack = useGoBack();
+  return (
+    <div className="nl-page nl-announcement nl-announcement--open" aria-busy={busy}>
+      <button type="button" className="nl-text-button nl-announcement__back" onClick={() => goBack(groupViewPath(groupId, 'activity'))}>
+        <span aria-hidden="true">‹&nbsp;</span>Home
+      </button>
+      {children}
+    </div>
+  );
+};
+
 // One announcement, whole.
 const Announcement: React.FC<{ groupId: number; id: number }> = ({ groupId, id }) => {
   const { isAdmin } = useAuth();
@@ -49,19 +62,19 @@ const Announcement: React.FC<{ groupId: number; id: number }> = ({ groupId, id }
 
   if (failed) {
     return (
-      <div className="nl-page nl-announcement">
+      <Frame groupId={groupId}>
         <div className="nl-card nl-announcement__message" role="alert">
           <p>Couldn't load this announcement. It may have been deleted.</p>
           <button type="button" className="nl-button" onClick={() => setAttempt(attempt + 1)}>Try again</button>
         </div>
-      </div>
+      </Frame>
     );
   }
   if (!data) {
     return (
-      <div className="nl-page nl-announcement" aria-busy="true">
+      <Frame groupId={groupId} busy>
         <SkeletonLoader variant="comment" count={2} />
-      </div>
+      </Frame>
     );
   }
 
@@ -85,33 +98,39 @@ const Announcement: React.FC<{ groupId: number; id: number }> = ({ groupId, id }
   };
 
   return (
-    <article className="nl-page nl-announcement">
-      <div className="nl-announcement__from">
-        <span className="nl-announcement__icon"><AnnouncementIcon /></span>
-        <span>
-          <strong className="nl-announcement__author">
-            {announcement.user ? formatDisplayName(announcement.user) : 'Unknown'}
-          </strong>
-          <span className="nl-card__meta">
-            {[dayWritten(announcement.created_at, timeZone), group?.name].filter(Boolean).join(' · ')}
+    <Frame groupId={groupId}>
+      <article className="nl-card nl-announcement__card">
+        <div className="nl-announcement__from">
+          <span className="nl-announcement__icon"><AnnouncementIcon /></span>
+          <span>
+            <strong className="nl-announcement__author">
+              {announcement.user ? formatDisplayName(announcement.user) : 'Unknown'}
+            </strong>
+            <span className="nl-card__meta">
+              {[dayWritten(announcement.created_at, timeZone), group?.name].filter(Boolean).join(' · ')}
+            </span>
           </span>
-        </span>
-      </div>
-      <h1 className="nl-announcement__title">{announcement.title}</h1>
-      <p className="nl-announcement__text">{announcement.content}</p>
-      {announcement.image_url && <img className="nl-announcement__image" src={announcement.image_url} alt="" />}
-      {sent.length > 0 && <span className="nl-card__meta">Also sent {sent.join(' and ')}.</span>}
-      {canDelete && (
-        // Not disabled, or it couldn't get the focus back from the sheet.
-        <button
-          type="button"
-          className="nl-text-button nl-text-button--danger"
-          aria-disabled={deleting}
-          onClick={() => !deleting && setAsking(true)}
-        >
-          {deleting ? 'Deleting…' : 'Delete announcement'}
-        </button>
-      )}
+        </div>
+        <h1 className="nl-announcement__title">{announcement.title}</h1>
+        <p className="nl-announcement__text">{announcement.content}</p>
+        {announcement.image_url && <img className="nl-announcement__image" src={announcement.image_url} alt="" />}
+        {(sent.length > 0 || canDelete) && (
+          <div className="nl-announcement__end">
+            {sent.length > 0 && <span className="nl-card__meta">Also sent {sent.join(' and ')}.</span>}
+            {canDelete && (
+              // Not disabled, or it couldn't get the focus back from the sheet.
+              <button
+                type="button"
+                className="nl-text-button nl-text-button--danger"
+                aria-disabled={deleting}
+                onClick={() => !deleting && setAsking(true)}
+              >
+                {deleting ? 'Deleting…' : 'Delete announcement'}
+              </button>
+            )}
+          </div>
+        )}
+      </article>
       <BottomSheet
         isOpen={asking}
         onClose={() => setAsking(false)}
@@ -127,7 +146,7 @@ const Announcement: React.FC<{ groupId: number; id: number }> = ({ groupId, id }
       >
         <p>Delete this announcement for everyone?</p>
       </BottomSheet>
-    </article>
+    </Frame>
   );
 };
 
