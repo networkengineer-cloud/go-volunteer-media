@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ProtocolDocxViewer from './ProtocolDocxViewer';
 
 const parseAsyncMock = vi.fn();
@@ -9,6 +9,10 @@ vi.mock('docx-preview', () => ({
   parseAsync: (...args: unknown[]) => parseAsyncMock(...args),
   renderDocument: (...args: unknown[]) => renderDocumentMock(...args),
 }));
+
+// The page inside the frame, which Testing Library's queries don't look into. Read the
+// attributes of what is there with getAttribute: jest-dom refuses elements of another window.
+const pageOf = (frame: HTMLElement) => (frame as HTMLIFrameElement).contentDocument!.body;
 
 const docxBlob = () =>
   new Blob(['x'], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
@@ -51,18 +55,9 @@ describe('ProtocolDocxViewer', () => {
 
       const page = document.createElement('section');
       page.className = 'docx';
-      // Ensure `getBoundingClientRect().width` is non-zero for fit-to-width.
-      page.getBoundingClientRect = () => ({
-        width: 1000,
-        height: 0,
-        top: 0,
-        left: 0,
-        bottom: 0,
-        right: 0,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      } as DOMRect);
+      // jsdom has no layout: content twice as wide as the page.
+      Object.defineProperty(page, 'clientWidth', { value: 500 });
+      Object.defineProperty(page, 'scrollWidth', { value: 1000 });
 
       const link = document.createElement('a');
       link.href = 'https://example.com';
@@ -71,8 +66,6 @@ describe('ProtocolDocxViewer', () => {
       page.appendChild(link);
       wrapper.appendChild(page);
       container.appendChild(wrapper);
-
-      Object.defineProperty(container, 'clientWidth', { value: 500, configurable: true });
     });
 
     render(
@@ -89,14 +82,14 @@ describe('ProtocolDocxViewer', () => {
     const documentEl = screen.getByRole('document');
     expect(documentEl).toHaveAttribute('aria-label', 'protocol.docx');
 
-    const anchor = documentEl.querySelector('a[href]');
+    const anchor = pageOf(documentEl).querySelector('a[href]');
     expect(anchor).toBeTruthy();
-    expect(anchor).toHaveAttribute('target', '_blank');
-    expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(anchor?.getAttribute('target')).toBe('_blank');
+    expect(anchor?.getAttribute('rel')).toBe('noopener noreferrer');
 
-    const wrapper = documentEl.querySelector('.docx-wrapper') as HTMLElement | null;
-    expect(wrapper).toBeTruthy();
-    expect(wrapper?.style.transform).toMatch(/^scale\(/);
+    const page = pageOf(documentEl).querySelector<HTMLElement>('.docx-wrapper > section.docx');
+    expect(page?.style.width).toBe('1000px');
+    expect(page?.style.zoom).toBe('0.5');
   });
 
   it('shows an error message when rendering fails', async () => {
@@ -152,8 +145,7 @@ describe('ProtocolDocxViewer', () => {
 
       render(<ProtocolDocxViewer blob={docxBlob()} />);
 
-      await screen.findByRole('document');
-      return screen.getByText('a link');
+      return within(pageOf(await screen.findByRole('document'))).getByText('a link');
     };
 
     it.each([
@@ -162,8 +154,12 @@ describe('ProtocolDocxViewer', () => {
       ' java\n\tscript:alert(1)',
       'vbscript:msgbox(1)',
       'data:text/html,<script>alert(1)</script>',
-    ])('removes the href of a script link: %j', async (href) => {
-      expect(await renderLink(href)).not.toHaveAttribute('href');
+      // These would replace the document in the frame.
+      'about:blank',
+      'about:srcdoc',
+      'blob:https://127.0.0.1/0',
+    ])('removes the href of an unsafe link: %j', async (href) => {
+      expect((await renderLink(href)).getAttribute('href')).toBeNull();
     });
 
     it.each([
@@ -173,11 +169,77 @@ describe('ProtocolDocxViewer', () => {
       'sms:+15550100',
       'ftp://127.0.0.1/care.docx',
       'ms-word:ofe|u|https://127.0.0.1/care.docx',
-      '#feeding',
       'http://[', // The browser can't parse this one.
-    ])('keeps the href of any other link: %j', async (href) => {
-      expect(await renderLink(href)).toHaveAttribute('href', href);
+    ])('keeps the href of any other link, and opens it outside the frame: %j', async (href) => {
+      const link = await renderLink(href);
+      expect(link.getAttribute('href')).toBe(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     });
+
+    it('points a link to a place in the document at the page in the frame', async () => {
+      const link = await renderLink('#feeding');
+      expect(link.getAttribute('href')).toBe('about:srcdoc#feeding');
+      expect(link.getAttribute('target')).toBeNull();
+    });
+
+    it('removes the href of a link without a target', async () => {
+      expect((await renderLink('')).getAttribute('href')).toBeNull();
+    });
+
+    it.each([
+      'http://127.0.0.1/care',
+      'HTTPS://127.0.0.1/care',
+      '//127.0.0.1/care',
+      ' ht\ntps://127.0.0.1/care',
+      '\\\\127.0.0.1/care',
+      '/groups/1',
+    ])('opens a web link in a new tab: %j', async (href) => {
+      const link = await renderLink(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+  });
+
+  it('keeps the shape that the document gives a picture', async () => {
+    renderDocumentMock.mockImplementation(async (_doc: unknown, container: HTMLElement) => {
+      container.innerHTML = '<img style="width: 360pt; height: 216pt"><img>';
+    });
+
+    render(<ProtocolDocxViewer blob={docxBlob()} />);
+
+    const pictures = pageOf(await screen.findByRole('document')).querySelectorAll('img');
+    expect(Array.from(pictures, (picture) => picture.style.aspectRatio)).toEqual(['360 / 216', '']);
+  });
+
+  it('renders into a frame that cannot run scripts, and nothing outside it', async () => {
+    renderDocumentMock.mockImplementation(async (_doc: unknown, container: HTMLElement) => {
+      container.innerHTML = '<style>.protocol-viewer-close { display: none }</style><p>Care</p>';
+    });
+
+    const { container } = render(<ProtocolDocxViewer blob={docxBlob()} />);
+
+    const frame = await screen.findByRole('document');
+    expect(frame.getAttribute('sandbox')!.split(' ').sort()).toEqual([
+      'allow-popups',
+      'allow-popups-to-escape-sandbox',
+      'allow-same-origin',
+    ]);
+    expect(within(pageOf(frame)).getByText('Care').tagName).toBe('P');
+    expect(container.querySelector('style, p')).toBeNull();
+  });
+
+  it('passes on Escape from the document, and no other key', async () => {
+    const onKeyDown = vi.fn();
+    document.addEventListener('keydown', onKeyDown);
+    render(<ProtocolDocxViewer blob={docxBlob()} />);
+    const page = pageOf(await screen.findByRole('document'));
+
+    fireEvent.keyDown(page, { key: 'a' });
+    fireEvent.keyDown(page, { key: 'Escape' });
+
+    document.removeEventListener('keydown', onKeyDown);
+    expect(onKeyDown.mock.calls.map(([e]) => e.key)).toEqual(['Escape']);
   });
 
   it('keeps the document inert until its links have been checked', async () => {

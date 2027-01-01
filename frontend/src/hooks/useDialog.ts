@@ -4,7 +4,8 @@ import { useEffect, useRef } from 'react';
 // closes on Escape, stops the page behind from scrolling, and gives the focus
 // back at the end. Returns the ref for the dialog element, which needs
 // tabIndex={-1}. An area in it that scrolls needs tabIndex={0}, or Tab skips it
-// and the keyboard can't scroll it.
+// and the keyboard can't scroll it. So does a frame, which also has to pass on the
+// keys pressed in it, like ProtocolDocxViewer.
 export function useDialog(isOpen: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);

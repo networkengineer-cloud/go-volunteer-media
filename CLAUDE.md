@@ -114,6 +114,9 @@ before touching authorization.
 - `components/` — shared UI (`Modal`, `Toast`, `ConfirmDialog`, `FormField`,
   `ProtocolViewer`/`ProtocolPdfViewer`/`ProtocolDocxViewer`, `VideoUpload`…).
   A new dialog gets its focus trap, Escape and scroll lock from `hooks/useDialog`.
+  `ProtocolDocxViewer` shows a Word file in a sandboxed frame, so that the file's CSS can't
+  reach the app. Never give it `allow-scripts`. The app's CSS doesn't reach it either: style it in
+  `ProtocolDocxPage.css`.
 - `components/CrashBoundary` shows a crash screen instead of a blank page, in both looks. One is
   around the page in `App.tsx`, so the menus stay, and one around the whole app in `main.tsx`: it
   can't use contexts or the router.

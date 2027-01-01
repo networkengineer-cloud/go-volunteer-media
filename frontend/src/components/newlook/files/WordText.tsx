@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react';
 
-const WordText: React.FC<{ text: DocumentFragment }> = ({ text }) => {
+// className is for today's look, which has styles of its own for it.
+const WordText: React.FC<{ text: DocumentFragment; className?: string }> = ({ text, className = 'nl-word' }) => {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // A copy, as it can be on the page and full screen.
@@ -15,7 +16,7 @@ const WordText: React.FC<{ text: DocumentFragment }> = ({ text }) => {
     e.preventDefault();
     [...ref.current!.querySelectorAll('[id]')].find(({ id }) => id === href.slice(1))?.scrollIntoView();
   };
-  return <div ref={ref} className="nl-word" onClick={follow} />;
+  return <div ref={ref} className={className} onClick={follow} />;
 };
 
 export default WordText;

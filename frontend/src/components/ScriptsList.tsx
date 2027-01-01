@@ -9,6 +9,7 @@ import ErrorState from './ErrorState';
 import Modal from './Modal';
 import ConfirmDialog from './ConfirmDialog';
 import ProtocolPdfViewer from './ProtocolPdfViewer';
+import WordText from './newlook/files/WordText';
 import './ScriptsList.css';
 
 interface ScriptsListProps {
@@ -359,8 +360,8 @@ export const ScriptViewer: React.FC<ScriptViewerProps> = ({ script, canEdit, onE
     status: 'loading' | 'pdf' | 'docx' | 'other' | 'error';
     blob: Blob | null;
     blobUrl: string | null;
-    htmlContent: string | null;
-  }>({ status: 'loading', blob: null, blobUrl: null, htmlContent: null });
+    text: DocumentFragment | null;
+  }>({ status: 'loading', blob: null, blobUrl: null, text: null });
 
   useEffect(() => {
     let activeBlobUrl: string | null = null;
@@ -382,27 +383,24 @@ export const ScriptViewer: React.FC<ScriptViewerProps> = ({ script, canEdit, onE
           type.includes('msword');
 
         if (isDocx) {
-          const arrayBuffer = await res.arrayBuffer();
+          const blob = await res.blob();
+          // Loaded on opening one, as it is large.
+          const text = await (await import('./newlook/files/word')).openWord(blob);
           if (cancelled) return;
-          const mammoth = (await import('mammoth')).default;
-          const result = await mammoth.convertToHtml({ arrayBuffer });
-          if (cancelled) return;
-          const DOMPurify = (await import('dompurify')).default;
-          const safe = DOMPurify.sanitize(result.value);
-          setViewState({ status: 'docx', blob: null, blobUrl: null, htmlContent: safe });
+          setViewState({ status: 'docx', blob: null, blobUrl: null, text });
         } else {
           const blob = await res.blob();
           if (cancelled) return;
           const isPdf = type === 'application/pdf' || name.endsWith('.pdf');
           if (isPdf) {
-            setViewState({ status: 'pdf', blob, blobUrl: null, htmlContent: null });
+            setViewState({ status: 'pdf', blob, blobUrl: null, text: null });
           } else {
             activeBlobUrl = URL.createObjectURL(blob);
-            setViewState({ status: 'other', blob: null, blobUrl: activeBlobUrl, htmlContent: null });
+            setViewState({ status: 'other', blob: null, blobUrl: activeBlobUrl, text: null });
           }
         }
       } catch {
-        if (!cancelled) setViewState({ status: 'error', blob: null, blobUrl: null, htmlContent: null });
+        if (!cancelled) setViewState({ status: 'error', blob: null, blobUrl: null, text: null });
       }
     };
 
@@ -437,14 +435,10 @@ export const ScriptViewer: React.FC<ScriptViewerProps> = ({ script, canEdit, onE
     );
   }
 
-  if (viewState.status === 'docx' && viewState.htmlContent) {
+  if (viewState.status === 'docx' && viewState.text) {
     return (
       <div className="script-viewer">
-        <div
-          className="script-docx-body"
-          // htmlContent is the sanitized output of the docx conversion above.
-          dangerouslySetInnerHTML={{ __html: viewState.htmlContent }}
-        />
+        <WordText text={viewState.text} className="script-docx-body" />
         {canEdit && (
           <div className="script-viewer-actions">
             <button className="btn-secondary" onClick={onEdit}>Edit</button>
