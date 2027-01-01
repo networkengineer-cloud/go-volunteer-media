@@ -243,6 +243,10 @@ jobs:
         SMTP_PORT: 1025
         SMTP_FROM_EMAIL: test@example.com
         SMTP_FROM_NAME: Test
+        COVERAGE_REQUESTS_FEED_ENABLED: "true"
+        # The tests log in far more often than people do.
+        AUTH_RATE_LIMIT_PER_MINUTE: 1000
+        AUTH_IP_RATE_LIMIT_PER_MINUTE: 1000
       # Build first, then start the binary: a cold `go run` compiles the
       # whole API inside the 60s readiness wait below and can miss it.
       run: |

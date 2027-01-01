@@ -4,7 +4,7 @@ import { test, expect, openAs } from './helpers/data';
 /**
  * Accounts in today's look, against the real API: an admin gives somebody one, and passwords.
  *
- * What the form checks is in UsersPage.test.tsx, and what becomes of an invitation in
+ * What the form checks is in UsersPage.test.tsx, and invitations, from making one to using its link, in
  * setup_password_test.go (this stack sends no email). The new look's is in new-look-users.
  */
 
@@ -27,16 +27,13 @@ test('an admin adds somebody with a password, who signs in with it', async ({ pa
     form.getByRole('button', { name: /^(create|add) user/i }).click(),
   ]);
   const body = await answer.json();
-  try {
-    await expect(page.locator('.alert-success')).toContainText(/success/i);
-    await expect(page.locator('.user-card-new', { hasText: username })).toBeVisible();
+  data.afterwards(() => data.asAdmin('DELETE', `/admin/users/${(body.user ?? body).id}`));
+  await expect(page.locator('.alert-success')).toContainText(/success/i);
+  await expect(page.locator('.user-card-new', { hasText: username })).toBeVisible();
 
-    await page.getByRole('button', { name: /^logout$/i }).click();
-    await login(page, { username, password });
-    await expect(page).toHaveURL(new RegExp(`/groups/${data.modsquad}$`));
-  } finally {
-    await data.asAdmin('DELETE', `/admin/users/${(body.user ?? body).id}`);
-  }
+  await page.getByRole('button', { name: /^logout$/i }).click();
+  await login(page, { username, password });
+  await expect(page).toHaveURL(new RegExp(`/groups/${data.modsquad}$`));
 });
 
 test('an admin gives somebody a new password, and the old one ends', async ({ page, data, request }) => {

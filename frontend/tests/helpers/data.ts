@@ -26,6 +26,11 @@ export interface Data {
   note: (animal: Animal, content: string, tagIds?: number[], by?: Call) => Promise<void>;
   /** A name that no other test uses. */
   unique: (what: string) => string;
+  /**
+   * Does something when the test is over, also if it failed: for what a test makes in
+   * another way. The last one goes first.
+   */
+  afterwards: (cleanUp: () => Promise<unknown>) => void;
 }
 
 export const test = base.extend<{ data: Data }>({
@@ -45,8 +50,8 @@ export const test = base.extend<{ data: Data }>({
     const modsquad = groups.find(({ name }) => name === 'modsquad')!.id;
     const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     let made = 0;
-    const people: Person[] = [];
-    const animals: Animal[] = [];
+    const cleanUps: (() => Promise<unknown>)[] = [];
+    const afterwards = (cleanUp: () => Promise<unknown>) => { cleanUps.unshift(cleanUp); };
     const unique = (what: string) => `${what}${++made}${run}`;
 
     await provide({
@@ -54,36 +59,40 @@ export const test = base.extend<{ data: Data }>({
       asAdmin,
       as,
       unique,
+      afterwards,
       async person(groupIds = [modsquad]) {
         const username = unique('e2e');
         const password = `Walks-${run}-dogs`;
         const { id } = (({ user, ...rest }) => user ?? rest)(await asAdmin('POST', '/admin/users', {
           data: { username, password, email: `${username}@example.com`, group_ids: groupIds },
         }));
-        people.push({ id, username, password });
-        return people[people.length - 1];
+        afterwards(() => asAdmin('DELETE', `/admin/users/${id}`));
+        return { id, username, password };
       },
       async animal(fields = {}) {
         // Sorts after the seeded animals, which other specs pick from the top.
         const name = unique('Zz Rex ');
-        animals.push(await asAdmin('POST', `/groups/${modsquad}/animals`, {
+        const animal: Animal = await asAdmin('POST', `/groups/${modsquad}/animals`, {
           data: { name, species: 'Dog', breed: 'Mixed', age: 3, description: 'Made by a test.', status: 'available', ...fields },
-        }));
-        return animals[animals.length - 1];
+        });
+        const path = `/groups/${modsquad}/animals/${animal.id}`;
+        afterwards(async () => {
+          // The notes first, or they stay in the group's feed.
+          const { comments } = await asAdmin('GET', `${path}/comments?limit=100`);
+          for (const comment of comments ?? []) await asAdmin('DELETE', `${path}/comments/${comment.id}`);
+          await asAdmin('DELETE', path);
+        });
+        return animal;
       },
       async note({ id }, content, tagIds = [], by = asAdmin) {
         await by('POST', `/groups/${modsquad}/animals/${id}/comments`, { data: { content, tag_ids: tagIds } });
       },
     });
 
-    for (const { id } of animals) {
-      const path = `/groups/${modsquad}/animals/${id}`;
-      // The notes first, or they stay in the group's feed.
-      const { comments } = await asAdmin('GET', `${path}/comments?limit=100`);
-      for (const comment of comments ?? []) await asAdmin('DELETE', `${path}/comments/${comment.id}`);
-      await asAdmin('DELETE', path);
-    }
-    for (const { id } of people) await asAdmin('DELETE', `/admin/users/${id}`);
+    // One that fails doesn't keep the others from cleaning up, but is still reported.
+    const problems: unknown[] = [];
+    for (const cleanUp of cleanUps) await cleanUp().catch((problem) => problems.push(problem));
+    if (problems.length) throw problems[0];
   },
 });
 

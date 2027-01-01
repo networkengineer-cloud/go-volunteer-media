@@ -1,7 +1,15 @@
 import { testUsers } from './helpers/auth';
-import { test, expect, openAs } from './helpers/data';
+import { test, expect, openAs, type Data } from './helpers/data';
 
 /** A group's feed in today's look, against the real API. The new look's is in new-look-home. */
+
+// Deletes the announcement with this title when the test is over, if it is still there.
+const removeAfterwards = (data: Data, title: string) => data.afterwards(async () => {
+  const updates: { id: number; title: string }[] = await data.asAdmin('GET', `/groups/${data.modsquad}/updates`);
+  for (const { id } of updates.filter((update) => update.title === title)) {
+    await data.asAdmin('DELETE', `/groups/${data.modsquad}/updates/${id}`);
+  }
+});
 
 test('a volunteer goes from a note in the feed to the animal it is about', async ({ page, data }) => {
   const volunteer = await data.person();
@@ -31,6 +39,7 @@ test('the feed can show more than its first page', async ({ page, data }) => {
 
 test('a group admin announces something, finds it with the filter and deletes it', async ({ page, data }) => {
   const title = data.unique('Yard closed ');
+  removeAfterwards(data, title);
   const note = data.unique('Good walk ');
   await data.note(await data.animal(), note);
 
@@ -66,10 +75,10 @@ test('a group admin announces something, finds it with the filter and deletes it
 
 test('a volunteer cannot post or delete announcements', async ({ page, data }) => {
   const title = data.unique('Yard closed ');
-  const { id } = await data.asAdmin('POST', `/groups/${data.modsquad}/updates`, { data: { title, content: 'Use the side gate.' } });
+  removeAfterwards(data, title);
+  await data.asAdmin('POST', `/groups/${data.modsquad}/updates`, { data: { title, content: 'Use the side gate.' } });
   await openAs(page, await data.person(), `/groups/${data.modsquad}`);
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Announcement', exact: true })).toBeHidden();
   await expect(page.getByRole('button', { name: `Delete announcement: ${title}` })).toBeHidden();
-  await data.asAdmin('DELETE', `/groups/${data.modsquad}/updates/${id}`);
 });

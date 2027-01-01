@@ -6,6 +6,12 @@ import { test, expect, openAs } from './helpers/data';
 test('an admin makes a tag, gives it to an animal, renames it and deletes it', async ({ page, data }) => {
   const animal = await data.animal();
   const [name, renamed] = [data.unique('shy'), data.unique('brave')];
+  data.afterwards(async () => {
+    const tags: { id: number; name: string }[] = await data.asAdmin('GET', `/groups/${data.modsquad}/animal-tags`);
+    for (const { id } of tags.filter((tag) => [name, renamed].includes(tag.name))) {
+      await data.asAdmin('DELETE', `/groups/${data.modsquad}/animal-tags/${id}`);
+    }
+  });
   const card = (tag: string) => page.locator('.tag-card', { hasText: tag });
   const openTags = async () => {
     await page.goto('/admin/animal-tags');

@@ -6,6 +6,7 @@
 export interface PasswordStrength {
   strength: 'weak' | 'medium' | 'strong';
   label: string;
+  /** For the label as text, so it differs by theme. */
   color: string;
 }
 
@@ -16,7 +17,7 @@ export interface PasswordStrength {
  */
 export function getPasswordStrength(password: string): PasswordStrength {
   if (password.length < 8) {
-    return { strength: 'weak', label: 'Too short', color: '#ef4444' };
+    return { strength: 'weak', label: 'Too short', color: 'var(--danger-contrast)' };
   }
   
   let score = 0;
@@ -26,10 +27,10 @@ export function getPasswordStrength(password: string): PasswordStrength {
   if (/[^a-zA-Z0-9]/.test(password)) score++;
   
   if (score <= 1) {
-    return { strength: 'weak', label: 'Weak', color: '#ef4444' };
+    return { strength: 'weak', label: 'Weak', color: 'var(--danger-contrast)' };
   }
   if (score <= 2) {
-    return { strength: 'medium', label: 'Medium', color: '#f59e0b' };
+    return { strength: 'medium', label: 'Medium', color: 'var(--warning-contrast)' };
   }
-  return { strength: 'strong', label: 'Strong', color: '#10b981' };
+  return { strength: 'strong', label: 'Strong', color: 'var(--success-text)' };
 }

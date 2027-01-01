@@ -84,6 +84,9 @@ test('a volunteer reads a note', async ({ page, data }) => {
 });
 ```
 
+What a test makes in another way, such as through a form, it hands to
+`data.afterwards(() => …)` to delete: that also runs when the test fails midway.
+
 ## Selector Priority (Playwright best practice)
 
 Use selectors in this order of preference:

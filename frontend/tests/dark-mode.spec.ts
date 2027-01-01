@@ -40,6 +40,10 @@ for (const theme of ['light', 'dark']) {
         page.getByText(/^At least 8 characters/),
         page.getByLabel('Confirm Password'),
       ]) expect.soft(await contrast(text), String(text)).toBeGreaterThan(READABLE);
+      for (const [password, label] of [['short', 'Too short'], ['a password', 'Weak'], ['a passwor1', 'Medium'], ['A passwor1', 'Strong']]) {
+        await page.getByLabel('Password', { exact: true }).fill(password);
+        expect.soft(await contrast(page.getByText(label, { exact: true })), label).toBeGreaterThan(READABLE);
+      }
     });
 
     test('a group\'s feed can be read', async ({ page, data }) => {
