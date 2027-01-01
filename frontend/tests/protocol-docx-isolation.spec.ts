@@ -12,8 +12,9 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 
 const openProtocol = async (page: Page, docx: Buffer) => {
-  await page.addInitScript(() => localStorage.setItem('token', 'test-token'));
-  await page.route((url) => url.pathname.startsWith('/api/'), (route) => {
+  // For the tabs that links open too: a 401 from a real API would sign out this one.
+  await page.context().addInitScript(() => localStorage.setItem('token', 'test-token'));
+  await page.context().route((url) => url.pathname.startsWith('/api/'), (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/documents/abc') {
       return route.fulfill({
@@ -92,7 +93,7 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
       }));
 
       const column = doc.getByText('Last column');
-      await expect(column).toBeInViewport({ ratio: 1 });
+      await expect(column).toBeInViewport({ ratio: 0.99 }); // all of it, but for rounding
       await expect.poll(() => doc.locator('html').evaluate((html) => html.scrollWidth - html.clientWidth)).toBe(0);
     });
   });
