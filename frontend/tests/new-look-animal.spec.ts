@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { loginAsVolunteer } from './helpers/auth';
 import { busiestGroup } from './helpers/groups';
@@ -146,6 +147,9 @@ test('new look: the profile stays while the notes scroll on desktop', async ({ p
       json: { ...(await response.json()), protocol_document_url: '/api/documents/none', protocol_document_name: 'Plan.pdf' },
     });
   });
+  // Its page is made taller than the window, so that there is something to scroll.
+  const pdf = readFileSync(new URL('./fixtures/protocol.pdf', import.meta.url), 'latin1').replace('[0 0 200 200]', '[0 0 200 900]');
+  await page.route('**/api/documents/none', (route) => route.fulfill({ contentType: 'application/pdf', body: Buffer.from(pdf, 'latin1') }));
   await page.route(`**/api/groups/${group}/animals/${id}/comments?*`, (route) => {
     const comments = Array.from({ length: 20 }, (_, i) => ({
       id: 900000 + i, animal_id: id, user_id: 0, content: `Note ${i}\nA walk\nand a rest`, created_at: '2026-01-05T15:00:00Z', tags: [],
@@ -161,11 +165,22 @@ test('new look: the profile stays while the notes scroll on desktop', async ({ p
   await expect(heading).toBeInViewport({ ratio: 1 });
 
   // The document opens over the whole page, the bar at the top included.
-  await page.getByRole('button', { name: 'Plan.pdf' }).click();
+  const file = page.getByRole('button', { name: 'Plan.pdf' });
+  await file.click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await page.evaluate(() => Boolean(document.elementFromPoint(5, 5)?.closest('[role="banner"], header')))).toBe(false);
-  await page.getByRole('dialog').getByRole('button', { name: /close/i }).first().click();
+  // The keyboard gets to the pages and scrolls them.
+  const pages = page.getByRole('region', { name: 'Pages' });
+  await expect(pages.locator('canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom in' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(pages).toBeFocused();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => pages.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(file).toBeFocused();
 
   // In a low window the profile scrolls by itself, down to its last line.
   await page.setViewportSize({ width: DESKTOP.width, height: 420 });
@@ -176,4 +191,11 @@ test('new look: the profile stays while the notes scroll on desktop', async ({ p
   await page.mouse.wheel(0, 2000);
   await expect(last).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
+
+  // Nothing of it is cut off on paper.
+  await page.emulateMedia({ media: 'print' });
+  expect(await heading.evaluate((h1) => {
+    const side = h1.closest('.nl-animal__side')!;
+    return side.scrollHeight <= side.clientHeight;
+  })).toBe(true);
 });

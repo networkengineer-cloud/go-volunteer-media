@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ProtocolPdfViewer from './ProtocolPdfViewer';
 import ProtocolDocxViewer from './ProtocolDocxViewer';
 import { animalsApi } from '../api/client';
+import { useDialog } from '../hooks/useDialog';
 import { useToast } from '../hooks/useToast';
 import './ProtocolViewer.css';
 
@@ -18,16 +19,12 @@ const ProtocolViewer: React.FC<ProtocolViewerProps> = ({
   documentName,
   onClose 
 }) => {
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useDialog(true, onClose);
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [documentBlob, setDocumentBlob] = useState<Blob | null>(null);
   const [documentKind, setDocumentKind] = useState<DocumentKind>('unknown');
-
-  useEffect(() => {
-    overlayRef.current?.focus();
-  }, []);
 
   useEffect(() => {
     const loadDocument = async () => {
@@ -126,18 +123,11 @@ const ProtocolViewer: React.FC<ProtocolViewerProps> = ({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      onClose();
-    }
-  };
-
   return (
     <div 
       className="protocol-viewer-overlay"
       ref={overlayRef}
       onClick={onClose}
-      onKeyDown={handleKeyDown}
       role="dialog"
       aria-modal="true"
       aria-labelledby="protocol-viewer-title"
