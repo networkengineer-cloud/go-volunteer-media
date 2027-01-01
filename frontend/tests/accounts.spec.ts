@@ -10,7 +10,7 @@ import { test, expect, openAs } from './helpers/data';
 
 test('an admin adds somebody with a password, who signs in with it', async ({ page, data }) => {
   const username = data.unique('e2e');
-  const password = 'Walks-the-dogs-1';
+  const password = data.unique('Walks-');
   await openAs(page, testUsers.admin, '/admin/users');
   await page.getByRole('button', { name: 'Add User' }).click();
   const form = page.locator('.users-create-form');
@@ -38,7 +38,7 @@ test('an admin adds somebody with a password, who signs in with it', async ({ pa
 
 test('an admin gives somebody a new password, and the old one ends', async ({ page, data, request }) => {
   const volunteer = await data.person();
-  const password = 'Walks-the-cats-2';
+  const password = data.unique('Walks-');
   await openAs(page, testUsers.admin, '/admin/users');
   await page.getByLabel('Search users').fill(volunteer.username);
   await page.locator('.user-card-new', { hasText: volunteer.username }).getByRole('button', { name: 'Reset Password' }).click();
