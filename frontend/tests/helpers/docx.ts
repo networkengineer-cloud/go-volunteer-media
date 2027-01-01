@@ -22,6 +22,10 @@ export const bold = (text: string) => `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>${esc
 
 export const italic = (text: string) => `<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>${escape(text)}</w:t></w:r></w:p>`;
 
+// In a hidden paragraph, which Tab skips.
+export const hiddenLinkToPlace = (name: string, text: string) =>
+  linkToPlace(name, text).replace('<w:p>', '<w:p><w:pPr><w:vanish/></w:pPr>');
+
 // An old-style (VML) rectangle.
 export const shape = (style: string) =>
   `<w:p><w:r><w:pict><v:rect style="${escape(style)}" fillcolor="red"/></w:pict></w:r></w:p>`;

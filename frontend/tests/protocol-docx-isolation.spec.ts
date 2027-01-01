@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { colored, linkToPlace, makeDocx, pageBreak, paragraph, picture, place, shape, table } from './helpers/docx';
+import { colored, hiddenLinkToPlace, linkToPlace, makeDocx, pageBreak, paragraph, picture, place, shape, table } from './helpers/docx';
 
 /**
  * A Word protocol is a file that somebody uploaded. Whatever it holds, it must stay
@@ -263,3 +263,45 @@ for (const [kind, links] of Object.entries({ 'without links': {}, 'with a link':
     await expect(frame).toBeFocused();
   });
 }
+
+test('Tab after a click goes on from there, and stays in the viewer', async ({ page }) => {
+  const { viewer, doc } = await openProtocol(page, await makeDocx({
+    body: [paragraph('Above'), place('there', 'A place'), linkToPlace('there', 'Go there'), paragraph('Below'), hiddenLinkToPlace('there', 'Hidden')],
+  }));
+  const link = doc.locator('a', { hasText: 'Go there' });
+  const download = viewer.getByRole('button', { name: 'Download protocol document' });
+
+  await doc.getByText('Above').click();
+  await page.keyboard.press('Tab');
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Tab'); // the link after it is hidden
+  await expect(download).toBeFocused();
+
+  await doc.getByText('Below').click();
+  await page.keyboard.press('Tab');
+  await expect(download).toBeFocused();
+
+  // Coming back starts at the top again.
+  await page.keyboard.press('Shift+Tab');
+  await expect(viewer.locator('iframe')).toBeFocused();
+});
+
+test('coming back to the window does not outline a document that was clicked', async ({ page }) => {
+  const { viewer, doc } = await openProtocol(page, await makeDocx({ body: [paragraph('Walk Rex twice a day.')] }));
+  const outline = viewer.locator('.protocol-docx-viewer--focused');
+  // Playwright's pages never lose the focus.
+  const leaveAndReturn = () => doc.locator('html').evaluate((html) => {
+    for (const type of ['blur', 'focus']) html.ownerDocument.defaultView!.dispatchEvent(new Event(type));
+  });
+
+  await doc.getByText('Walk Rex').click();
+  await leaveAndReturn();
+  await page.waitForTimeout(200); // for what must not happen
+  await expect(outline).toHaveCount(0);
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(outline).toBeVisible();
+  await leaveAndReturn();
+  await expect(outline).toBeVisible();
+});

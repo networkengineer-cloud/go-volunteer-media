@@ -154,26 +154,37 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
     // it needs: Escape, which closes it, and a Tab that would leave the document, which
     // it may send elsewhere. Safari may not run this listener
     // (https://bugs.webkit.org/show_bug.cgi?id=218086).
+    let clicked = false;
+    const isAfterLinks = () => {
+      // Tab skips hidden ones.
+      const links = [...page.querySelectorAll('a[href]')].filter((link) => link.getClientRects().length > 0);
+      const lastLink = links.pop();
+      if (!lastLink || page.activeElement === lastLink) return true;
+      // After a click, Tab goes on from there.
+      const caret = page.getSelection()?.anchorNode;
+      return clicked && !!caret && !links.includes(page.activeElement!) &&
+        (lastLink.compareDocumentPosition(caret) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && !lastLink.contains(caret);
+    };
     const passOnKeys = (e: KeyboardEvent) => {
-      const lastLink = [...page.querySelectorAll('a[href]')].pop();
-      const leaves = e.key === 'Tab' && !e.shiftKey && (!lastLink || page.activeElement === lastLink);
+      const leaves = e.key === 'Tab' && !e.shiftKey && isAfterLinks();
       if (e.key !== 'Escape' && !leaves) return;
       const passedOn = new KeyboardEvent('keydown', { key: e.key, bubbles: true, cancelable: true });
       if (!frame.dispatchEvent(passedOn)) e.preventDefault();
     };
     page.addEventListener('keydown', passOnKeys);
 
-    // A click focuses the frame after the button goes down.
-    let clicked = false;
+    // Clicked until a Tab brings someone back: switching windows also gives the frame
+    // the focus. A click does so after the button goes down.
     const onMouseDown = () => {
       clicked = true;
       setFocused(false);
     };
     const onFocus = () => setFocused(!clicked);
-    const onBlur = () => {
-      clicked = false;
-      setFocused(false);
+    const onBlur = () => setFocused(false);
+    const onKeyOutside = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') clicked = false;
     };
+    document.addEventListener('keydown', onKeyOutside, true);
     const view = page.defaultView;
     page.addEventListener('mousedown', onMouseDown);
     view?.addEventListener('focus', onFocus);
@@ -246,6 +257,7 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
       if (rafId != null) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       page.removeEventListener('keydown', passOnKeys);
+      document.removeEventListener('keydown', onKeyOutside, true);
       page.removeEventListener('mousedown', onMouseDown);
       view?.removeEventListener('focus', onFocus);
       view?.removeEventListener('blur', onBlur);
