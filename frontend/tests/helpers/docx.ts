@@ -15,6 +15,10 @@ export const paragraph = (text: string) => `<w:p><w:r><w:t>${escape(text)}</w:t>
 export const colored = (color: string, text: string) =>
   `<w:p><w:r><w:rPr><w:color w:val="${escape(color)}"/></w:rPr><w:t>${escape(text)}</w:t></w:r></w:p>`;
 
+export const bold = (text: string) => `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>${escape(text)}</w:t></w:r></w:p>`;
+
+export const italic = (text: string) => `<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>${escape(text)}</w:t></w:r></w:p>`;
+
 // An old-style (VML) rectangle.
 export const shape = (style: string) =>
   `<w:p><w:r><w:pict><v:rect style="${escape(style)}" fillcolor="red"/></w:pict></w:r></w:p>`;
@@ -38,10 +42,12 @@ interface DocxParts {
   links?: Record<string, string>;
   // The color of a style that every paragraph has.
   styleColor?: string;
+  // Rules of its own for the HTML that mammoth makes of it.
+  styleMap?: string;
 }
 
 // A Word file. What it says isn't checked, so it can be one that Word would never write.
-export async function makeDocx({ body, links = {}, styleColor }: DocxParts): Promise<Buffer> {
+export async function makeDocx({ body, links = {}, styleColor, styleMap }: DocxParts): Promise<Buffer> {
   const linkXml = Object.keys(links).map(
     (text, i) => `<w:p><w:hyperlink r:id="link${i}"><w:r><w:t>${escape(text)}</w:t></w:r></w:hyperlink></w:p>`,
   );
@@ -74,5 +80,6 @@ export async function makeDocx({ body, links = {}, styleColor }: DocxParts): Pro
       '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>' +
       '</w:body></w:document>',
   ));
+  if (styleMap !== undefined) zip.file('mammoth/style-map', styleMap);
   return zip.generateAsync({ type: 'nodebuffer' });
 }
