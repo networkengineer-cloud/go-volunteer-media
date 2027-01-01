@@ -42,7 +42,9 @@ import { sessionHasExpired } from './utils/sessionToken';
 import './App.css';
 
 // Goes to the login page. If the session expired, it says so and login comes back
-// here, as when this tab makes the refused request itself (api/client.ts).
+// here, as when this tab makes the refused request itself (api/client.ts). Both ways
+// replace the entry in the history, or Back would stop at the login page, which sends
+// people who are logged in on to their default group.
 const ToLogin: React.FC<{ comeBack?: boolean }> = ({ comeBack = false }) => {
   const { pathname, search } = useLocation();
   const [from] = useState(pathname + search);
@@ -50,7 +52,7 @@ const ToLogin: React.FC<{ comeBack?: boolean }> = ({ comeBack = false }) => {
   useEffect(() => {
     if (expired || comeBack) sessionStorage.setItem('redirectAfterLogin', from);
   }, [expired, comeBack, from]);
-  return <Navigate to={expired ? '/login?expired=true' : '/login'} />;
+  return <Navigate to={expired ? '/login?expired=true' : '/login'} replace />;
 };
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -70,7 +72,7 @@ const ReturnAfterLoginRoute: React.FC<{ children: React.ReactNode }> = ({ childr
 const RedirectAfterLogin: React.FC = () => {
   const [to] = useState(() => sessionStorage.getItem('redirectAfterLogin') || '/dashboard');
   useEffect(() => sessionStorage.removeItem('redirectAfterLogin'), []);
-  return <Navigate to={to} />;
+  return <Navigate to={to} replace />;
 };
 
 const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
