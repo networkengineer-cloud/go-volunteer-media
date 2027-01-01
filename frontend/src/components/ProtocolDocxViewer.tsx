@@ -192,7 +192,8 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
   }
 
   return (
-    <div className="protocol-docx-viewer">
+    // The tabIndex lets the arrow keys scroll it.
+    <div className="protocol-docx-viewer" tabIndex={0} role="region" aria-label="Pages">
       {loading && (
         <div className="protocol-docx-loading">
           <span className="loading-spinner" aria-label="Loading DOCX document"></span>

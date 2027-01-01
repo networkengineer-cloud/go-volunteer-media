@@ -49,3 +49,23 @@ it('closes on Escape and gives the focus back to what opened it', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'care.pdf' })).toHaveFocus();
 });
+
+it('lets Tab reach the pages, which scroll, and stay in the dialog both ways', async () => {
+  Blob.prototype.arrayBuffer = () => Promise.resolve(new ArrayBuffer(0));
+  vi.spyOn(animalsApi, 'getProtocolDocument').mockResolvedValue({ data: new Blob(['x'], { type: 'application/pdf' }), headers: {} } as never);
+  render(
+    <ToastProvider>
+      <button type="button">Behind it</button>
+      <ProtocolViewer documentUrl="/api/documents/1" documentName="care.pdf" onClose={() => {}} />
+    </ToastProvider>,
+  );
+  await screen.findByRole('button', { name: /zoom in/i });
+  const pages = screen.getByRole('region', { name: 'Pages' });
+  expect(screen.getByRole('dialog')).toHaveFocus();
+  await userEvent.tab({ shift: true });
+  expect(pages).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole('button', { name: 'Download protocol document' })).toHaveFocus();
+  await userEvent.tab({ shift: true });
+  expect(pages).toHaveFocus();
+});

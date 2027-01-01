@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react';
 // What every dialog does while it is open: takes the focus and keeps it inside,
 // closes on Escape, stops the page behind from scrolling, and gives the focus
 // back at the end. Returns the ref for the dialog element, which needs
-// tabIndex={-1}. Used by Modal, ProtocolViewer and the new
-// look's BottomSheet.
+// tabIndex={-1}. An area in it that scrolls needs tabIndex={0}, or Tab skips it
+// and the keyboard can't scroll it.
 export function useDialog(isOpen: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -60,7 +60,7 @@ export function useDialog(isOpen: boolean, onClose: () => void) {
 
       // Get focusable elements at the time of Tab press
       const focusableElements = dialog.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+        'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
       );
 
       if (focusableElements.length === 0) return;
@@ -69,8 +69,8 @@ export function useDialog(isOpen: boolean, onClose: () => void) {
       const lastElement = focusableElements[focusableElements.length - 1];
 
       if (e.shiftKey) {
-        // Shift + Tab (backwards)
-        if (document.activeElement === firstElement) {
+        // Shift + Tab (backwards). The dialog itself has the focus at first.
+        if (document.activeElement === firstElement || document.activeElement === dialog) {
           e.preventDefault();
           lastElement?.focus();
         }
