@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import GroupsPage from './GroupsPage';
 import { groupsApi, animalsApi, statisticsApi } from '../api/client';
@@ -9,10 +9,8 @@ import { ToastProvider } from '../contexts/ToastContext';
 
 vi.mock('../hooks/useNewLook', () => ({ useNewLook: () => false }));
 
-// Only the scheduling checkbox behavior added to the Edit Group modal is
-// covered here - it's new logic (edit-only rendering, and diffing against
-// the group's current value before firing a second API call) that isn't
-// exercised anywhere else.
+// Covers what the Edit Group modal does about scheduling (edit-only rendering, and
+// diffing against the group's current value before firing a second API call) and pictures.
 vi.mock('../api/client', () => ({
   groupsApi: {
     getAll: vi.fn(),
@@ -159,5 +157,55 @@ describe('GroupsPage scheduling setting', () => {
     fireEvent.click(screen.getByRole('button', { name: /update/i }));
 
     await waitFor(() => expect(groupsApi.updateWeeklyCoverageReminder).toHaveBeenCalledWith(2, false));
+  });
+
+  describe('pictures', () => {
+    const edit = async () => {
+      renderGroupsPage();
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[1]); // Dogs
+      return within(await screen.findByRole('dialog'));
+    };
+    const savedWith = (card: string, banner: string) => waitFor(() =>
+      expect(vi.mocked(groupsApi.update).mock.calls[0]?.slice(0, 5)).toEqual([1, 'Dogs', 'Dog volunteers', card, banner]));
+
+    it('uploads one for the card and one for the banner', async () => {
+      vi.mocked(groupsApi.uploadImage).mockImplementation((file) =>
+        Promise.resolve({ data: { url: `/api/images/${file.name}` } } as Awaited<ReturnType<typeof groupsApi.uploadImage>>));
+      const dialog = await edit();
+      for (const [label, name, preview] of [
+        ['Group Card Image', 'card.png', 'Group Card Preview'],
+        ['Hero Image (Group Page Banner)', 'banner.png', 'Hero Image Preview'],
+      ]) {
+        fireEvent.change(dialog.getByLabelText(label), { target: { files: [new File(['x'], name, { type: 'image/png' })] } });
+        expect(await dialog.findByRole('img', { name: preview })).toHaveAttribute('src', `/api/images/${name}`);
+      }
+      fireEvent.click(dialog.getByRole('button', { name: 'Update' }));
+      await savedWith('/api/images/card.png', '/api/images/banner.png');
+    });
+
+    it('refuses a file that is not a picture, or too big', async () => {
+      const dialog = await edit();
+      const big = new File(['x'], 'big.png', { type: 'image/png' });
+      Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
+      const choose = (file: File) => fireEvent.change(dialog.getByLabelText('Group Card Image'), { target: { files: [file] } });
+      choose(new File(['x'], 'notes.pdf', { type: 'application/pdf' }));
+      expect(await screen.findByText(/Please select an image file/)).toBeInTheDocument();
+      choose(big);
+      expect(await screen.findByText(/must be under 10MB/)).toBeInTheDocument();
+      expect(groupsApi.uploadImage).not.toHaveBeenCalled();
+    });
+
+    it("takes the banner from an animal's picture", async () => {
+      vi.mocked(animalsApi.getAll).mockResolvedValue({
+        data: [{ id: 5, name: 'Milo', image_url: '/api/images/milo' }, { id: 6, name: 'Bea', image_url: '' }],
+      } as Awaited<ReturnType<typeof animalsApi.getAll>>);
+      const dialog = await edit();
+      fireEvent.click(await dialog.findByRole('button', { name: 'Select from Animal Images' }));
+      expect(dialog.queryByText('Bea')).not.toBeInTheDocument();
+      fireEvent.click(dialog.getByRole('img', { name: 'Milo' }));
+      expect(dialog.getByRole('img', { name: 'Hero Image Preview' })).toHaveAttribute('src', '/api/images/milo');
+      fireEvent.click(dialog.getByRole('button', { name: 'Update' }));
+      await savedWith('', '/api/images/milo');
+    });
   });
 });

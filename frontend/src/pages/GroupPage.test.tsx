@@ -151,6 +151,35 @@ describe('GroupPage', () => {
     expect(screen.queryByText(/Ends: Jul 6, 2026/)).not.toBeInTheDocument();
   });
 
+  it('tells animals with the same name apart, and marks the ones that came back', async () => {
+    const animal = { ...quarantinedAnimal, status: 'available' };
+    vi.mocked(animalsApi.getAll).mockResolvedValue({
+      data: [{ ...animal, id: 9, name: 'rex' }, { ...animal, id: 4, name: 'Rex', is_returned: true }, { ...animal, id: 5, name: 'Milo' }],
+    } as AxiosResponse<Animal[]>);
+    renderGroupPage();
+
+    // The oldest is the first, in whatever order they are listed.
+    const card = (name: string) => screen.getByRole('link', { name: `View ${name}` });
+    expect(await screen.findByLabelText('1 of 2 animals named Rex')).toHaveTextContent('1 of 2');
+    expect(card('Rex')).toContainElement(screen.getByLabelText('1 of 2 animals named Rex'));
+    expect(card('rex')).toContainElement(screen.getByLabelText('2 of 2 animals named rex'));
+    expect(card('Milo')).not.toHaveTextContent(/ of /);
+    expect(screen.getAllByText('Returned')).toHaveLength(1);
+    expect(card('Rex')).toContainElement(screen.getByText('Returned'));
+  });
+
+  it("shows the group's banner only if it has one", async () => {
+    vi.mocked(groupsApi.getById).mockResolvedValue({ data: { ...mockGroup, hero_image_url: '/api/images/banner' } } as AxiosResponse<Group>);
+    const { unmount } = renderGroupPage();
+    expect((await screen.findByRole('img', { name: 'Test Group hero image' })).style.backgroundImage).toContain('/api/images/banner');
+    unmount();
+
+    vi.mocked(groupsApi.getById).mockResolvedValue({ data: mockGroup } as AxiosResponse<Group>);
+    renderGroupPage();
+    expect(await screen.findByRole('heading', { name: 'Test Group' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /hero image/ })).not.toBeInTheDocument();
+  });
+
   // Regression coverage for a refetch-storm bug: the name-search box used to
   // be undebounced and feed a useCallback whose identity change re-ran an
   // effect that also (redundantly) fetched email preferences, group data,

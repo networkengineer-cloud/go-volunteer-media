@@ -769,4 +769,78 @@ describe('AnimalForm', () => {
     await user.click(confirmButton);
     expect(animalsApi.update).not.toHaveBeenCalled();
   });
+
+  describe('taking an animal out of Archived', () => {
+    const openForm = async (status: string) => {
+      vi.mocked(animalsApi.getById).mockResolvedValue({ data: { ...existingAnimal, status } } as AxiosResponse);
+      renderAnimalForm();
+      await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue('Rex'));
+      return userEvent.setup();
+    };
+    const question = () => screen.findByRole('dialog', { name: 'Confirm Status Change' });
+
+    it('asks first, and Cancel leaves it archived', async () => {
+      const user = await openForm('archived');
+      await user.selectOptions(screen.getByLabelText('Status'), 'foster');
+      const dialog = await question();
+      expect(dialog).toHaveTextContent('You are changing Rex from Archived to Foster.');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Status')).toHaveValue('archived');
+    });
+
+    it('saves the new status with the other changes', async () => {
+      const user = await openForm('archived');
+      await user.clear(screen.getByLabelText(/^breed/i));
+      await user.type(screen.getByLabelText(/^breed/i), 'Beagle');
+      await user.click(screen.getByRole('checkbox', { name: /returned to shelter/ }));
+      await user.selectOptions(screen.getByLabelText('Status'), 'available');
+      await user.click(within(await question()).getByRole('button', { name: 'Confirm Change' }));
+      expect(animalsApi.update).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: /update animal/i }));
+      await waitFor(() => expect(animalsApi.update).toHaveBeenCalledWith(1, 1,
+        expect.objectContaining({ status: 'available', breed: 'Beagle', is_returned: true })));
+    });
+
+    it('does not ask when archiving', async () => {
+      const user = await openForm('available');
+      await user.selectOptions(screen.getByLabelText('Status'), 'archived');
+      expect(screen.getByLabelText('Status')).toHaveValue('archived');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the warning about animals with the same name', () => {
+    const others = [2, 3, 4, 5].map((id) => ({ ...existingAnimal, id, breed: `Breed ${id}` }));
+    const found = (animals: object[]) => vi.mocked(animalsApi.checkDuplicates).mockResolvedValue({
+      data: { name: 'Rex', count: animals.length, animals, has_duplicates: animals.length > 1 },
+    } as AxiosResponse);
+
+    it('names three of them and counts the rest', async () => {
+      found([existingAnimal, ...others]);
+      renderAnimalForm();
+      const warning = (await screen.findByText('Name Collision Detected')).closest('[role="alert"]') as HTMLElement;
+      expect(warning).toHaveTextContent('There are already 4 other animals named "Rex" in this group.');
+      expect(warning).toHaveTextContent(/Rex \(ID: 2\)\s*Breed 2/);
+      expect(within(warning).getAllByText(/^Rex \(ID/)).toHaveLength(3);
+      expect(within(warning).getByText('+ 1 more')).toBeInTheDocument();
+    });
+
+    it('leaves out the animal itself', async () => {
+      found([existingAnimal]);
+      renderAnimalForm();
+      await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue('Rex'));
+      await waitFor(() => expect(animalsApi.checkDuplicates).toHaveBeenCalledWith(1, 'Rex'));
+      expect(screen.queryByText('Name Collision Detected')).not.toBeInTheDocument();
+    });
+
+    it('follows the name that is typed', async () => {
+      renderAnimalForm();
+      await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue('Rex'));
+      found([others[0]]);
+      fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Milo' } });
+      expect(await screen.findByText(/other animal named "Milo" in this group/)).toBeInTheDocument();
+      expect(animalsApi.checkDuplicates).toHaveBeenLastCalledWith(1, 'Milo');
+    });
+  });
 });

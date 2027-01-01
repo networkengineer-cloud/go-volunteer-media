@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { testUsers } from './helpers/auth';
 import { contrast } from './helpers/contrast';
 import { test, expect, openAs } from './helpers/data';
 
@@ -64,6 +65,27 @@ for (const theme of ['light', 'dark']) {
         page.locator('.activity-card', { hasText: note }).locator('.activity-animal-name'),
         page.locator('.activity-card', { hasText: note }).locator('.activity-meta'),
         page.getByText(note),
+      ]) expect.soft(await contrast(text), String(text)).toBeGreaterThan(READABLE);
+    });
+
+    test('the form for an announcement can be read', async ({ page, data }) => {
+      await openAs(page, testUsers.groupAdmin, `/groups/${data.modsquad}`);
+      await page.getByRole('button', { name: 'Announcement', exact: true }).click();
+      const form = page.getByRole('dialog').locator('form');
+      await form.getByLabel('Title').fill('Meeting');
+      await form.getByLabel('Content').fill('On Saturday');
+      await expectTheme(page);
+      for (const text of [
+        form.getByRole('heading', { name: 'Post Announcement' }),
+        form.getByText('Share important updates with everyone in the group'),
+        form.getByText('Title', { exact: false }).first(),
+        form.getByLabel('Title'),
+        form.getByText('7/200 characters'),
+        form.getByLabel('Content'),
+        form.getByText('Upload Image'),
+        form.getByText('JPG, PNG or GIF. Max 10MB.'),
+        form.getByRole('button', { name: 'Cancel' }),
+        // Not the green button: white on the dark theme's --brand is 3:1, on every page.
       ]) expect.soft(await contrast(text), String(text)).toBeGreaterThan(READABLE);
     });
 
