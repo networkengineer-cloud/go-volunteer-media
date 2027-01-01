@@ -159,7 +159,7 @@ jobs:
         run: npx vitest run
 
   e2e-tests:
-    name: Browser tests (without the known broken)
+    name: Browser tests
     if: github.event_name == 'pull_request'
     # Pinned: this repo's Playwright can't install browsers on 26.04 (see test.yml).
     runs-on: ubuntu-24.04
@@ -215,10 +215,7 @@ jobs:
           curl -sSf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health
           go run ./cmd/seed
       - name: Playwright
-        # The specs in tests/known-broken.txt fail on main too. test.yml runs them all.
         working-directory: frontend
-        env:
-          E2E_SKIP_KNOWN_BROKEN: "true"
         run: npx playwright test --project=chromium --workers=2 --reporter=list
       - name: API log
         if: failure()

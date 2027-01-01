@@ -10,7 +10,7 @@ argument-hint: [feature or page to test]
 
 ```
 frontend/tests/               ← primary location for feature E2E specs
-frontend/tests/helpers/       ← auth.ts (logins), api-mocks.ts (mocked API responses)
+frontend/tests/helpers/       ← auth.ts (logins), data.ts (a test's own people and animals), api-mocks.ts (mocked API responses)
 frontend/playwright.config.ts ← Playwright config (baseURL, browser list, webserver)
 frontend/scripts/e2e-webserver.mjs  ← dev server startup script for tests
 ```
@@ -66,6 +66,24 @@ the defaults in that file match these seeded accounts (`internal/database/seed.g
 | Group admin actions (ModSquad) | `mjaeger` or `snijem` | `demo1234` |
 | Regular volunteer | `twallace` | `volunteer2026!` |
 
+## A Test's Own Data
+
+The specs run side by side on one database. A test that changes something, or that
+depends on what is there, makes its own people and animals through the API with the
+`data` fixture of `helpers/data.ts`, which deletes them again. `openAs` signs in
+without the login form:
+
+```typescript
+import { test, expect, openAs } from './helpers/data';
+
+test('a volunteer reads a note', async ({ page, data }) => {
+  const animal = await data.animal();
+  await data.note(animal, 'Good walk today.');
+  await openAs(page, await data.person(), `/groups/${data.modsquad}/animals/${animal.id}/view`);
+  await expect(page.getByText('Good walk today.')).toBeVisible();
+});
+```
+
 ## Selector Priority (Playwright best practice)
 
 Use selectors in this order of preference:
@@ -119,6 +137,6 @@ npx playwright show-report
 
 Before writing a new spec, read a similar existing one:
 - `frontend/tests/authentication.spec.ts` — login/logout flow
-- `frontend/tests/activity-feed.spec.ts` — group-scoped page with data
-- `frontend/tests/add-user-form-ux.spec.ts` — admin form with validation
-- `frontend/tests/activity-feed-animal-links.spec.ts` — navigation between pages
+- `frontend/tests/activity-feed.spec.ts` — group-scoped page with data, as a volunteer and as an admin
+- `frontend/tests/accounts.spec.ts` — admin form, then signing in as the new person
+- `frontend/tests/dark-mode.spec.ts` — text that can be read in both themes (`helpers/contrast.ts`)

@@ -71,7 +71,7 @@ const SetupPassword: React.FC = () => {
       <div className="login-card">
         <h1>{settings.site_name}</h1>
         <h2>Welcome! Set Your Password</h2>
-        <p style={{ textAlign: 'center', color: '#666', marginBottom: '1.5rem' }}>
+        <p style={{ textAlign: 'center', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
           Create a secure password to access your account
         </p>
         
@@ -110,7 +110,7 @@ const SetupPassword: React.FC = () => {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#666'
+                    color: 'var(--text-secondary)'
                   }}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
@@ -152,7 +152,7 @@ const SetupPassword: React.FC = () => {
                   </span>
                 </div>
               )}
-              <small style={{ display: 'block', marginTop: '0.25rem', color: '#666' }}>
+              <small style={{ display: 'block', marginTop: '0.25rem', color: 'var(--text-secondary)' }}>
                 At least 8 characters. Use a mix of letters, numbers, and symbols for better security.
               </small>
             </div>

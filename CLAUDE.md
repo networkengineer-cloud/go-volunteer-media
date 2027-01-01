@@ -237,17 +237,15 @@ CI has two workflows:
 
 - `.github/workflows/pr-checks.yml` runs **automatically on every PR**:
   golangci-lint (`.golangci.yml`, new issues only), ESLint on changed files,
-  `tsc -b`, all Go tests (with Postgres), Vitest, the Playwright specs that
-  aren't in `frontend/tests/known-broken.txt`, Semgrep
-  (custom rules in `tools/semgrep/` + registry rulesets, new findings only),
-  govulncheck, OSV-Scanner, Trivy (Terraform/Dockerfiles), actionlint and
+  `tsc -b`, all Go tests (with Postgres), Vitest, every Playwright
+  spec in Chromium, Semgrep (custom rules in `tools/semgrep/` + registry
+  rulesets, new findings only), govulncheck, OSV-Scanner, Trivy (Terraform/Dockerfiles), actionlint and
   zizmor. Security results land in code scanning. When a review comment
   would repeat a convention from this file, add a Semgrep rule (with a test
   in `tools/semgrep/`) instead.
 - `.github/workflows/test.yml` is triggered manually (`workflow_dispatch`): Go
   tests with the race detector and coverage thresholds, the frontend build, and
-  every Playwright spec. The ones in `known-broken.txt` fail on `main`; the list
-  should only get shorter.
+  the same Playwright specs.
 
 ## Test baseline — read before claiming a regression
 
