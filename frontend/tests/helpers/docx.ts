@@ -4,6 +4,9 @@ const NAMESPACES = [
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',
   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"',
   'xmlns:v="urn:schemas-microsoft-com:vml"',
+  'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"',
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"',
+  'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"',
 ].join(' ');
 const RELATIONSHIPS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
@@ -35,6 +38,27 @@ export const table = (cells: string[], width: number) =>
   `<w:tblGrid>${cells.map(() => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>` +
   `<w:tr>${cells.map((cell) => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${paragraph(cell)}</w:tc>`).join('')}</w:tr></w:tbl>`;
 
+// What comes after it is on a new page.
+export const pageBreak = `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+
+const EMUS_PER_INCH = 914400;
+
+// A green picture of the given size in inches. Its file is a square, as it is cropped, or
+// stretched: Word shows it in the given size whatever the file is.
+export const picture = (width: number, height: number) => {
+  const size = `cx="${width * EMUS_PER_INCH}" cy="${height * EMUS_PER_INCH}"`;
+  return (
+    `<w:p><w:r><w:drawing><wp:inline><wp:extent ${size}/><wp:docPr id="1" name="Picture"/>` +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
+    '<pic:nvPicPr><pic:cNvPr id="0" name="Picture"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:blipFill><a:blip r:embed="picture"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm></pic:spPr>` +
+    '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
+  );
+};
+
+const SQUARE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgyA75DwADAAGrbSHOGQAAAABJRU5ErkJggg==';
+
 interface DocxParts {
   // Made with the functions above.
   body: string[];
@@ -64,14 +88,17 @@ export async function makeDocx({ body, links = {}, styleColor, styleMap }: DocxP
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Default Extension="png" ContentType="image/png"/>' +
       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
       '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
       '</Types>',
   ));
   zip.file('_rels/.rels', relationships(`<Relationship Id="doc" Type="${RELATIONSHIPS}/officeDocument" Target="word/document.xml"/>`));
   zip.file('word/_rels/document.xml.rels', relationships(
-    `<Relationship Id="styles" Type="${RELATIONSHIPS}/styles" Target="styles.xml"/>${linkTargets.join('')}`,
+    `<Relationship Id="picture" Type="${RELATIONSHIPS}/image" Target="media/picture.png"/>` +
+      `<Relationship Id="styles" Type="${RELATIONSHIPS}/styles" Target="styles.xml"/>${linkTargets.join('')}`,
   ));
+  zip.file('word/media/picture.png', SQUARE_PNG, { base64: true });
   zip.file('word/styles.xml', xml(
     `<w:styles ${NAMESPACES}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>${color}</w:style></w:styles>`,
   ));

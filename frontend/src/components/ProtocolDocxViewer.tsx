@@ -22,8 +22,9 @@ const EMPTY_PAGE = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <style>${pageCss}</style>`;
 
-// Link schemes that can run script or carry their own markup.
-const SCRIPT_LINK_PROTOCOLS = ['javascript:', 'vbscript:', 'data:'];
+// Link schemes that can run script or carry their own markup, or that would put
+// another page in the document's place.
+const UNSAFE_LINK_PROTOCOLS = ['javascript:', 'vbscript:', 'data:', 'about:', 'blob:'];
 
 // docx-preview writes a symbol's `char` (the raw w:sym attribute) into innerHTML.
 // Hex digits are the only valid value; anything else could be markup, so show
@@ -50,7 +51,7 @@ const checkLinks = (page: Document) => {
   page.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
     // `protocol` is the scheme as the browser parsed it, so odd case or
     // embedded whitespace in the raw href can't hide it.
-    if (SCRIPT_LINK_PROTOCOLS.includes(link.protocol)) {
+    if (UNSAFE_LINK_PROTOCOLS.includes(link.protocol)) {
       link.removeAttribute('href');
       return;
     }
@@ -63,41 +64,48 @@ const checkLinks = (page: Document) => {
       // A place in the document. By itself that is relative to the portal's address,
       // which would load the portal in the frame.
       link.setAttribute('href', `about:srcdoc${href}`);
-    } else if (link.protocol === 'http:' || link.protocol === 'https:') {
-      // Also those to the portal's own origin: it can't be shown in a frame.
+    } else {
+      // Everything else leaves the document, so it must leave the frame: a web page
+      // would show in it, and the portal's policy turns the frame blank for the rest,
+      // such as an email address or a phone number.
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
     }
   });
 };
 
-// Scales the pages down until their widest content fits. They are as wide as the
-// frame, but a table, for one, can be wider, and a page cuts off what sticks out.
-const fitToWidth = (container: HTMLElement) => {
-  const wrapper = container.querySelector<HTMLElement>('.docx-wrapper');
-  const pages = container.querySelectorAll<HTMLElement>('.docx-wrapper > section.docx');
-  if (!wrapper || pages.length === 0) return;
-
-  // Reset to measure accurately.
-  wrapper.style.width = '';
-  wrapper.style.marginBottom = '';
-  wrapper.style.transform = '';
-
-  const available = container.clientWidth;
-  const padding = (element: HTMLElement, side: 'paddingLeft' | 'paddingRight') => parseFloat(getComputedStyle(element)[side]) || 0;
-  const widths = Array.from(pages, (page) => {
-    const sticksOut = page.scrollWidth > page.clientWidth;
-    return Math.max(page.getBoundingClientRect().width, sticksOut ? page.scrollWidth + padding(page, 'paddingRight') : 0);
+// Lets ProtocolDocxPage.css shrink a picture without changing its shape, which is the
+// one that the document gives it. A cropped picture's file has another.
+const keepPictureShapes = (page: Document) => {
+  page.querySelectorAll('img').forEach(({ style }) => {
+    const [width, height] = [parseFloat(style.width), parseFloat(style.height)];
+    if (width > 0 && height > 0) style.aspectRatio = `${width} / ${height}`;
   });
-  const needed = Math.ceil(Math.max(...widths) + padding(wrapper, 'paddingLeft') + padding(wrapper, 'paddingRight'));
-  if (!available || needed <= available) return;
+};
 
-  const scale = Math.max(0.1, available / needed);
-  wrapper.style.width = `${needed}px`;
-  wrapper.style.transformOrigin = 'top left';
-  wrapper.style.transform = `scale(${scale})`;
-  // Scaling leaves the space that the pages took before.
-  wrapper.style.marginBottom = `${(scale - 1) * wrapper.offsetHeight}px`;
+// Scales a page down until its widest content fits. It is as wide as the frame, but a
+// table, for one, can be wider, and a page cuts off what sticks out. Each page has its
+// own scale, so that a wide one doesn't make the text on the others tiny.
+const fitToWidth = (container: HTMLElement) => {
+  const pages = [...container.querySelectorAll<HTMLElement>('.docx-wrapper > section.docx')];
+  // Reset to measure accurately. All pages are measured before any changes, so that the
+  // browser lays out a long document once.
+  pages.forEach(({ style }) => {
+    style.width = '';
+    style.zoom = '';
+  });
+  const sizes = pages.map((page) => ({
+    available: page.clientWidth,
+    content: page.scrollWidth,
+    margin: parseFloat(getComputedStyle(page).paddingRight) || 0,
+  }));
+  pages.forEach(({ style }, i) => {
+    const { available, content, margin } = sizes[i];
+    if (!available || content <= available) return;
+    const needed = content + margin;
+    style.width = `${needed}px`;
+    style.zoom = `${Math.max(0.1, available / needed)}`;
+  });
 };
 
 interface ProtocolDocxViewerProps {
@@ -204,11 +212,16 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
         if (cancelled) return;
 
         checkLinks(page);
+        keepPictureShapes(page);
 
         // Fit the rendered page(s) to the current viewport width.
         // Use rAF to ensure layout is complete before measurement.
         rafId = requestAnimationFrame(() => {
           applyFitToWidth();
+          // The document's own fonts load once its text shows, and can be wider.
+          void page.fonts?.ready.then(() => {
+            if (!cancelled) applyFitToWidth();
+          });
         });
 
         setLoading(false);

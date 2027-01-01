@@ -25,6 +25,11 @@ body .docx-wrapper > section.docx {
   gap: 1rem;
 }
 
+/* Footnotes: room for their numbers. */
+body .docx-wrapper ol {
+  padding-left: 2em;
+}
+
 @media (max-width: 768px) {
   body .docx-wrapper {
     padding: 0.5rem 0.5rem 0;
@@ -38,7 +43,8 @@ body .docx-wrapper > section.docx {
     padding-right: 1rem !important;
   }
 
-  /* docx-preview puts a picture in a box that is as wide as the picture. */
+  /* docx-preview puts a picture in a box that is as wide as the picture. The viewer
+     gives the picture its aspect ratio. */
   body .docx-wrapper div:has(> img),
   body .docx-wrapper img {
     max-width: 100%;

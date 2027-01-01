@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { colored, linkToPlace, makeDocx, paragraph, place, shape, table } from './helpers/docx';
+import { readFileSync } from 'node:fs';
+import { colored, linkToPlace, makeDocx, pageBreak, paragraph, picture, place, shape, table } from './helpers/docx';
 
 /**
  * A Word protocol is a file that somebody uploaded. Whatever it holds, it must stay
@@ -10,6 +11,10 @@ import { colored, linkToPlace, makeDocx, paragraph, place, shape, table } from '
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
+
+// What the server sends with the app, and Vite doesn't. It decides what a frame may show.
+const securityHeaders = readFileSync(new URL('../../internal/middleware/security.go', import.meta.url), 'utf8');
+const CSP = [...securityHeaders.matchAll(/^\s*(?:csp := )?"([a-z]+-[a-z]+ [^"]*)"/gm)].map(([, directive]) => directive).join('');
 
 const openProtocol = async (page: Page, docx: Buffer) => {
   // For the tabs that links open too: a 401 from a real API would sign out this one.
@@ -34,6 +39,11 @@ const openProtocol = async (page: Page, docx: Buffer) => {
       '/api/groups/1/animals/2/comments': { comments: [], total: 0, hasMore: false, limit: 10, offset: 0 },
     };
     return route.fulfill({ json: answers[pathname] ?? {} });
+  });
+  expect(CSP).toContain("frame-src 'self' blob:");
+  await page.route('**/groups/1/animals/2/view', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': CSP, 'x-frame-options': 'DENY' } });
   });
   await page.goto('/groups/1/animals/2/view');
   await page.getByRole('button', { name: /view.*protocol/i }).click();
@@ -99,6 +109,40 @@ for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP
   });
 }
 
+test.describe('a Word protocol on a phone', () => {
+  test.use({ viewport: PHONE });
+
+  test('keeps the shape of its pictures', async ({ page }) => {
+    const { doc } = await openProtocol(page, await makeDocx({ body: [picture(5, 3), paragraph('Below')] }));
+
+    const shown = await doc.locator('img').evaluate((img: HTMLImageElement) => ({ width: img.offsetWidth, height: img.offsetHeight }));
+    expect(shown.width).toBeLessThan(PHONE.width);
+    expect(shown.width / shown.height).toBeCloseTo(5 / 3, 1);
+  });
+
+  test('makes only the page that is too wide smaller, without space after it', async ({ page }) => {
+    const { doc } = await openProtocol(page, await makeDocx({
+      body: [
+        paragraph('Walk Rex twice a day.'),
+        pageBreak,
+        table(['Morning', 'Noon', 'Evening', 'Last column'], 4320),
+        pageBreak,
+        paragraph('The last page'),
+      ],
+    }));
+
+    const height = async (text: string) => (await doc.getByText(text).boundingBox())!.height;
+    await expect.poll(async () => (await height('Last column')) / (await height('The last page'))).toBeLessThan(0.5);
+    expect(await height('Walk Rex twice a day.')).toBeGreaterThan(12);
+
+    const blank = await doc.locator('html').evaluate((html) => {
+      const pages = html.querySelectorAll('section.docx');
+      return html.scrollHeight - html.scrollTop - pages[pages.length - 1].getBoundingClientRect().bottom;
+    });
+    expect(blank).toBeLessThan(40);
+  });
+});
+
 test('a Word protocol cannot load anything from elsewhere', async ({ page }) => {
   let reached = false;
   await page.route('https://tracker.test/**', (route) => {
@@ -147,6 +191,21 @@ test('links in a Word protocol never replace the portal', async ({ page, context
   await expect(viewer).toBeVisible();
   await expect(doc.getByText('See also:')).toBeVisible();
 });
+
+for (const href of ['mailto:vet@example.com', 'tel:+15550100', 'ms-word:ofe|u|https://example.com/care.docx', 'about:blank']) {
+  test(`a link to ${href.split(':')[0]}: leaves the Word protocol open`, async ({ page }) => {
+    const { viewer, doc } = await openProtocol(page, await makeDocx({ body: [paragraph('Walk Rex twice a day.')], links: { 'a link': href } }));
+    const portal = page.url();
+    await viewer.locator('iframe').evaluate((frame) => frame.addEventListener('load', () => { document.title = 'frame replaced'; }));
+
+    await doc.getByText('a link').click();
+    await page.waitForTimeout(500); // for what must not happen
+
+    await expect(page).not.toHaveTitle('frame replaced');
+    await expect(doc.getByText('Walk Rex twice a day.')).toBeVisible();
+    expect(page.url()).toBe(portal);
+  });
+}
 
 test('a link within a Word protocol scrolls to its place', async ({ page }) => {
   const { doc } = await openProtocol(page, await makeDocx({

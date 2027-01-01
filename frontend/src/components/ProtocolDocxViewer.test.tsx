@@ -55,18 +55,9 @@ describe('ProtocolDocxViewer', () => {
 
       const page = document.createElement('section');
       page.className = 'docx';
-      // Ensure `getBoundingClientRect().width` is non-zero for fit-to-width.
-      page.getBoundingClientRect = () => ({
-        width: 1000,
-        height: 0,
-        top: 0,
-        left: 0,
-        bottom: 0,
-        right: 0,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      } as DOMRect);
+      // jsdom has no layout: content twice as wide as the page.
+      Object.defineProperty(page, 'clientWidth', { value: 500 });
+      Object.defineProperty(page, 'scrollWidth', { value: 1000 });
 
       const link = document.createElement('a');
       link.href = 'https://example.com';
@@ -75,8 +66,6 @@ describe('ProtocolDocxViewer', () => {
       page.appendChild(link);
       wrapper.appendChild(page);
       container.appendChild(wrapper);
-
-      Object.defineProperty(container, 'clientWidth', { value: 500, configurable: true });
     });
 
     render(
@@ -98,9 +87,9 @@ describe('ProtocolDocxViewer', () => {
     expect(anchor?.getAttribute('target')).toBe('_blank');
     expect(anchor?.getAttribute('rel')).toBe('noopener noreferrer');
 
-    const wrapper = pageOf(documentEl).querySelector('.docx-wrapper') as HTMLElement | null;
-    expect(wrapper).toBeTruthy();
-    expect(wrapper?.style.transform).toMatch(/^scale\(/);
+    const page = pageOf(documentEl).querySelector<HTMLElement>('.docx-wrapper > section.docx');
+    expect(page?.style.width).toBe('1000px');
+    expect(page?.style.zoom).toBe('0.5');
   });
 
   it('shows an error message when rendering fails', async () => {
@@ -165,7 +154,11 @@ describe('ProtocolDocxViewer', () => {
       ' java\n\tscript:alert(1)',
       'vbscript:msgbox(1)',
       'data:text/html,<script>alert(1)</script>',
-    ])('removes the href of a script link: %j', async (href) => {
+      // These would replace the document in the frame.
+      'about:blank',
+      'about:srcdoc',
+      'blob:https://127.0.0.1/0',
+    ])('removes the href of an unsafe link: %j', async (href) => {
       expect((await renderLink(href)).getAttribute('href')).toBeNull();
     });
 
@@ -177,8 +170,11 @@ describe('ProtocolDocxViewer', () => {
       'ftp://127.0.0.1/care.docx',
       'ms-word:ofe|u|https://127.0.0.1/care.docx',
       'http://[', // The browser can't parse this one.
-    ])('keeps the href of any other link: %j', async (href) => {
-      expect((await renderLink(href)).getAttribute('href')).toBe(href);
+    ])('keeps the href of any other link, and opens it outside the frame: %j', async (href) => {
+      const link = await renderLink(href);
+      expect(link.getAttribute('href')).toBe(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     });
 
     it('points a link to a place in the document at the page in the frame', async () => {
@@ -203,6 +199,17 @@ describe('ProtocolDocxViewer', () => {
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     });
+  });
+
+  it('keeps the shape that the document gives a picture', async () => {
+    renderDocumentMock.mockImplementation(async (_doc: unknown, container: HTMLElement) => {
+      container.innerHTML = '<img style="width: 360pt; height: 216pt"><img>';
+    });
+
+    render(<ProtocolDocxViewer blob={docxBlob()} />);
+
+    const pictures = pageOf(await screen.findByRole('document')).querySelectorAll('img');
+    expect(Array.from(pictures, (picture) => picture.style.aspectRatio)).toEqual(['360 / 216', '']);
   });
 
   it('renders into a frame that cannot run scripts, and nothing outside it', async () => {
