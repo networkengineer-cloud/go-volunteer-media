@@ -44,3 +44,29 @@ test('notes come in pages, can be turned around and filtered by tag', async ({ p
   await filter.click();
   await expect(page.getByText('Showing 10 of 12 comments')).toBeVisible();
 });
+
+test('a volunteer writes a note with a tag of the group\'s own, after taking another off again', async ({ page, data }) => {
+  const animal = await data.animal();
+  const tags = [data.unique('leash'), data.unique('toys')];
+  for (const name of tags) {
+    const { id } = await data.asAdmin('POST', `/groups/${data.modsquad}/comment-tags`, { data: { name, color: '#006b54' } });
+    data.afterwards(() => data.asAdmin('DELETE', `/groups/${data.modsquad}/comment-tags/${id}`));
+  }
+  await data.note(animal, 'Without a tag.');
+
+  await openAs(page, await data.person(), `/groups/${data.modsquad}/animals/${animal.id}/view`);
+  await page.getByRole('button', { name: 'Switch to quick note mode' }).click();
+  await page.getByLabel('Comment text').fill('Pulls a little.');
+  await page.getByText('Additional Tags').click();
+  for (const name of tags) await page.getByRole('checkbox', { name }).check();
+  await page.getByRole('button', { name: `Remove ${tags[1]} tag` }).click();
+  await expect(page.getByRole('checkbox', { name: tags[1] })).not.toBeChecked();
+  await page.getByRole('button', { name: /^Post/ }).click();
+  await expect(page.getByText('Showing 2 of 2 comments')).toBeVisible();
+
+  await page.getByRole('button', { name: `Filter by ${tags[0]}` }).click();
+  await expect(page.getByText('Showing 1 of 1 comment', { exact: true })).toBeVisible();
+  await expect(page.getByText('Pulls a little.')).toBeVisible();
+  const { comments } = await data.asAdmin('GET', `/groups/${data.modsquad}/animals/${animal.id}/comments?limit=10`);
+  expect(comments.find(({ content }: { content: string }) => content === 'Pulls a little.').tags.map(({ name }: { name: string }) => name)).toEqual([tags[0]]);
+});

@@ -1,127 +1,72 @@
-import { test, expect } from '@playwright/test';
+import { testUsers } from './helpers/auth';
+import { test, expect, openAs } from './helpers/data';
 
-test.describe('Groups Management Feature', () => {
-  test.describe('Visual Tests', () => {
-    test('groups page should be accessible via navigation for admin', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      await expect(page.locator('body')).toBeVisible();
-      
-      // Take a screenshot of the home page
-      await page.screenshot({ path: 'test-results/groups-home.png', fullPage: true });
-    });
+/**
+ * The groups in today's look, against the real API. Their scheduling and pictures are in
+ * GroupsPage.test.tsx, and the new look's page in new-look-groups.
+ */
 
-    test('groups page component should render correctly', async ({ page }) => {
-      // This test verifies that the GroupsPage component exists and is properly structured
-      // In a full test environment with backend, we would:
-      // 1. Login as admin
-      // 2. Navigate to /admin/groups
-      // 3. Verify table structure
-      // 4. Test CRUD operations
-      
-      await page.goto('http://localhost:5173');
-      
-      console.log('Groups management test - requires authentication and backend');
-      console.log('The GroupsPage component has been created with the following features:');
-      console.log('- List all groups in a table');
-      console.log('- Add new group button with modal form');
-      console.log('- Edit group functionality');
-      console.log('- Delete group with confirmation');
-      console.log('- Form validation (name required, max lengths)');
-      console.log('- Consistent styling with UsersPage');
-    });
+// The page is wider than a phone.
+test.use({ viewport: { width: 1280, height: 800 } });
+
+test('a site admin makes a group, changes it and deletes it', async ({ page, data }) => {
+  const [name, renamed] = [data.unique('Zz Rabbits '), data.unique('Zz Hares ')];
+  data.afterwards(async () => {
+    const groups: { id: number; name: string }[] = await data.asAdmin('GET', '/groups');
+    for (const { id } of groups.filter((group) => [name, renamed].includes(group.name))) await data.asAdmin('DELETE', `/admin/groups/${id}`);
   });
+  await openAs(page, testUsers.admin, '/dashboard');
+  await page.getByRole('link', { name: 'Groups', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Manage Groups' })).toBeVisible();
+  const row = (group: string) => page.getByRole('row', { name: group });
+  const dialog = page.getByRole('dialog');
 
-  test.describe('Integration Tests (require backend)', () => {
-    test('should display groups management page for admin', async () => {
-      // This would require:
-      // 1. Backend running with database
-      // 2. Admin user credentials
-      // 3. Test data in database
-      
-      // Example flow:
-      // await page.goto('http://localhost:5173/login');
-      // await page.fill('input[name="username"]', 'admin');
-      // await page.fill('input[name="password"]', 'password');
-      // await page.click('button[type="submit"]');
-      // await page.waitForURL('**/dashboard');
-      // await page.click('a[href="/admin/groups"]');
-      // await expect(page.locator('h1')).toContainText('Manage Groups');
-      
-      console.log('Groups management integration test - requires full setup');
-    });
+  // Nothing is sent while the name is too short.
+  await page.getByRole('button', { name: 'Add Group' }).click();
+  await dialog.getByLabel('Name').fill('Z');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog.locator('#name:invalid')).toBeVisible();
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByLabel('Description').fill('Long ears');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row(name)).toContainText('Long ears');
 
-    test('should create a new group', async () => {
-      // This would require:
-      // 1. Login as admin
-      // 2. Navigate to groups page
-      // 3. Click "Add Group" button
-      // 4. Fill in form
-      // 5. Submit
-      // 6. Verify group appears in table
-      
-      console.log('Create group test - requires authentication and backend');
-    });
+  await row(name).getByRole('button', { name: 'Edit' }).click();
+  await expect(dialog.getByLabel('Description')).toHaveValue('Long ears');
+  await dialog.getByLabel('Name').fill(renamed);
+  await dialog.getByRole('button', { name: 'Update' }).click();
+  await expect(row(renamed)).toContainText('Long ears');
+  await expect(row(name)).toBeHidden();
 
-    test('should edit an existing group', async () => {
-      // This would require:
-      // 1. Login as admin
-      // 2. Navigate to groups page
-      // 3. Click "Edit" button on a group
-      // 4. Modify form data
-      // 5. Submit
-      // 6. Verify changes in table
-      
-      console.log('Edit group test - requires authentication and backend');
-    });
-
-    test('should delete a group with confirmation', async () => {
-      // This would require:
-      // 1. Login as admin
-      // 2. Navigate to groups page
-      // 3. Click "Delete" button on a group
-      // 4. Confirm in dialog
-      // 5. Verify group removed from table
-      
-      console.log('Delete group test - requires authentication and backend');
-    });
-
-    test('should validate form inputs', async () => {
-      // This would test:
-      // 1. Name field is required
-      // 2. Name min length (2 characters)
-      // 3. Name max length (100 characters)
-      // 4. Description max length (500 characters)
-      
-      console.log('Form validation test - requires authentication and backend');
-    });
-
-    test('should show error messages on API failure', async () => {
-      // This would test error handling:
-      // 1. Attempt to create group with duplicate name
-      // 2. Verify error message displayed
-      // 3. Network errors
-      // 4. Server errors
-      
-      console.log('Error handling test - requires authentication and backend');
-    });
-  });
+  await row(renamed).getByRole('button', { name: 'Delete' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row(renamed)).toBeVisible();
+  await row(renamed).getByRole('button', { name: 'Delete' }).click();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(row(renamed)).toBeHidden();
+  await page.reload();
+  await expect(row('modsquad')).toBeVisible();
+  await expect(row(renamed)).toBeHidden();
 });
 
-test.describe('Navigation', () => {
-  test('admin should see Groups link in navigation', async () => {
-    // This would require:
-    // 1. Login as admin user
-    // 2. Verify "Groups" link is visible in navigation
-    // 3. Verify link points to /admin/groups
-    
-    console.log('Admin navigation test - requires authentication');
-  });
-
-  test('non-admin should not see Groups link in navigation', async () => {
-    // This would require:
-    // 1. Login as regular user
-    // 2. Verify "Groups" link is NOT visible in navigation
-    
-    console.log('Non-admin navigation test - requires authentication');
-  });
+test('a group that can\'t be saved keeps what was typed', async ({ page }) => {
+  await page.route('**/api/admin/groups', (route) => route.fulfill({ status: 500, json: { error: 'Failed to create group' } }));
+  await openAs(page, testUsers.admin, '/admin/groups');
+  await page.getByRole('button', { name: 'Add Group' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Rabbits');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog.getByText('Failed to create group')).toBeVisible();
+  await expect(dialog.getByLabel('Name')).toHaveValue('Rabbits');
 });
+
+for (const who of ['volunteer', 'groupAdmin'] as const) {
+  test(`a ${who === 'volunteer' ? 'volunteer' : 'group admin'} can't get to the page`, async ({ page }) => {
+    await openAs(page, testUsers[who], '/settings');
+    await expect(page.getByRole('link', { name: 'My Settings' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Groups', exact: true })).toHaveCount(0);
+    await page.goto('/admin/groups');
+    await expect(page).not.toHaveURL(/admin/);
+  });
+}

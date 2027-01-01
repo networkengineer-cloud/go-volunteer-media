@@ -23,6 +23,8 @@ export interface Data {
   /** A volunteer in the given groups, by default only ModSquad. */
   person: (groups?: number[]) => Promise<Person>;
   animal: (fields?: Record<string, unknown>) => Promise<Animal>;
+  /** A group with nobody and nothing in it. */
+  group: () => Promise<Named>;
   note: (animal: Animal, content: string, tagIds?: number[], by?: Call) => Promise<void>;
   /** A name that no other test uses. */
   unique: (what: string) => string;
@@ -68,6 +70,11 @@ export const test = base.extend<{ data: Data }>({
         }));
         afterwards(() => asAdmin('DELETE', `/admin/users/${id}`));
         return { id, username, password };
+      },
+      async group() {
+        const group: Named = await asAdmin('POST', '/admin/groups', { data: { name: unique('Zz Group '), description: 'Made by a test.' } });
+        afterwards(() => asAdmin('DELETE', `/admin/groups/${group.id}`));
+        return group;
       },
       async animal(fields = {}) {
         // Sorts after the seeded animals, which other specs pick from the top.
