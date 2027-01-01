@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -28,4 +29,23 @@ it('can be used inside a form without sending it', async () => {
   for (const button of buttons) await userEvent.click(button);
   expect(screen.getByRole('button', { name: 'Download protocol document' })).toHaveAttribute('type', 'button');
   expect(submit).not.toHaveBeenCalled();
+});
+
+it('closes on Escape and gives the focus back to what opened it', async () => {
+  vi.spyOn(animalsApi, 'getProtocolDocument').mockReturnValue(new Promise(() => {}));
+  const Page = () => {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>care.pdf</button>
+        {open && <ProtocolViewer documentUrl="/api/documents/1" documentName="care.pdf" onClose={() => setOpen(false)} />}
+      </>
+    );
+  };
+  render(<ToastProvider><Page /></ToastProvider>);
+  await userEvent.click(screen.getByRole('button', { name: 'care.pdf' }));
+  expect(screen.getByRole('dialog')).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'care.pdf' })).toHaveFocus();
 });

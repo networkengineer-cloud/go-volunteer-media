@@ -161,11 +161,13 @@ test('new look: the profile stays while the notes scroll on desktop', async ({ p
   await expect(heading).toBeInViewport({ ratio: 1 });
 
   // The document opens over the whole page, the bar at the top included.
-  await page.getByRole('button', { name: 'Plan.pdf' }).click();
+  const file = page.getByRole('button', { name: 'Plan.pdf' });
+  await file.click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await page.evaluate(() => Boolean(document.elementFromPoint(5, 5)?.closest('[role="banner"], header')))).toBe(false);
-  await page.getByRole('dialog').getByRole('button', { name: /close/i }).first().click();
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(file).toBeFocused();
 
   // In a low window the profile scrolls by itself, down to its last line.
   await page.setViewportSize({ width: DESKTOP.width, height: 420 });
@@ -176,4 +178,11 @@ test('new look: the profile stays while the notes scroll on desktop', async ({ p
   await page.mouse.wheel(0, 2000);
   await expect(last).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
+
+  // Nothing of it is cut off on paper.
+  await page.emulateMedia({ media: 'print' });
+  expect(await heading.evaluate((h1) => {
+    const side = h1.closest('.nl-animal__side')!;
+    return side.scrollHeight <= side.clientHeight;
+  })).toBe(true);
 });

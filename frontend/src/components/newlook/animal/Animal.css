@@ -445,6 +445,8 @@
     border: 1px solid var(--nl-line);
     border-radius: 16px;
     overflow-y: auto;
+    /* Keeps the focus outline of what is tabbed to from being clipped. */
+    scroll-padding: 12px 0;
   }
 
   /* They would shrink rather than let it scroll. */
@@ -525,5 +527,14 @@
   .nl-animal .nl-animal__actions .nl-button:first-of-type {
     flex: none;
     padding: 0 18px;
+  }
+}
+
+/* On paper it can't scroll, so all of it has to show. */
+@media print {
+  .nl-animal__side {
+    position: static;
+    max-height: none;
+    overflow: visible;
   }
 }

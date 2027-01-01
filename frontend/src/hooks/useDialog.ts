@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react';
 // What every dialog does while it is open: takes the focus and keeps it inside,
 // closes on Escape, stops the page behind from scrolling, and gives the focus
 // back at the end. Returns the ref for the dialog element, which needs
-// tabIndex={-1}. Used by Modal and the new look's BottomSheet.
+// tabIndex={-1}. Used by Modal, ProtocolViewer and the new
+// look's BottomSheet.
 export function useDialog(isOpen: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
