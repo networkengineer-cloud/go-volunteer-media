@@ -348,6 +348,24 @@ describe('UsersPage', () => {
       });
     });
 
+    it.each([
+      ['jane.doe-2_b', false],
+      ['jane doe', true],
+      ['jane@doe', true],
+    ])('takes dots, hyphens and underscores in a username, and nothing else: %s', async (username, refused) => {
+      const user = userEvent.setup();
+      renderUsersPage();
+      await waitForLoad();
+
+      await user.click(screen.getByRole('button', { name: /add user/i }));
+      const input = screen.getByLabelText(/username/i);
+      await user.type(input, username);
+      await user.tab();
+
+      await waitFor(() => expect(input).toHaveAttribute('aria-invalid', String(refused)));
+      expect(screen.queryAllByText(/can only contain letters, numbers, dots, hyphens, and underscores/i)).toHaveLength(refused ? 1 : 0);
+    });
+
     it('shows an email error for an invalid email', async () => {
       const user = userEvent.setup();
       renderUsersPage();

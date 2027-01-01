@@ -100,7 +100,7 @@ internal/
 frontend/
 ├── tests/                    # E2E tests (Playwright)
 │   ├── authentication.spec.ts
-│   ├── animal-form-ux.spec.ts
+│   ├── animal-form.spec.ts
 │   └── ...
 └── src/
     ├── api/
@@ -192,11 +192,10 @@ test('user can log in successfully', async ({ page }) => {
 ## CI/CD Integration
 
 `.github/workflows/pr-checks.yml` runs on every pull request: all Go tests with
-Postgres, Vitest, and the Playwright specs that aren't in
-`frontend/tests/known-broken.txt`.
+Postgres, Vitest, and every Playwright spec in Chromium.
 
-`.github/workflows/test.yml` is started by hand. It adds the race detector,
-coverage and the specs that are known to be broken.
+`.github/workflows/test.yml` is started by hand. It adds the race detector
+and coverage.
 
 ### GitHub Actions Workflow
 

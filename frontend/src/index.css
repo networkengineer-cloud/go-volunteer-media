@@ -139,6 +139,7 @@
   --danger-bg: #fee2e2;
   --danger-text: #7f1d1d;
   --danger-border: #f87171;
+  --warning-contrast: #b45309; /* amber that can be read on a surface; --warning is for fills */
 
   /* Teal accent */
   --teal: #0d9488;
@@ -221,6 +222,7 @@
   --danger-bg: rgba(239, 68, 68, 0.15);
   --danger-text: #ef4444;
   --danger-border: #dc2626;
+  --warning-contrast: #f59e0b;
 
   /* Teal accent */
   --teal: #2dd4bf;

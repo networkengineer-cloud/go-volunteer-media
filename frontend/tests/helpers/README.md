@@ -2,6 +2,13 @@
 
 This directory contains helper utilities for Playwright E2E tests.
 
+- `auth.ts`: signs in as one of the seeded accounts
+- `data.ts`: a test's own people, animals and notes, made through the real API and deleted afterwards
+- `contrast.ts`: how well text stands out from what is behind it
+
+Most specs run against the real API. Mock an answer only when a test needs one that the real
+API can't be made to give, or would spoil something that other tests use.
+
 ## API Mocks (`api-mocks.ts`)
 
 Mock helpers for external API calls to allow tests to run without a backend server.
@@ -45,7 +52,7 @@ test('should login successfully', async ({ page }) => {
 ## Guidelines
 
 ### What to Mock
-✅ External API calls (backend endpoints)
+✅ Answers the real API can't be made to give
 ✅ Network requests
 ✅ File uploads
 ✅ Third-party services
