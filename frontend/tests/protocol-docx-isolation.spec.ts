@@ -1,0 +1,172 @@
+import { test, expect, type Page } from '@playwright/test';
+import { colored, linkToPlace, makeDocx, paragraph, place, shape, table } from './helpers/docx';
+
+/**
+ * A Word protocol is a file that somebody uploaded. Whatever it holds, it must stay
+ * inside the viewer: the app around it, the Close button most of all, keeps working.
+ *
+ * The API is mocked: this needs documents that Word would never write.
+ */
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+
+const openProtocol = async (page: Page, docx: Buffer) => {
+  await page.addInitScript(() => localStorage.setItem('token', 'test-token'));
+  await page.route((url) => url.pathname.startsWith('/api/'), (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/documents/abc') {
+      return route.fulfill({
+        body: docx,
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+    }
+    const answers: Record<string, unknown> = {
+      '/api/me': { id: 1, username: 'vol', is_admin: false, groups: [] },
+      '/api/groups/1': { id: 1, name: 'Dogs', has_protocols: true },
+      '/api/groups/1/membership': { is_member: true, is_group_admin: false },
+      '/api/groups/1/comment-tags': [],
+      '/api/groups/1/animals/2': {
+        id: 2, group_id: 1, name: 'Rex', status: 'available', tags: [], scripts: [],
+        protocol_document_url: '/api/documents/abc', protocol_document_name: 'rex.docx',
+      },
+      '/api/groups/1/animals/2/comments': { comments: [], total: 0, hasMore: false, limit: 10, offset: 0 },
+    };
+    return route.fulfill({ json: answers[pathname] ?? {} });
+  });
+  await page.goto('/groups/1/animals/2/view');
+  await page.getByRole('button', { name: /view.*protocol/i }).click();
+
+  const viewer = page.getByRole('dialog');
+  await expect(viewer.locator('iframe')).toBeVisible();
+  return { viewer, doc: viewer.frameLocator('iframe') };
+};
+
+// The element that a click in the middle of this one would reach.
+const isOnTop = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return element.contains(hit);
+};
+
+for (const [device, viewport] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
+  test.describe(`a Word protocol on a ${device}`, () => {
+    test.use({ viewport });
+
+    test('cannot cover the app with a shape', async ({ page }) => {
+      const { viewer, doc } = await openProtocol(page, await makeDocx({
+        body: [
+          paragraph('Walk Rex twice a day.'),
+          shape('position:fixed; top:0; left:0; width:100vw; height:100vh; z-index:2147483647'),
+        ],
+      }));
+
+      // The attack did get through to the page that it is on.
+      await expect(doc.locator('svg')).toHaveCSS('position', 'fixed');
+      const close = viewer.getByRole('button', { name: 'Close protocol document' });
+      expect(await close.evaluate(isOnTop)).toBe(true);
+      expect(await viewer.getByRole('button', { name: 'Download protocol document' }).evaluate(isOnTop)).toBe(true);
+      await close.click();
+      await expect(viewer).toBeHidden();
+    });
+
+    test('cannot style the app', async ({ page }) => {
+      const css = (selector: string) =>
+        `red } ${selector} { display: none !important } html, body { visibility: hidden !important; outline: 7px solid red !important } x {`;
+      const { viewer, doc } = await openProtocol(page, await makeDocx({
+        body: [colored(css('.protocol-viewer-close'), 'Walk Rex twice a day.')],
+        styleColor: css('button'),
+      }));
+
+      // The attack did get through to the page that it is on.
+      await expect(doc.locator('body')).toHaveCSS('outline-width', '7px');
+      await expect(page.locator('body')).not.toHaveCSS('outline-width', '7px');
+      await viewer.getByRole('button', { name: 'Close protocol document' }).click();
+      await expect(viewer).toBeHidden();
+      await expect(page.getByRole('button', { name: /view.*protocol/i })).toBeVisible();
+    });
+
+    test('shows all of a page that is wider than the screen', async ({ page }) => {
+      const { doc } = await openProtocol(page, await makeDocx({
+        body: [paragraph('Walk Rex twice a day.'), table(['Morning', 'Noon', 'Evening', 'Last column'], 4320)],
+      }));
+
+      const column = doc.getByText('Last column');
+      await expect(column).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => doc.locator('html').evaluate((html) => html.scrollWidth - html.clientWidth)).toBe(0);
+    });
+  });
+}
+
+test('a Word protocol cannot load anything from elsewhere', async ({ page }) => {
+  let reached = false;
+  await page.route('https://tracker.test/**', (route) => {
+    reached = true;
+    return route.fulfill({ status: 204 });
+  });
+  const refused = page.waitForEvent('requestfailed', (request) => request.url().includes('tracker.test'));
+  const { doc } = await openProtocol(page, await makeDocx({
+    body: [paragraph('Walk Rex twice a day.')],
+    styleColor: 'red; background-image: url(https://tracker.test/seen.png)',
+  }));
+
+  await expect(doc.getByText('Walk Rex twice a day.')).toBeVisible();
+  // The address did get into its CSS.
+  await expect(doc.locator('p').first()).toHaveCSS('background-image', /tracker\.test/);
+  expect((await refused).failure()?.errorText).toBe('csp');
+  expect(reached).toBe(false);
+});
+
+test('links in a Word protocol never replace the portal', async ({ page, context }) => {
+  await context.route(/^https?:\/\/(www\.)?example\.com\//, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Elsewhere</title>' }));
+  const links = {
+    plain: 'https://example.com/plain',
+    'upper case': 'HTTPS://example.com/upper',
+    'no scheme': '//example.com/none',
+    'the portal': '/groups/1',
+    script: 'javascript:top.document.title="owned"',
+  };
+  const { viewer, doc } = await openProtocol(page, await makeDocx({ body: [paragraph('See also:')], links }));
+  const portal = page.url();
+
+  for (const text of ['plain', 'upper case', 'no scheme', 'the portal']) {
+    const [tab] = await Promise.all([page.waitForEvent('popup'), doc.getByText(text, { exact: true }).click()]);
+    await tab.waitForLoadState();
+    expect(await tab.evaluate(() => window.opener)).toBeNull();
+    await tab.close();
+  }
+
+  await expect(doc.getByText('script', { exact: true })).toBeVisible();
+  await expect(doc.locator('a', { hasText: 'script' })).not.toHaveAttribute('href');
+  await doc.getByText('script', { exact: true }).click();
+  await expect(page).not.toHaveTitle('owned');
+
+  expect(page.url()).toBe(portal);
+  await expect(viewer).toBeVisible();
+  await expect(doc.getByText('See also:')).toBeVisible();
+});
+
+test('a link within a Word protocol scrolls to its place', async ({ page }) => {
+  const { doc } = await openProtocol(page, await makeDocx({
+    body: [
+      linkToPlace('feeding', 'Go to feeding'),
+      ...Array.from({ length: 80 }, (_, i) => paragraph(`Step ${i + 1}`)),
+      place('feeding', 'Feeding Rex'),
+    ],
+  }));
+
+  const target = doc.getByText('Feeding Rex');
+  await expect(target).not.toBeInViewport();
+  await doc.getByText('Go to feeding').click();
+  await expect(target).toBeInViewport();
+});
+
+test('Escape closes the viewer, also from inside the document', async ({ page }) => {
+  const { viewer, doc } = await openProtocol(page, await makeDocx({ body: [paragraph('Walk Rex twice a day.')] }));
+
+  await doc.getByText('Walk Rex twice a day.').click();
+  await expect(viewer.locator('iframe')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
+});

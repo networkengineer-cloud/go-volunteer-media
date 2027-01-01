@@ -1,113 +1,19 @@
-/* Base container styling */
 .protocol-docx-viewer {
   flex: 1;
-  min-height: 0; /* Critical for flex scrolling */
+  min-height: 0; /* lets it shrink to what the dialog has left */
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  overflow-y: auto;
-  /* Avoid double horizontal scrollbars; fit-to-width handles most cases. */
-  overflow-x: hidden;
-  /* Enable smooth scrolling for better UX */
-  scroll-behavior: smooth;
-  -webkit-overflow-scrolling: touch;
   background-color: var(--bg-secondary, #f5f5f5);
 }
 
+/* The document scrolls inside its frame. A frame has no height of its own, so
+   this asks for more than there is, and shrinks to what the dialog has left. */
 .protocol-docx-content {
-  padding: 1rem;
-  min-height: 100%;
-  /* Force container to respect boundaries */
+  flex: 0 1 100vh;
+  min-height: 0;
   width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-  /* Horizontal overflow is rare with fit-to-width, but keep a fallback here. */
-  overflow-x: auto;
-}
-
-/* docx-preview wrapper styles */
-.protocol-docx-content .docx-preview-wrapper {
-  display: flex;
-  flex-direction: column;
-  /* Left-align pages so we never "center-crop" on narrow viewports */
-  align-items: flex-start;
-  gap: 1rem;
-  width: 100%;
-  max-width: 100%;
-  overflow-x: visible;
-}
-
-/* Style the document wrapper that docx-preview creates */
-.protocol-docx-content .docx-wrapper {
-  background-color: var(--bg-secondary, #f5f5f5);
-  padding: 1rem;
-  display: flex;
-  flex-direction: column;
-  /* Left-align pages so we never "center-crop" on narrow viewports */
-  align-items: flex-start;
-  gap: 20px;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow-x: visible;
-}
-
-/* Style each page section */
-.protocol-docx-content .docx-wrapper > section.docx {
-  background-color: var(--surface, #ffffff);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  border-radius: 4px;
-  max-width: 100%;
-  width: 100%;
-  /* docx-preview sets padding via inline styles, but we ensure it's readable */
-  min-height: 200px;
-  /* Force content to fit container width */
-  box-sizing: border-box;
-  overflow-wrap: break-word;
-  word-wrap: break-word;
-  /* Let the container decide overflow; don't clip text */
-  overflow-x: visible;
-}
-
-/* Ensure text is visible and readable */
-.protocol-docx-content .docx-wrapper section.docx p,
-.protocol-docx-content .docx-wrapper section.docx span,
-.protocol-docx-content .docx-wrapper section.docx div {
-  color: var(--text-primary, #000000);
-  overflow-wrap: break-word;
-  word-wrap: break-word;
-}
-
-/* Table styling */
-.protocol-docx-content .docx-wrapper table {
-  border-collapse: collapse;
-  max-width: 100%;
-  width: 100%;
-  overflow-x: auto;
-}
-
-.protocol-docx-content .docx-wrapper td,
-.protocol-docx-content .docx-wrapper th {
-  border: 1px solid var(--border, #ddd);
-  padding: 8px;
-  overflow-wrap: break-word;
-  word-wrap: break-word;
-}
-
-/* Image styling */
-.protocol-docx-content .docx-wrapper img {
-  max-width: 100%;
-  height: auto;
-}
-
-/* Link styling */
-.protocol-docx-content .docx-wrapper a {
-  color: var(--brand, #0066cc);
-  text-decoration: underline;
-  overflow-wrap: break-word;
-  word-wrap: break-word;
-}
-
-.protocol-docx-content .docx-wrapper a:hover {
-  text-decoration: none;
+  border: 0;
 }
 
 /* Loading and error states */
@@ -129,66 +35,4 @@
   color: var(--danger);
   padding: 2rem;
   text-align: center;
-}
-
-/* Mobile optimizations */
-@media (max-width: 768px) {
-  .protocol-docx-content {
-    padding: 0.25rem;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .protocol-docx-content .docx-wrapper {
-    padding: 0.5rem;
-    gap: 10px;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .protocol-docx-content .docx-wrapper > section.docx {
-    /* Keep spacing compact on mobile */
-    max-width: 100%;
-    width: auto;
-    font-size: 14px;
-    line-height: 1.4;
-    box-sizing: border-box;
-  }
-}
-
-/* Print styles */
-@media print {
-  .protocol-docx-viewer {
-    background-color: white;
-  }
-
-  .protocol-docx-content {
-    padding: 0;
-  }
-
-  .protocol-docx-content .docx-wrapper > section.docx {
-    box-shadow: none;
-    border-radius: 0;
-  }
-}
-
-/* Extra small mobile screens */
-@media (max-width: 480px) {
-  .protocol-docx-content {
-    padding: 0.125rem;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .protocol-docx-content .docx-wrapper {
-    padding: 0.25rem;
-    gap: 5px;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .protocol-docx-content .docx-wrapper > section.docx {
-    font-size: 12px;
-    line-height: 1.3;
-  }
 }

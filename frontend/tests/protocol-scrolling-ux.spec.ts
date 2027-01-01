@@ -346,10 +346,7 @@ test.describe('Protocol Document Scrolling & Visibility', () => {
     await expect(docxContent).toBeVisible({ timeout: 10000 });
 
     // Check that content has been rendered (not empty)
-    const hasContent = await docxContent.evaluate((el) => {
-      return el.textContent && el.textContent.trim().length > 0;
-    });
-    expect(hasContent).toBe(true);
+    await expect(page.frameLocator('.protocol-docx-content').locator('section.docx').first()).toContainText(/\S/);
   });
 
   test('DOCX viewer should be scrollable', async ({ page, request }) => {
@@ -368,11 +365,9 @@ test.describe('Protocol Document Scrolling & Visibility', () => {
     await expect(docxViewer).toBeVisible({ timeout: 10000 });
     await expect(page.locator('.protocol-docx-content')).toBeVisible({ timeout: 10000 });
 
-    // Check that DOCX viewer has overflow-y: auto (scrollable)
-    const overflowY = await docxViewer.evaluate((el) => {
-      return window.getComputedStyle(el).overflowY;
-    });
-    expect(['auto', 'scroll']).toContain(overflowY);
+    // The document scrolls inside its frame
+    const html = page.frameLocator('.protocol-docx-content').locator('html');
+    await expect.poll(() => html.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   });
 
   test('protocol viewer body should not have overflow:hidden', async ({ page, request }) => {

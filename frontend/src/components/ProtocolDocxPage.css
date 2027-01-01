@@ -1,0 +1,47 @@
+/* The styles of the page inside ProtocolDocxViewer's frame. Nothing from the app
+   reaches that page, tokens included, and nothing here reaches the app: it is
+   loaded with `?inline`, as text, so the selectors can be as plain as they are.
+   docx-preview adds its own styles and the document's after these. */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* A document is paper: it stays white in dark mode. */
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: gray;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  line-height: 1.6;
+}
+
+body .docx-wrapper > section.docx {
+  width: 100%;
+  gap: 1rem;
+}
+
+@media (max-width: 768px) {
+  body .docx-wrapper {
+    padding: 0.5rem 0.5rem 0;
+  }
+
+  /* The side margins are for paper, and docx-preview sets them inline. The top one
+     stays, as the header is placed in it. */
+  body .docx-wrapper > section.docx {
+    margin-bottom: 0.5rem;
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+  }
+
+  /* docx-preview puts a picture in a box that is as wide as the picture. */
+  body .docx-wrapper div:has(> img),
+  body .docx-wrapper img {
+    max-width: 100%;
+    height: auto !important;
+  }
+}

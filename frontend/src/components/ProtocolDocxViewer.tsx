@@ -1,14 +1,26 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   parseAsync,
   renderDocument as renderParsedDocument,
   type WordDocument,
   type WordElement,
 } from 'docx-preview';
+import pageCss from './ProtocolDocxPage.css?inline';
 import './ProtocolDocxViewer.css';
 
-// A DOCX is untrusted: volunteers upload it, and docx-preview renders it into
-// this page's own DOM without sanitizing it.
+// A DOCX is untrusted: volunteers upload it, and docx-preview renders it without
+// sanitizing it. The document's own CSS reaches everything on the page it is on, so
+// it gets a page of its own, in a frame.
+
+// Never add `allow-scripts`: with `allow-same-origin`, which this component needs to
+// fill the frame, the document's scripts could do all that the app's can.
+// The popups are the links, which open as ordinary tabs.
+const SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
+
+// The policy also keeps the document's CSS from loading anything from elsewhere.
+const EMPTY_PAGE = `<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<style>${pageCss}</style>`;
 
 // Link schemes that can run script or carry their own markup.
 const SCRIPT_LINK_PROTOCOLS = ['javascript:', 'vbscript:', 'data:'];
@@ -34,22 +46,74 @@ const neutralizeDocumentSymbols = (doc: WordDocument) => {
   }
 };
 
+const checkLinks = (page: Document) => {
+  page.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
+    // `protocol` is the scheme as the browser parsed it, so odd case or
+    // embedded whitespace in the raw href can't hide it.
+    if (SCRIPT_LINK_PROTOCOLS.includes(link.protocol)) {
+      link.removeAttribute('href');
+      return;
+    }
+
+    const href = link.getAttribute('href');
+    if (!href) {
+      // What docx-preview makes of a link without a target. It would open the portal.
+      link.removeAttribute('href');
+    } else if (href.startsWith('#')) {
+      // A place in the document. By itself that is relative to the portal's address,
+      // which would load the portal in the frame.
+      link.setAttribute('href', `about:srcdoc${href}`);
+    } else if (link.protocol === 'http:' || link.protocol === 'https:') {
+      // Also those to the portal's own origin: it can't be shown in a frame.
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener noreferrer');
+    }
+  });
+};
+
+// Scales the pages down until their widest content fits. They are as wide as the
+// frame, but a table, for one, can be wider, and a page cuts off what sticks out.
+const fitToWidth = (container: HTMLElement) => {
+  const wrapper = container.querySelector<HTMLElement>('.docx-wrapper');
+  const pages = container.querySelectorAll<HTMLElement>('.docx-wrapper > section.docx');
+  if (!wrapper || pages.length === 0) return;
+
+  // Reset to measure accurately.
+  wrapper.style.width = '';
+  wrapper.style.marginBottom = '';
+  wrapper.style.transform = '';
+
+  const available = container.clientWidth;
+  const padding = (element: HTMLElement, side: 'paddingLeft' | 'paddingRight') => parseFloat(getComputedStyle(element)[side]) || 0;
+  const widths = Array.from(pages, (page) => {
+    const sticksOut = page.scrollWidth > page.clientWidth;
+    return Math.max(page.getBoundingClientRect().width, sticksOut ? page.scrollWidth + padding(page, 'paddingRight') : 0);
+  });
+  const needed = Math.ceil(Math.max(...widths) + padding(wrapper, 'paddingLeft') + padding(wrapper, 'paddingRight'));
+  if (!available || needed <= available) return;
+
+  const scale = Math.max(0.1, available / needed);
+  wrapper.style.width = `${needed}px`;
+  wrapper.style.transformOrigin = 'top left';
+  wrapper.style.transform = `scale(${scale})`;
+  // Scaling leaves the space that the pages took before.
+  wrapper.style.marginBottom = `${(scale - 1) * wrapper.offsetHeight}px`;
+};
+
 interface ProtocolDocxViewerProps {
   blob: Blob;
   fileName?: string;
 }
 
 const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  // Set once the frame's own empty page is there to render into.
+  const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Prevent edge clipping on narrow viewports (e.g. 4px padding on each side).
-  const FIT_TO_WIDTH_PADDING_BUDGET_PX = 8;
-
-  // Ensure a fresh container node per blob render.
+  // Ensure a fresh frame per blob render.
   // `docx-preview` imperatively renders into a provided element; by remounting the
-  // container we avoid manual DOM clearing (`innerHTML = ''`) and any accidental
+  // frame we avoid manual DOM clearing (`innerHTML = ''`) and any accidental
   // cross-render state.
   const containerKey = useMemo(() => {
     const nonce = Math.random().toString(36).slice(2);
@@ -59,41 +123,32 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
   useEffect(() => {
     let cancelled = false;
 
-    const container = containerRef.current;
-    if (!container) return;
+    // A frame that a newer one replaced has no document any more.
+    const page = frame?.contentDocument;
+    if (!frame || !page) return;
+    const container = page.body;
 
     let resizeObserver: ResizeObserver | null = null;
     let rafId: number | null = null;
 
     const applyFitToWidth = () => {
       try {
-        const wrapper = container.querySelector('.docx-wrapper') as HTMLElement | null;
-        const firstPage = container.querySelector('.docx-wrapper > section.docx') as HTMLElement | null;
-        if (!wrapper || !firstPage) return;
-
-        // Reset to measure accurately.
-        wrapper.style.transform = '';
-        wrapper.style.transformOrigin = '';
-
-        // Ensure we are not horizontally scrolled.
-        container.scrollLeft = 0;
-
-        const containerWidth = container.clientWidth;
-        const pageWidth = firstPage.getBoundingClientRect().width;
-        if (!containerWidth || !pageWidth) return;
-
-        const scale = Math.min(
-          1,
-          Math.max(0.1, (containerWidth - FIT_TO_WIDTH_PADDING_BUDGET_PX) / pageWidth)
-        );
-
-        wrapper.style.transformOrigin = 'top left';
-        wrapper.style.transform = `scale(${scale})`;
+        fitToWidth(container);
       } catch (err) {
         // Best-effort: sizing issues should not fail rendering.
         console.warn('DOCX fit-to-width failed:', err);
       }
     };
+
+    // A key pressed in the frame stays in the frame. Pass Escape on, as it closes
+    // the dialog around it. Safari may not run this listener
+    // (https://bugs.webkit.org/show_bug.cgi?id=218086).
+    const passOnEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        frame.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      }
+    };
+    page.addEventListener('keydown', passOnEscape);
 
     const renderDocument = async () => {
       try {
@@ -103,7 +158,7 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
         // Render the DOCX using docx-preview library
         // Pass partial options - all missing properties use defaults
         const options = {
-          className: 'docx-preview-wrapper',
+          className: 'docx', // fitToWidth and ProtocolDocxPage.css count on it
           inWrapper: true,
           ignoreWidth: true, // Allow width to be responsive
           ignoreHeight: false,
@@ -127,22 +182,7 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
 
         if (cancelled) return;
 
-        // Post-process: disable script links and add security attributes to external links
-        const links = container.querySelectorAll<HTMLAnchorElement>('a[href]');
-        links.forEach((link) => {
-          // `protocol` is the scheme as the browser parsed it, so odd case or
-          // embedded whitespace in the raw href can't hide it.
-          if (SCRIPT_LINK_PROTOCOLS.includes(link.protocol)) {
-            link.removeAttribute('href');
-            return;
-          }
-
-          const href = link.getAttribute('href');
-          if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
-            link.setAttribute('target', '_blank');
-            link.setAttribute('rel', 'noopener noreferrer');
-          }
-        });
+        checkLinks(page);
 
         // Fit the rendered page(s) to the current viewport width.
         // Use rAF to ensure layout is complete before measurement.
@@ -163,25 +203,17 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
     renderDocument();
 
     if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
-        try {
-          applyFitToWidth();
-        } catch (err) {
-          console.warn('DOCX resize failed:', err);
-        }
-      });
-      resizeObserver.observe(container);
+      resizeObserver = new ResizeObserver(applyFitToWidth);
+      resizeObserver.observe(frame);
     }
 
     return () => {
       cancelled = true;
       if (rafId != null) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
+      page.removeEventListener('keydown', passOnEscape);
     };
-    // `containerKey` is derived from `blob` and forces a fresh container element.
-    // Including it makes the dependency relationship explicit and avoids subtle
-    // mismatch between the rendered container node and the effect lifecycle.
-  }, [blob, containerKey]);
+  }, [blob, frame]);
 
   if (error) {
     return (
@@ -199,15 +231,17 @@ const ProtocolDocxViewer: React.FC<ProtocolDocxViewerProps> = ({ blob, fileName 
           <p>Converting document...</p>
         </div>
       )}
-      <div 
+      <iframe
         key={containerKey}
-        ref={containerRef} 
         className="protocol-docx-content"
+        sandbox={SANDBOX}
+        srcDoc={EMPTY_PAGE}
+        onLoad={(e) => setFrame(e.currentTarget)}
         role="document"
+        title={fileName || 'Protocol document content'}
         aria-label={fileName || 'Protocol document content'}
         style={{ display: loading ? 'none' : 'block' }}
-        // The document's own CSS can undo `display: none`; `inert` keeps its links
-        // unclickable until they have been checked.
+        // Its links can't be clicked until they have been checked.
         inert={loading}
       />
     </div>
