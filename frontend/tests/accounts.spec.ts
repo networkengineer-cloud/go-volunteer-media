@@ -5,7 +5,7 @@ import { test, expect, openAs } from './helpers/data';
  * Accounts in today's look, against the real API: an admin gives somebody one, and passwords.
  *
  * What the form checks is in UsersPage.test.tsx, and what becomes of an invitation in
- * invitation_test.go (this stack sends no email). The new look's is in new-look-users.
+ * setup_password_test.go (this stack sends no email). The new look's is in new-look-users.
  */
 
 test('an admin adds somebody with a password, who signs in with it', async ({ page, data }) => {
