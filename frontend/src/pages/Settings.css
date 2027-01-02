@@ -228,7 +228,7 @@
 }
 
 .success {
-  color: var(--success-600);
+  color: var(--success-text);
   background: rgba(16, 185, 129, 0.1);
   border: 1px solid var(--success);
   padding: 0.875rem;

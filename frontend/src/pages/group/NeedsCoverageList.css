@@ -166,7 +166,7 @@
 }
 
 .needs-coverage-list__priority-badge {
-  color: var(--warning-600, #d97706);
+  color: var(--warning-contrast);
   font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;

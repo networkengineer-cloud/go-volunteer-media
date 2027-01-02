@@ -93,7 +93,7 @@
 }
 
 .toast--error .toast__icon {
-  color: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .toast--warning {

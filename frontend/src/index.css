@@ -17,6 +17,7 @@
   --purple: #7B68A6; /* For badges, status indicators */
   --purple-600: #6B5896;
   --purple-contrast: #ffffff;
+  --purple-text: #6b5896; /* on a surface */
 
   /* Navy/Dark Blue */
   --navy: #1E3A5F; /* Headers, navigation, professional text */
@@ -30,8 +31,11 @@
   --warning-600: #d97706;
   --danger: #ef4444; /* Red */
   --danger-600: #dc2626;
+  --danger-fill: #dc2626; /* behind white text, such as on buttons: on --danger it is under 4.5:1 */
+  --danger-fill-600: #b91c1c;
   --info: #3b82f6; /* Blue */
   --info-600: #2563eb;
+  --info-text: #1d4ed8; /* on a surface */
 
   /* Warning "pill" badge treatment (background/border tint over --warning) -
      shared by the schedule tab's priority badge and the activity feed's
@@ -57,7 +61,7 @@
   /* Text Colors */
   --text-primary: #1f2937;
   --text-secondary: #6b7280;
-  --text-tertiary: #9ca3af;
+  --text-tertiary: #6b7280; /* as light as text can be and still be read */
 
   /* Links */
   --link: var(--brand);
@@ -131,7 +135,7 @@
   --input-border: #d1d5db;
 
   /* Semantic Contrast Colors */
-  --danger-contrast: #991b1b;
+  --danger-contrast: #991b1b; /* red text on a surface; --danger is for icons and borders */
 
   /* Status message banner colors */
   --success-bg: #d1fae5;
@@ -140,7 +144,7 @@
   --danger-bg: #fee2e2;
   --danger-text: #7f1d1d;
   --danger-border: #f87171;
-  --warning-contrast: #b45309; /* amber that can be read on a surface; --warning is for fills */
+  --warning-contrast: #92400e; /* amber that can be read on a surface; --warning is for fills */
 
   /* Teal accent */
   --teal: #0d9488;
@@ -165,6 +169,7 @@
   --purple: #8F7BB8; /* Lighter purple for dark mode */
   --purple-600: #7B68A6;
   --purple-contrast: #ffffff;
+  --purple-text: #c4b5fd;
 
   /* Navy/Dark Blue - lighter for dark mode */
   --navy: #3B5A87;
@@ -180,6 +185,7 @@
   --danger-600: #dc2626;
   --info: #3b82f6;
   --info-600: #2563eb;
+  --info-text: #93c5fd;
 
   /* Neutral Grays */
   --bg: #0b1114;
@@ -222,7 +228,7 @@
   --success-text: #10b981;
   --success-border: #059669;
   --danger-bg: rgba(239, 68, 68, 0.15);
-  --danger-text: #ef4444;
+  --danger-text: #fca5a5;
   --danger-border: #dc2626;
   --warning-contrast: #f59e0b;
 
@@ -351,30 +357,25 @@ a:focus-visible {
 
 .quarantine-approval-none {
   background: rgba(156, 163, 175, 0.2);
-  color: var(--neutral-500);
+  color: var(--neutral-600);
 }
 
 .quarantine-approval-requested {
   background: rgba(234, 179, 8, 0.2);
-  color: #b45309;
+  color: #92400e;
 }
 
 .quarantine-approval-granted {
   background: rgba(34, 197, 94, 0.2);
-  color: #16a34a;
-}
-
-[data-theme='dark'] .quarantine-approval-none {
-  background: rgba(156, 163, 175, 0.15);
-  color: var(--neutral-400);
+  color: var(--success-text);
 }
 
 [data-theme='dark'] .quarantine-approval-requested {
-  background: rgba(234, 179, 8, 0.25);
+  background: rgba(234, 179, 8, 0.15);
   color: #fbbf24;
 }
 
 [data-theme='dark'] .quarantine-approval-granted {
-  background: rgba(34, 197, 94, 0.25);
+  background: rgba(34, 197, 94, 0.15);
   color: #4ade80;
 }

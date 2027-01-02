@@ -43,7 +43,7 @@
 
 .breadcrumb-link:hover {
   background: rgba(14, 108, 85, 0.1);
-  color: var(--brand-600, #0a5443);
+  color: var(--link-hover);
 }
 
 .breadcrumb-link:focus {
@@ -187,7 +187,7 @@
 
 .status.under_behavior_mod {
   background: color-mix(in srgb, var(--purple) 20%, transparent);
-  color: var(--purple-600);
+  color: var(--purple-text);
 }
 
 .status.archived {
@@ -318,7 +318,7 @@
 .btn-export {
   padding: 0.6rem 1.2rem;
   background: var(--warning);
-  color: white;
+  color: var(--accent-contrast);
   border: none;
   border-radius: 6px;
   font-weight: 500;
@@ -346,6 +346,7 @@
 
 .btn-view-gallery:hover {
   background: var(--brand-600);
+  color: white;
 }
 
 /* Comments Controls Section */
@@ -776,7 +777,7 @@
 }
 
 .comment-author--link:hover {
-  color: var(--brand-600, #0a5443);
+  color: var(--link-hover);
   text-decoration: underline;
 }
 
@@ -1098,7 +1099,7 @@
 }
 
 .quarantine-notice {
-  color: var(--danger);
+  color: var(--danger-contrast);
   font-size: 1rem;
   margin: 0 0 0.5rem 0;
 }
@@ -1354,7 +1355,7 @@
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
-  background: var(--danger);
+  background: var(--danger-fill);
   color: white;
   padding: 0.35rem 0.85rem;
   border-radius: 6px;

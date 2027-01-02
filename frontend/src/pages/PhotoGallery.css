@@ -367,7 +367,7 @@
 
 .btn-danger {
   padding: 0.6rem 1.2rem;
-  background: var(--danger);
+  background: var(--danger-fill);
   color: white;
   border: none;
   border-radius: 6px;
@@ -377,7 +377,7 @@
 }
 
 .btn-danger:hover {
-  background: var(--danger-600);
+  background: var(--danger-fill-600);
 }
 
 .btn-secondary {
@@ -916,7 +916,7 @@
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
-  background: var(--danger);
+  background: var(--danger-fill);
   color: white;
   padding: 0.35rem 0.85rem;
   border-radius: 6px;

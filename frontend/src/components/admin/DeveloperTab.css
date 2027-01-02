@@ -38,8 +38,8 @@
 }
 
 .dev-only-badge {
-  background: var(--warning-color);
-  color: white;
+  background: var(--warning);
+  color: var(--accent-contrast);
   padding: 0.25rem 0.75rem;
   border-radius: 4px;
   font-size: 0.75rem;
@@ -122,13 +122,13 @@
 }
 
 .danger-button {
-  background: var(--danger, #ef4444);
+  background: var(--danger-fill);
   color: white;
   border: none;
 }
 
 .danger-button:hover:not(:disabled) {
-  background: var(--danger-600, #dc2626);
+  background: var(--danger-fill-600);
   transform: translateY(-1px);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
@@ -145,7 +145,7 @@
 
 .modal-overlay .modal-content h2 {
   margin-bottom: 1rem;
-  color: var(--danger, #ef4444);
+  color: var(--danger-contrast);
 }
 
 .modal-warning {
@@ -158,7 +158,7 @@
 
 .modal-warning p {
   margin: 0;
-  color: var(--danger, #ef4444);
+  color: var(--danger-contrast);
 }
 
 .modal-warning strong {

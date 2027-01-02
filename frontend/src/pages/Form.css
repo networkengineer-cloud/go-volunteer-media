@@ -113,7 +113,7 @@
 
 .btn-danger {
   padding: 0.875rem 1.75rem;
-  background: var(--danger);
+  background: var(--danger-fill);
   color: white;
   border: none;
   border-radius: 8px;
@@ -125,7 +125,7 @@
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: var(--danger-600);
+  background: var(--danger-fill-600);
   transform: translateY(-1px);
   box-shadow: 0 4px 8px rgba(239, 68, 68, 0.3);
 }

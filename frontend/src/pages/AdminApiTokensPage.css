@@ -85,18 +85,18 @@
 }
 
 .btn-text.btn-danger {
-  color: #f87171;
+  color: var(--danger-contrast);
 }
 
 .btn-text.btn-danger:hover {
-  color: var(--danger);
+  color: var(--danger-contrast);
   background: rgba(239, 68, 68, 0.1);
 }
 
 /* Error Message */
 .error-message {
   background: rgba(239, 68, 68, 0.1);
-  color: var(--danger-600);
+  color: var(--danger-contrast);
   border: 1px solid rgba(239, 68, 68, 0.3);
   padding: 1rem;
   border-radius: 8px;
@@ -105,7 +105,7 @@
 
 [data-theme='dark'] .error-message {
   background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  color: var(--danger-contrast);
 }
 
 /* Token Management Specific Styles */

@@ -174,7 +174,7 @@
 }
 
 .btn-text:hover {
-  color: var(--brand-600);
+  color: var(--link-hover);
   text-decoration: underline;
 }
 
@@ -502,7 +502,7 @@
 
 .status-badge.status-under_behavior_mod {
   background: color-mix(in srgb, var(--purple) 20%, transparent);
-  color: var(--purple-600);
+  color: var(--purple-text);
 }
 
 .status-badge.status-archived {
@@ -605,7 +605,7 @@
 }
 
 .info-value.quarantine-date {
-  color: var(--danger);
+  color: var(--danger-contrast);
   font-weight: 600;
 }
 
@@ -711,7 +711,7 @@
 }
 
 .table-link:hover {
-  color: var(--brand-600);
+  color: var(--link-hover);
   text-decoration: underline;
 }
 
@@ -884,7 +884,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--success-600);
+  color: var(--success-text);
   font-weight: 600;
   margin-bottom: 0.75rem;
 }
@@ -900,7 +900,7 @@
 }
 
 .result-warnings strong {
-  color: var(--warning);
+  color: var(--warning-contrast);
   display: block;
   margin-bottom: 0.5rem;
 }

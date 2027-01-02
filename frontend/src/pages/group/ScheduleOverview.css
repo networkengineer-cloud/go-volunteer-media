@@ -249,7 +249,7 @@
 
 .schedule-overview__tag {
   font-size: 0.75rem;
-  color: var(--warning);
+  color: var(--warning-contrast);
 }
 
 /* Qualified with the popover ancestor (rather than the bare

@@ -115,7 +115,7 @@
 }
 
 .session-time-sep {
-  color: var(--neutral-400, #9ca3af);
+  color: var(--text-tertiary);
   margin: 0 0.125rem;
 }
 

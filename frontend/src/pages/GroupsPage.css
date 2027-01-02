@@ -40,7 +40,7 @@
 .search-box {
   position: relative;
   flex: 1;
-  min-width: 250px;
+  min-width: min(250px, 100%);
   display: flex;
   align-items: center;
 }
@@ -159,7 +159,7 @@
 
 .groups-table th {
   background: var(--neutral-100);
-  color: var(--brand);
+  color: var(--neutral-700);
   font-weight: 600;
 }
 
@@ -183,7 +183,7 @@
 }
 
 .group-name-link:hover {
-  color: var(--brand-600);
+  color: var(--link-hover);
   border-bottom-color: var(--brand-600);
 }
 
@@ -231,7 +231,7 @@
   background: var(--neutral-100);
   border-radius: 0.5rem;
   font-size: 0.75rem;
-  color: var(--text-secondary);
+  color: var(--neutral-600);
   text-align: center;
   padding: 0.25rem;
 }
@@ -283,13 +283,13 @@
 }
 
 .group-action-btn.danger {
-  background: var(--danger);
-  border-color: var(--danger);
+  background: var(--danger-fill);
+  border-color: var(--danger-fill);
 }
 
 .group-action-btn.danger:hover {
-  background: var(--danger-600);
-  border-color: var(--danger-600);
+  background: var(--danger-fill-600);
+  border-color: var(--danger-fill-600);
 }
 
 .group-action-btn:disabled {
@@ -310,7 +310,7 @@
 }
 
 .groups-error {
-  color: var(--danger);
+  color: var(--danger-contrast);
   background: #fef2f2;
   border: 1px solid #fecaca;
   border-radius: 0.5rem;
@@ -398,7 +398,7 @@
 }
 
 .form-group .required {
-  color: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .form-group input,
@@ -614,6 +614,6 @@
 }
 
 .no-activity {
-  color: var(--neutral-400);
+  color: var(--text-tertiary);
   font-size: 0.875rem;
 }

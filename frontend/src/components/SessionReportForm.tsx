@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import type { AnimalComment, CommentTag, SessionMetadata } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { FIELD_LIMITS, getCurrentTime, useSessionForm } from '../hooks/useSessionForm';
+import { filledTag } from '../utils/tagColor';
 import './SessionReportForm.css';
 
 interface SessionReportFormProps {
@@ -709,7 +710,7 @@ const OnePersonsForm: React.FC<SessionReportFormProps> = ({
                       }}
                       disabled={submitting}
                     />
-                    <span className="tag-badge" style={{ backgroundColor: tag.color }}>
+                    <span className="tag-badge" style={filledTag(tag.color)}>
                       {tag.name}
                     </span>
                   </label>
@@ -723,7 +724,7 @@ const OnePersonsForm: React.FC<SessionReportFormProps> = ({
               {manuallySelectedTags.map(tagId => {
                 const tag = availableTags.find(t => t.id === tagId);
                 return tag ? (
-                  <span key={tagId} className="tag-badge" style={{ backgroundColor: tag.color }}>
+                  <span key={tagId} className="tag-badge" style={filledTag(tag.color)}>
                     {tag.name}
                     <button
                       type="button"

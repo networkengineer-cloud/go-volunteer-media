@@ -33,7 +33,7 @@
   align-items: center;
   justify-content: center;
   height: 300px;
-  color: var(--danger);
+  color: var(--danger-contrast);
   padding: 2rem;
   text-align: center;
 }

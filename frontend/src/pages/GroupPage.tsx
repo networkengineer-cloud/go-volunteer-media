@@ -33,6 +33,7 @@ import HomePage from '../components/newlook/home/HomePage';
 import SchedulePage from '../components/newlook/schedule/SchedulePage';
 import MorePage from '../components/newlook/MorePage';
 import ScheduleTab from './group/ScheduleTab';
+import { filledTag } from '../utils/tagColor';
 import './GroupPage.css';
 
 type FilterType = 'all' | 'comments' | 'announcements' | 'coverage_requests';
@@ -1164,7 +1165,7 @@ const GroupPage: React.FC = () => {
                   {activity.tags && activity.tags.length > 0 && (
                     <div className="activity-tags">
                       {activity.tags.map((tag) => (
-                        <span key={tag.id} className="tag-badge" style={{ backgroundColor: tag.color }}>
+                        <span key={tag.id} className="tag-badge" style={filledTag(tag.color)}>
                           🏷️ {tag.name}
                         </span>
                       ))}
@@ -1416,7 +1417,7 @@ const GroupPage: React.FC = () => {
                                 className="animal-tag"
                                 style={{
                                   backgroundColor: `${tag.color}15`,
-                                  color: tag.color,
+                                  color: 'var(--text-primary)',
                                   borderColor: tag.color
                                 }}
                                 title={tag.name}
@@ -1517,7 +1518,7 @@ const GroupPage: React.FC = () => {
                     <span
                       key={tag.id}
                       className="skill-tag"
-                      style={{ backgroundColor: tag.color }}
+                      style={filledTag(tag.color)}
                     >
                       {tag.name}
                       <button
@@ -1597,7 +1598,7 @@ const GroupPage: React.FC = () => {
                               <span
                                 key={tag.id}
                                 className="skill-tag skill-tag--small"
-                                style={{ backgroundColor: tag.color }}
+                                style={filledTag(tag.color)}
                               >
                                 {tag.name}
                               </span>
@@ -1617,8 +1618,8 @@ const GroupPage: React.FC = () => {
                                     className={`skill-tag-option ${selected ? 'skill-tag-option--selected' : ''}`}
                                     onClick={() => setPendingTagIds(ids => selected ? ids.filter(i => i !== tag.id) : [...ids, tag.id])}
                                     style={{
-                                      backgroundColor: selected ? tag.color : undefined,
                                       borderColor: tag.color,
+                                      ...(selected && filledTag(tag.color)),
                                     }}
                                   >
                                     {tag.name}
