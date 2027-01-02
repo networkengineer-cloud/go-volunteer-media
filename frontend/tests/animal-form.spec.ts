@@ -1,5 +1,6 @@
 import { testUsers } from './helpers/auth';
 import { test, expect, openAs } from './helpers/data';
+import { picture } from './helpers/picture';
 
 /**
  * Editing an animal in today's look, against the real API. More of the form is in
@@ -66,4 +67,51 @@ test('an animal that came back from Archived is on the list again, marked as ret
   await expect(card.getByText('Returned', { exact: true })).toBeVisible();
   await expect(card.getByText('1 of 2')).toBeVisible();
   await expect(page.getByRole('link', { name: `View ${namesake.name}`, exact: true }).getByText('2 of 2')).toBeVisible();
+});
+
+test('a photo is added, and another kind of file is refused', async ({ page, data }) => {
+  const animal = await data.animal();
+  const path = `/groups/${data.modsquad}/animals/${animal.id}`;
+  await openAs(page, testUsers.groupAdmin, path);
+  await expect(page.getByLabel(/^name/i)).toHaveValue(animal.name);
+  const file = page.getByLabel('Upload animal image');
+  const editor = page.getByRole('button', { name: 'Save & Upload' });
+
+  await file.setInputFiles({ name: 'rex.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await expect(page.getByText('Please select an image file (JPG, PNG, or GIF)')).toBeVisible();
+  await expect(editor).toBeHidden();
+
+  await file.setInputFiles({ name: 'rex.png', mimeType: 'image/png', buffer: await picture(page, 'tan') });
+  await editor.click();
+  const preview = page.getByRole('img', { name: 'Current profile picture' });
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  const url = await preview.getAttribute('src');
+  await page.getByRole('button', { name: 'Update Animal' }).click();
+  await expect(page).toHaveURL(new RegExp(`/groups/${data.modsquad}$`));
+  expect((await data.asAdmin('GET', path)).image_url).toBe(url);
+});
+
+test('a new status that couldn\'t be saved stays in the form, to save it again', async ({ page, data }) => {
+  const animal = await data.animal({ status: 'archived' });
+  const path = `/groups/${data.modsquad}/animals/${animal.id}`;
+  await openAs(page, testUsers.groupAdmin, path);
+  await expect(page.getByLabel(/^name/i)).toHaveValue(animal.name);
+  await page.locator('#status').selectOption('available');
+  await page.getByRole('dialog', { name: 'Confirm Status Change' }).getByRole('button', { name: 'Confirm Change' }).click();
+
+  let refused = 0;
+  await page.route(`**/api${path}`, (route) => {
+    if (route.request().method() !== 'PUT' || refused) return route.fallback();
+    refused += 1;
+    return route.fulfill({ status: 500, json: { error: 'The server is busy' } });
+  });
+  const update = page.getByRole('button', { name: 'Update Animal' });
+  await update.click();
+  await expect(page.getByText('The server is busy')).toBeVisible();
+  await expect(page.locator('#status')).toHaveValue('available');
+  expect((await data.asAdmin('GET', path)).status).toBe('archived');
+
+  await update.click();
+  await expect(page).toHaveURL(new RegExp(`/groups/${data.modsquad}$`));
+  expect((await data.asAdmin('GET', path)).status).toBe('available');
 });

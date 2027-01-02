@@ -1,14 +1,13 @@
 import { type Locator, type Page } from '@playwright/test';
 import { testUsers } from './helpers/auth';
-import { contrast } from './helpers/contrast';
+import { contrast, READABLE } from './helpers/contrast';
 import { test, expect, openAs } from './helpers/data';
 
 /**
- * Text that can be read in today's look, in both themes. Every stylesheet is global, so a
+ * Dialogs, forms and other single texts that can be read in today's look, in both themes:
+ * whole pages are in readable-text. Every stylesheet is global, so a
  * rule for one page can spoil the colors of another.
  */
-
-const READABLE = 4.5;
 
 for (const theme of ['light', 'dark']) {
   test.describe(`in the ${theme} theme`, () => {

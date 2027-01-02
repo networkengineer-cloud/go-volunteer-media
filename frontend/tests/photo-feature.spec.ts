@@ -71,3 +71,12 @@ test('an admin deletes a photo', async ({ page, data }) => {
   await expect(page.getByText('No media has been shared')).toBeVisible();
   expect(await data.asAdmin('GET', `${path}/images`)).toEqual([]);
 });
+
+test('a file that is no photo or video is refused', async ({ page, data }) => {
+  const animal = await data.animal();
+  await openAs(page, await data.person(), `/groups/${data.modsquad}/animals/${animal.id}/photos`);
+  await expect(page.getByText('0 photos, 0 videos')).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await expect(page.getByText('Please select a photo or a video')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save & Upload' })).toBeHidden();
+});

@@ -94,7 +94,8 @@ for (const [path, heading] of Object.entries({
   '/admin/animal-tags': 'Tag Management',
   '/users': 'Manage Users',
 })) {
-  test(`${path} is not wider than the screen`, async ({ page }) => {
+  test(`${path} is not wider than the screen`, async ({ page, data }) => {
+    await data.person([(await data.group()).id]); // a group with a long name, and someone in it
     await openAs(page, testUsers.admin, path);
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
     await expect(page.locator('[class*="skeleton"]')).toHaveCount(0);
