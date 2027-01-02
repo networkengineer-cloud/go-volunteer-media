@@ -1,116 +1,73 @@
-import { test, expect } from '@playwright/test';
+import { testUsers } from './helpers/auth';
+import { test, expect, openAs } from './helpers/data';
+import { picture } from './helpers/picture';
 
-test.describe('Photo Features', () => {
-  test.describe('Image Preview in Animal Form', () => {
-    test('should show image preview when URL is provided', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // Check that the page loaded
-      await expect(page.locator('body')).toBeVisible();
-      
-      // Note: This test requires authentication, so it will be limited
-      // In a real test environment, we would log in first
-      console.log('Image preview test - would require full app setup with authentication');
-    });
+/**
+ * An animal's photos in today's look, against the real API. Choosing the main one is in
+ * volunteer-profile-picture, and the new look's photos are in new-look-photos.
+ */
 
-    test('should display preview after image upload', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // This would require:
-      // 1. Login
-      // 2. Navigate to animal form
-      // 3. Upload an image
-      // 4. Verify preview is shown
-      console.log('Image upload preview test - would require full app setup with authentication');
+test('a volunteer adds a photo, and looks through them with the keyboard', async ({ page, data }) => {
+  const animal = await data.animal();
+  const path = `/groups/${data.modsquad}/animals/${animal.id}`;
+  for (const color of ['tan', 'teal']) {
+    await data.asAdmin('POST', `${path}/images`, {
+      multipart: { image: { name: `${color}.png`, mimeType: 'image/png', buffer: await picture(page, color) }, caption: `The ${color} one` },
     });
-  });
+  }
+  await openAs(page, await data.person(), `${path}/view`);
+  await page.getByRole('link', { name: 'Photo Gallery' }).click();
+  await expect(page).toHaveURL(new RegExp(`${path}/photos$`));
+  await expect(page.getByText('2 photos, 0 videos')).toBeVisible();
 
-  test.describe('Photo Gallery', () => {
-    test('should navigate to photo gallery from animal detail page', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // This would require:
-      // 1. Login
-      // 2. Navigate to animal detail
-      // 3. Click "View All Photos" button
-      // 4. Verify gallery page loads
-      console.log('Photo gallery navigation test - would require full app setup with authentication');
-    });
+  await page.locator('input[type="file"]').setInputFiles({ name: 'mine.png', mimeType: 'image/png', buffer: await picture(page, 'plum') });
+  await page.getByRole('button', { name: 'Save & Upload' }).click();
+  await expect(page.locator('.image-preview img')).toBeVisible();
+  await page.getByPlaceholder('Add a caption for this photo...').fill('My own');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await expect(page.getByText('3 photos, 0 videos')).toBeVisible();
 
-    test('should display photos in grid layout', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // Verify photo gallery displays photos correctly
-      console.log('Photo gallery grid test - would require full app setup with authentication and test data');
-    });
+  const cards = page.locator('.photo-card');
+  const captions = await cards.locator('.photo-caption').allTextContents();
+  expect([...captions].sort()).toEqual(['My own', 'The tan one', 'The teal one']);
+  for (const photo of await cards.getByRole('img').all()) {
+    await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  }
 
-    test('should open lightbox when photo is clicked', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // This would require:
-      // 1. Navigate to photo gallery
-      // 2. Click on a photo
-      // 3. Verify lightbox opens
-      // 4. Verify navigation arrows work
-      console.log('Lightbox test - would require full app setup with authentication and test data');
-    });
+  const lightbox = page.locator('.lightbox');
+  const expectPhoto = async (index: number) => {
+    await expect(lightbox.locator('.lightbox-caption')).toHaveText(captions[index]);
+    await expect(lightbox.getByText(`${index + 1} / 3`)).toBeVisible();
+  };
+  await cards.first().click();
+  await expectPhoto(0);
+  for (const [key, index] of [['ArrowRight', 1], ['ArrowRight', 2], ['ArrowRight', 0], ['ArrowLeft', 2]] as const) {
+    await page.keyboard.press(key);
+    await expectPhoto(index);
+  }
+  await page.keyboard.press('Escape');
+  await expect(lightbox).toBeHidden();
 
-    test('should navigate photos with keyboard arrows in lightbox', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // This would require:
-      // 1. Open lightbox
-      // 2. Press right arrow
-      // 3. Verify next photo shows
-      // 4. Press left arrow
-      // 5. Verify previous photo shows
-      console.log('Keyboard navigation test - would require full app setup with authentication and test data');
-    });
-
-    test('should close lightbox with escape key', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // This would require:
-      // 1. Open lightbox
-      // 2. Press escape key
-      // 3. Verify lightbox closes
-      console.log('Escape key test - would require full app setup with authentication and test data');
-    });
-  });
-
-  test.describe('Photo Upload', () => {
-    test('should upload photo successfully', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // This would require:
-      // 1. Login
-      // 2. Navigate to animal form
-      // 3. Select a file
-      // 4. Upload it
-      // 5. Verify success message
-      console.log('Photo upload test - would require full app setup with authentication');
-    });
-
-    test('should show error for invalid file type', async ({ page }) => {
-      await page.goto('http://localhost:5173');
-      
-      // This would require:
-      // 1. Login
-      // 2. Navigate to animal form
-      // 3. Try to upload invalid file type
-      // 4. Verify error message
-      console.log('Invalid file type test - would require full app setup with authentication');
-    });
-  });
+  // Only their own can be deleted.
+  const remove = lightbox.getByRole('button', { name: 'Delete Photo' });
+  await cards.filter({ hasText: 'The tan one' }).click();
+  await expect(lightbox).toBeVisible();
+  await expect(remove).toBeHidden();
+  await page.keyboard.press('Escape');
+  await cards.filter({ hasText: 'My own' }).click();
+  await expect(remove).toBeVisible();
 });
 
-// Basic visual test that we can run without backend
-test.describe('Visual Tests', () => {
-  test('homepage should load', async ({ page }) => {
-    await page.goto('http://localhost:5173');
-    await expect(page.locator('body')).toBeVisible();
-    
-    // Take a screenshot for visual verification
-    await page.screenshot({ path: 'test-results/homepage.png', fullPage: true });
+test('an admin deletes a photo', async ({ page, data }) => {
+  const animal = await data.animal();
+  const path = `/groups/${data.modsquad}/animals/${animal.id}`;
+  await data.asAdmin('POST', `${path}/images`, {
+    multipart: { image: { name: 'tan.png', mimeType: 'image/png', buffer: await picture(page, 'tan') }, caption: 'The tan one' },
   });
+  await openAs(page, testUsers.admin, `${path}/photos`);
+  await page.locator('.photo-card', { hasText: 'The tan one' }).click();
+  await page.getByRole('button', { name: 'Delete Photo' }).click();
+  await page.getByRole('dialog', { name: 'Delete Photo' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('No media has been shared')).toBeVisible();
+  expect(await data.asAdmin('GET', `${path}/images`)).toEqual([]);
 });

@@ -24,6 +24,7 @@
 
 .group-header-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1.5rem;
   margin-bottom: 0.75rem;
@@ -252,7 +253,7 @@
 
 .btn-view-full-feed {
   padding: 0.5rem 1rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-radius: 8px;
   font-size: 0.875rem;
@@ -292,7 +293,7 @@
 }
 
 .quick-actions-bar__button--primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   box-shadow: 0 2px 4px rgba(0, 163, 173, 0.2);
 }
@@ -407,7 +408,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.625rem 1.25rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   text-decoration: none;
   border-radius: 8px;
@@ -451,6 +452,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  max-width: 100%; /* a list is as wide as its longest option */
 }
 
 .filter-group label {
@@ -1006,7 +1008,7 @@
 }
 
 .quick-filter-btn.active {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
   color: white;
   box-shadow: var(--shadow-md);
@@ -1082,7 +1084,7 @@
   align-items: center;
   gap: 0.5rem;
   font-weight: 600;
-  color: var(--primary-color);
+  color: var(--brand);
   text-decoration: none;
   font-size: 1rem;
 }
@@ -1152,7 +1154,7 @@
   display: inline-block;
   padding: 0.25rem 0.75rem;
   border-radius: 12px;
-  background: var(--primary-color);
+  background: var(--brand-fill);
   color: white;
   font-size: 0.75rem;
   font-weight: 500;
@@ -1234,7 +1236,7 @@
   padding: 0;
   background: none;
   border: none;
-  color: var(--primary-color);
+  color: var(--brand);
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
@@ -1260,7 +1262,7 @@
 
 .btn-view-profile {
   padding: 0.5rem 1rem;
-  background: var(--primary-color);
+  background: var(--brand-fill);
   color: white;
   text-decoration: none;
   border-radius: 4px;
@@ -1270,7 +1272,7 @@
 }
 
 .btn-view-profile:hover {
-  background: var(--primary-hover);
+  background: var(--brand-600);
 }
 
 .load-more-container {
@@ -1284,7 +1286,7 @@
 
 .btn-load-more {
   padding: 0.75rem 2rem;
-  background: var(--primary-color);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 4px;
@@ -1295,7 +1297,7 @@
 }
 
 .btn-load-more:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--brand-600);
 }
 
 .btn-load-more:disabled {
@@ -1338,7 +1340,7 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   display: flex;
   align-items: center;
@@ -1424,7 +1426,7 @@
 }
 
 .member-card .btn-view-profile:hover {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
@@ -1595,6 +1597,8 @@
 
 .documents-section-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-lg);
@@ -1700,7 +1704,7 @@
   flex: 1;
   text-align: center;
   padding: 0.3rem 0;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: var(--brand-contrast);
   border: none;
   border-radius: var(--radius-md);

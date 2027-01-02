@@ -47,3 +47,23 @@ test('a bite quarantine is saved with what happened', async ({ page, data }) => 
   await page.goto(`/groups/${data.modsquad}/animals/${animal.id}/view`);
   await expect(page.getByText('Nipped a hand at the gate.').first()).toBeVisible();
 });
+
+test('an animal that came back from Archived is on the list again, marked as returned', async ({ page, data }) => {
+  const animal = await data.animal({ status: 'archived' });
+  const namesake = await data.animal({ name: animal.name.toUpperCase() });
+  await openAs(page, testUsers.groupAdmin, `/groups/${data.modsquad}/animals/${animal.id}`);
+  await expect(page.getByLabel(/^name/i)).toHaveValue(animal.name);
+  await expect(page.getByRole('alert').filter({ hasText: 'Name Collision Detected' })).toContainText(`(ID: ${namesake.id})`);
+
+  await page.getByLabel('Previously adopted & returned to shelter').check();
+  await page.locator('#status').selectOption('available');
+  await page.getByRole('dialog', { name: 'Confirm Status Change' }).getByRole('button', { name: 'Confirm Change' }).click();
+  await page.getByRole('button', { name: 'Update Animal' }).click();
+  await expect.poll(async () => (await data.asAdmin('GET', `/groups/${data.modsquad}/animals/${animal.id}`)).status).toBe('available');
+
+  await page.goto(`/groups/${data.modsquad}?view=animals`);
+  const card = page.getByRole('link', { name: `View ${animal.name}`, exact: true });
+  await expect(card.getByText('Returned', { exact: true })).toBeVisible();
+  await expect(card.getByText('1 of 2')).toBeVisible();
+  await expect(page.getByRole('link', { name: `View ${namesake.name}`, exact: true }).getByText('2 of 2')).toBeVisible();
+});

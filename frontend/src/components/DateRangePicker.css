@@ -126,7 +126,7 @@
 }
 
 .date-range-picker__day--selected {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: var(--brand-contrast);
   font-weight: 600;
 }

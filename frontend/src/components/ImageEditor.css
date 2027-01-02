@@ -147,7 +147,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--brand);
+  background: var(--brand-fill);
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
@@ -163,7 +163,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--brand);
+  background: var(--brand-fill);
   cursor: pointer;
   border: 2px solid white;
   transition: transform 0.15s, box-shadow 0.15s;
@@ -209,7 +209,7 @@
 }
 
 .rotation-shortcuts button:hover {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
   color: white;
   transform: translateY(-1px);
@@ -217,7 +217,7 @@
 }
 
 .rotation-shortcuts button.active {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
   color: white;
   font-weight: 700;
@@ -246,7 +246,7 @@
 }
 
 .aspect-ratio-buttons button:hover {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
   color: white;
   transform: translateY(-1px);
@@ -254,7 +254,7 @@
 }
 
 .aspect-ratio-buttons button.active {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
   color: white;
   font-weight: 700;
@@ -294,7 +294,7 @@
 }
 
 .image-editor-actions .btn-primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   border: none;
   color: white;
   box-shadow: 0 2px 4px rgba(14, 108, 85, 0.2);
@@ -373,7 +373,7 @@
 }
 
 [data-theme='dark'] .image-editor-actions .btn-primary {
-  background: var(--brand);
+  background: var(--brand-fill);
 }
 
 [data-theme='dark'] .image-editor-actions .btn-primary:hover:not(:disabled) {

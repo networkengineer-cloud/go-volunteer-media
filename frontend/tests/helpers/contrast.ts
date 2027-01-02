@@ -8,6 +8,7 @@ import { type Locator } from '@playwright/test';
 export async function contrast(element: Locator): Promise<number> {
   return element.evaluate(async (target) => {
     await Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
+    if (!target.isConnected) throw new Error('The page replaced the element while it was measured');
 
     type Color = [number, number, number, number];
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;

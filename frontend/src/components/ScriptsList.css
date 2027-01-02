@@ -20,7 +20,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.625rem 1.25rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   text-decoration: none;
   border-radius: 8px;
@@ -481,7 +481,7 @@
 
 .script-form .btn-primary {
   padding: 0.625rem 1.5rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 8px;

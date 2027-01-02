@@ -15,6 +15,7 @@ vi.mock('../api/client', () => ({
   animalsApi: {
     getAllForAdmin: vi.fn(),
     bulkUpdate: vi.fn(),
+    importCSV: vi.fn(),
   },
   groupsApi: {
     getAll: vi.fn(),
@@ -108,5 +109,82 @@ describe('BulkEditAnimalsPage', () => {
 
     await user.selectOptions(row.getByDisplayValue('Test Group'), '2');
     await waitFor(() => expect(animalsApi.bulkUpdate).toHaveBeenCalledWith([quarantinedAnimal.id], 2));
+  });
+
+  describe('many animals at once', () => {
+    const openTable = async () => {
+      vi.mocked(animalsApi.getAllForAdmin).mockResolvedValue({
+        data: [1, 2, 3].map((id) => ({ ...quarantinedAnimal, id, name: `Rex ${id}`, status: 'available' })),
+      } as AxiosResponse<Animal[]>);
+      vi.mocked(animalsApi.bulkUpdate).mockResolvedValue({ data: { message: 'All changed', count: 2 } } as AxiosResponse);
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Table view' }));
+      const select = (name: string) => user.click(within(screen.getByRole('row', { name: new RegExp(name) })).getByRole('checkbox'));
+      return { user, select };
+    };
+
+    it('changes the status of the selected ones only', async () => {
+      const { user, select } = await openTable();
+      await select('Rex 1');
+      await select('Rex 3');
+      expect(screen.getByText('2 animals selected')).toBeInTheDocument();
+      await user.selectOptions(screen.getByDisplayValue('Select Action'), 'Change Status');
+
+      await user.click(screen.getByRole('button', { name: 'Apply Changes' }));
+      expect(await screen.findByText('Please select a status')).toBeInTheDocument();
+      expect(animalsApi.bulkUpdate).not.toHaveBeenCalled();
+
+      await user.selectOptions(screen.getByDisplayValue('Select Status'), 'Foster');
+      await user.click(screen.getByRole('button', { name: 'Apply Changes' }));
+      expect(await screen.findByText('All changed')).toBeInTheDocument();
+      expect(animalsApi.bulkUpdate).toHaveBeenCalledExactlyOnceWith([1, 3], undefined, 'foster');
+      expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    });
+
+    it('moves all of them to another group', async () => {
+      const { user, select } = await openTable();
+      await select('Name'); // the header
+      expect(screen.getByText('3 animals selected')).toBeInTheDocument();
+      await user.selectOptions(screen.getByDisplayValue('Select Action'), 'Move to Group');
+      await user.selectOptions(screen.getByDisplayValue('Select Group'), 'Other Group');
+      await user.click(screen.getByRole('button', { name: 'Apply Changes' }));
+      await waitFor(() => expect(animalsApi.bulkUpdate).toHaveBeenCalledExactlyOnceWith([1, 2, 3], 2, undefined));
+    });
+  });
+
+  it('asks the server for the status, the group and the name of the filters', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(await screen.findByLabelText('Status'), 'foster');
+    await waitFor(() => expect(animalsApi.getAllForAdmin).toHaveBeenLastCalledWith('foster', undefined, undefined));
+    await user.selectOptions(await screen.findByLabelText('Group'), 'Other Group');
+    await waitFor(() => expect(animalsApi.getAllForAdmin).toHaveBeenLastCalledWith('foster', 2, undefined));
+    await user.type(await screen.findByLabelText('Search Name'), 'mi');
+    await waitFor(() => expect(animalsApi.getAllForAdmin).toHaveBeenLastCalledWith('foster', 2, 'mi'));
+    await user.click(await screen.findByRole('button', { name: 'Clear All' }));
+    await waitFor(() => expect(animalsApi.getAllForAdmin).toHaveBeenLastCalledWith(undefined, undefined, undefined));
+  });
+
+  it('imports a CSV file and says what was wrong with it', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const file = new File(['group_id,name'], 'animals.csv', { type: 'text/csv' });
+    await user.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    const dialog = async () => within(await screen.findByRole('dialog'));
+    expect((await dialog()).getByRole('button', { name: 'Import' })).toBeDisabled();
+    await user.upload((await dialog()).getByLabelText('Choose CSV file'), file);
+
+    vi.mocked(animalsApi.importCSV).mockRejectedValueOnce({ response: { data: { error: 'CSV needs a name column' } } });
+    await user.click((await dialog()).getByRole('button', { name: 'Import' }));
+    expect(await screen.findByText('CSV needs a name column')).toBeInTheDocument();
+
+    vi.mocked(animalsApi.importCSV).mockResolvedValueOnce({
+      data: { message: '2 animals added', count: 2, warnings: ['Line 4: invalid group_id'] },
+    } as AxiosResponse);
+    await user.click((await dialog()).getByRole('button', { name: 'Import' }));
+    expect(await screen.findByText('Line 4: invalid group_id')).toBeInTheDocument();
+    expect((await dialog()).getByText('2 animals added')).toBeInTheDocument();
+    expect(animalsApi.importCSV).toHaveBeenLastCalledWith(file);
   });
 });

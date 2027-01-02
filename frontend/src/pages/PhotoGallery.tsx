@@ -74,6 +74,8 @@ const TodaysPhotoGallery: React.FC = () => {
 
   const handleDeleteImage = (imageId: number) => {
     if (!groupId || !id) return;
+    // The dialog would open behind the lightbox, as in handleDeleteVideo.
+    closeLightbox();
     openConfirmDialog(
       'Delete Photo',
       'Are you sure you want to delete this photo?',
@@ -82,7 +84,6 @@ const TodaysPhotoGallery: React.FC = () => {
           await animalsApi.deleteImage(Number(groupId), Number(id), imageId);
           showToast('Photo deleted successfully', 'success');
           await loadData(Number(groupId), Number(id));
-          closeLightbox();
         } catch (error) {
           console.error('Failed to delete image:', error);
           showToast('Failed to delete photo', 'error');

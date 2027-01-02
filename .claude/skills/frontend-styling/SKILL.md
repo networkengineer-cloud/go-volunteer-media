@@ -15,7 +15,7 @@ the PR before them:
 | #305 | #304 | `Login.css`'s unscoped `.btn-secondary { width: 100% }` still won |
 | #309 | #308 | `[data-theme='dark']` overrides used `--neutral-900/-800`, which invert |
 | #313 | #312 | `UsersPage.css`'s `[data-theme='dark'] .btn-secondary` outranked the new rule |
-| #314 | #312 | Used `--accent` (gold) for a CTA; the app's CTA color is `--brand` |
+| #314 | #312 | Used `--accent` (gold) for a CTA; the app's CTA color is the green |
 
 Every one is an instance of the same three facts below.
 
@@ -82,11 +82,13 @@ not darken the element — it makes it near-white. That was the #308 bug, and th
 something tokens genuinely can't express (a shadow, an image treatment), and say
 why in a comment.
 
-## Fact 3: `--brand` is the CTA color, not `--accent`
+## Fact 3: `--brand-fill` is the CTA color, not `--accent`
 
 ```css
---brand:   #006b54;  /* HAWS green — primary CTA fill, light */
---brand:   #00a87e;  /*              dark */
+--brand-fill: #006b54;  /* HAWS green — behind white text, light */
+--brand-fill: #008562;  /*              dark */
+--brand:   #006b54;  /* the same green as text, borders and icons, light */
+--brand:   #00a87e;  /*              dark: too light for white text on it */
 --accent:  #F2B705;  /* gold — badges and highlights, NOT button fills */
 ```
 
@@ -111,7 +113,7 @@ specific. The global offenders are two-class rules like
 ```css
 /* NeedsCoverageList.css — the #313 fix */
 .needs-coverage-list .needs-coverage-list__actions .needs-coverage-list__claim {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: var(--brand-contrast);
 }
 ```

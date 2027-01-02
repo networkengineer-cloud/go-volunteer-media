@@ -927,7 +927,7 @@ const TodaysUsers: React.FC = () => {
           </button>
           <button
             className="user-action-btn"
-            style={{background: showDeleted ? 'var(--brand, #0e6c55)' : undefined, color: showDeleted ? '#fff' : undefined}}
+            style={{background: showDeleted ? 'var(--brand-fill)' : undefined, color: showDeleted ? '#fff' : undefined}}
             onClick={() => {
               setShowDeleted(v => !v);
               setFilterLocked(false); // deleted accounts cannot be locked; clear the filter to avoid empty-list confusion

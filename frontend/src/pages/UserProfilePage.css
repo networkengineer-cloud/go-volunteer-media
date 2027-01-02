@@ -51,7 +51,7 @@
 .profile-avatar {
   width: 80px;
   height: 80px;
-  background: linear-gradient(135deg, var(--brand, #0e6c55) 0%, var(--brand-600, #0a5443) 100%);
+  background: linear-gradient(135deg, var(--brand-fill) 0%, var(--brand-600, #0a5443) 100%);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -83,7 +83,7 @@
   display: inline-flex;
   align-items: center;
   padding: 0.25rem 0.75rem;
-  background: var(--brand, #0e6c55);
+  background: var(--brand-fill);
   color: white;
   border-radius: 1rem;
   font-size: 0.75rem;
@@ -463,10 +463,6 @@
 [data-theme="dark"] .profile-email,
 [data-theme="dark"] .member-since {
   color: var(--text-tertiary);
-}
-
-[data-theme="dark"] .admin-badge {
-  background: var(--teal, #14b8a6);
 }
 
 [data-theme="dark"] .stat-card,

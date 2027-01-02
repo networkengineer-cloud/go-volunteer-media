@@ -11,6 +11,6 @@
 
 .protocol-viewer-error__reload {
   border-color: var(--brand);
-  background: var(--brand);
+  background: var(--brand-fill);
   color: var(--brand-contrast);
 }

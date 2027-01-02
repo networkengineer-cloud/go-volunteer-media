@@ -52,10 +52,7 @@ test.describe('User Creation Response Handling with Mocked Responses', () => {
     await page.fill('input[name="email"]', email);
     
     // Uncheck "Send setup email" to provide password directly
-    const setupEmailCheckbox = page.locator('input[name="send_setup_email"]');
-    if (await setupEmailCheckbox.isChecked()) {
-      await setupEmailCheckbox.click();
-    }
+    await page.locator('input[name="send_setup_email"]').uncheck();
     
     await expect(page.locator('input[name="password"]')).toBeVisible();
     await page.fill('input[name="password"]', 'SecurePassword123!');
@@ -106,10 +103,7 @@ test.describe('User Creation Response Handling with Mocked Responses', () => {
     await page.fill('input[name="email"]', email);
     
     // Ensure "Send setup email" is checked
-    const setupEmailCheckbox = page.locator('input[name="send_setup_email"]');
-    if (!await setupEmailCheckbox.isChecked()) {
-      await setupEmailCheckbox.click();
-    }
+    await page.locator('input[name="send_setup_email"]').check();
 
     // Password field should be hidden
     await expect(page.locator('input[name="password"]')).not.toBeVisible();
@@ -159,10 +153,7 @@ test.describe('User Creation Response Handling with Mocked Responses', () => {
     await page.fill('input[name="email"]', email);
     
     // Ensure "Send setup email" is checked
-    const setupEmailCheckbox = page.locator('input[name="send_setup_email"]');
-    if (!await setupEmailCheckbox.isChecked()) {
-      await setupEmailCheckbox.click();
-    }
+    await page.locator('input[name="send_setup_email"]').check();
 
     // Submit the form
     await page.click('button[type="submit"]:has-text("Create User")');
@@ -217,16 +208,12 @@ test.describe('User Creation Response Handling with Mocked Responses', () => {
     await page.fill('input[name="username"]', username);
     await page.fill('input[name="email"]', email);
     
-    const setupEmailCheckbox = page.locator('input[name="send_setup_email"]');
-    if (await setupEmailCheckbox.isChecked()) {
-      await setupEmailCheckbox.click();
-    }
+    await page.locator('input[name="send_setup_email"]').uncheck();
     
     await page.fill('input[name="password"]', 'SecurePassword123!');
     await page.click('button[type="submit"]:has-text("Create User")');
 
-    // Wait for response processing
-    await page.waitForTimeout(2000);
+    await expect(page.locator('.alert-success')).toBeVisible();
 
     // Verify no "d is not iterable" errors
     const hasIterableError = consoleErrors.some(err => err.includes('is not iterable')) ||

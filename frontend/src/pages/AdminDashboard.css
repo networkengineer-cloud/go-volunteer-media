@@ -2,7 +2,7 @@
   max-width: 1400px;
   margin: 0 auto;
   padding: 2rem 1.5rem 3rem 1.5rem;
-  background: var(--background, #f9fafb);
+  background: var(--bg);
   min-height: 100vh;
 }
 
@@ -180,7 +180,7 @@
 .user-avatar {
   width: 40px;
   height: 40px;
-  background: linear-gradient(135deg, var(--brand, #0e6c55) 0%, var(--brand-600, #0a5443) 100%);
+  background: linear-gradient(135deg, var(--brand-fill) 0%, var(--brand-600, #0a5443) 100%);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -205,7 +205,7 @@
 .admin-badge {
   display: inline-flex;
   padding: 0.125rem 0.5rem;
-  background: var(--brand, #0e6c55);
+  background: var(--brand-fill);
   color: white;
   border-radius: 0.25rem;
   font-size: 0.75rem;
@@ -408,10 +408,6 @@
 
 [data-theme="dark"] .user-avatar {
   background: linear-gradient(135deg, var(--teal, #14b8a6) 0%, var(--teal-600, #0d9488) 100%);
-}
-
-[data-theme="dark"] .admin-badge {
-  background: var(--teal, #14b8a6);
 }
 
 [data-theme="dark"] .stat-link {

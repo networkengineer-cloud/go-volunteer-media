@@ -1,12 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { loginAsAdmin, loginAsVolunteer, testUsers } from './helpers/auth';
+import { loginAsAdmin, loginAsVolunteer } from './helpers/auth';
 
 /**
  * Authentication E2E Tests
  *
- * Uses seeded demo accounts (see cmd/seed output):
- * - admin / demo1234
- * - terry / demo1234
+ * Uses the seeded demo accounts in helpers/auth.ts.
  */
 
 test.describe('Authentication', () => {
@@ -49,38 +47,21 @@ test.describe('Authentication', () => {
     expect(tokenBefore).toBeTruthy();
 
     await page.reload();
-    await page.waitForTimeout(500);
+    await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible();
 
     const tokenAfter = await page.evaluate(() => localStorage.getItem('token'));
     expect(tokenAfter).toBe(tokenBefore);
     expect(page.url()).not.toContain('/login');
   });
 
-  test('logout clears token (if logout control exists)', async ({ page }) => {
+  test('logout clears the token', async ({ page }) => {
     await loginAsVolunteer(page, { waitForUrl: /\/(dashboard|groups)/i });
-
-    const logoutSelectors = [
-      'button:has-text("Logout")',
-      'a:has-text("Logout")',
-      '[data-testid="logout"]',
-      '[aria-label*="logout" i]',
-    ];
-
-    let clicked = false;
-    for (const selector of logoutSelectors) {
-      const el = page.locator(selector).first();
-      if (await el.isVisible().catch(() => false)) {
-        await el.click();
-        clicked = true;
-        break;
-      }
-    }
-
-    if (!clicked) test.skip(true, 'Logout control not found');
+    await page.getByRole('button', { name: 'Logout' }).click();
 
     await expect(page).toHaveURL(/\/(login|$)/);
-    const token = await page.evaluate(() => localStorage.getItem('token'));
-    expect(token).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+    await page.goto('/settings');
+    await expect(page).toHaveURL(/\/login/);
   });
 });
 
@@ -93,6 +74,5 @@ test.describe('Authorization routing', () => {
   test('admin sees Users navigation', async ({ page }) => {
     await loginAsAdmin(page, { waitForUrl: /\/(dashboard|groups)/i });
     await expect(page.getByRole('link', { name: /^users$/i })).toBeVisible();
-    expect(testUsers.admin.username).toBe('admin');
   });
 });

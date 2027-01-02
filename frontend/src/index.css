@@ -3,6 +3,7 @@
 
   /* HAWS Brand Colors - matching hawspets.org official green */
   --brand: #006b54; /* HAWS official green */
+  --brand-fill: #006b54; /* behind white text, such as on buttons */
   --brand-600: #005443; /* Darker shade for hover states */
   --brand-contrast: #ffffff;
   --brand-rgb: 0, 107, 84; /* for rgba() usage */
@@ -150,6 +151,7 @@
 
   /* HAWS Brand Colors - lighter shade for dark mode visibility */
   --brand: #00a87e; /* Lighter green for dark mode */
+  --brand-fill: #008562; /* white on --brand would be 3:1; on this it is 4.6:1 */
   --brand-600: #006b54; /* HAWS official green */
   --brand-contrast: #ffffff;
   --brand-rgb: 0, 168, 126;

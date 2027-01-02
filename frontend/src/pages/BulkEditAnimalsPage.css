@@ -36,8 +36,13 @@
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   flex-shrink: 0;
+}
+
+.header-actions button {
+  width: auto; /* Login.css makes every .btn-secondary as wide as it can be */
 }
 
 .btn-icon {
@@ -290,7 +295,7 @@
 }
 
 .view-toggle button.active {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   box-shadow: 0 2px 4px rgba(14, 108, 85, 0.2);
 }
@@ -300,7 +305,7 @@
   position: sticky;
   top: 0;
   z-index: 100;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 100%);
+  background: linear-gradient(135deg, var(--brand-fill) 0%, var(--brand-600) 100%);
   border-radius: 12px;
   padding: 1rem 1.5rem;
   margin-bottom: 2rem;
@@ -407,7 +412,7 @@
 
 .bulk-action-buttons .btn-primary {
   background: white;
-  color: var(--brand);
+  color: var(--brand-fill);
 }
 
 .bulk-action-buttons .btn-primary:hover {
@@ -739,7 +744,7 @@
 
 /* Buttons */
 .btn-primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   padding: 0.625rem 1.25rem;
@@ -921,6 +926,10 @@
 
 /* Responsive Design */
 @media (max-width: 1024px) {
+  .bulk-edit-page .page-header {
+    flex-wrap: wrap;
+  }
+
   .stats-grid {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -1053,7 +1062,7 @@
 
 /* Dark Mode Specific Adjustments */
 [data-theme='dark'] .bulk-actions-bar {
-  background: linear-gradient(135deg, var(--brand-600) 0%, var(--brand) 100%);
+  background: linear-gradient(135deg, var(--brand-600) 0%, var(--brand-fill) 100%);
 }
 
 [data-theme='dark'] .stat-card:hover {

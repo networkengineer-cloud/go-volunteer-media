@@ -93,7 +93,7 @@
 
 /* Current Group Header */
 .current-group-header {
-  background: linear-gradient(135deg, var(--brand) 0%, var(--purple) 100%);
+  background: linear-gradient(135deg, var(--brand-fill) 0%, var(--purple) 100%);
   padding: 2rem;
   border-radius: 12px;
   margin-bottom: 2rem;
@@ -378,7 +378,7 @@
 }
 
 .btn-primary {
-  background-color: var(--brand);
+  background-color: var(--brand-fill);
   color: white;
   border: none;
   padding: 0.625rem 1.25rem;
@@ -589,7 +589,7 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--purple) 100%);
+  background: linear-gradient(135deg, var(--brand-fill) 0%, var(--purple) 100%);
 }
 
 .group-emoji {

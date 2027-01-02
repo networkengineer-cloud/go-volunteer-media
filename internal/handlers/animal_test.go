@@ -2872,3 +2872,51 @@ func TestCreateAnimal_IncrementsAnimalsCreatedCounter(t *testing.T) {
 		t.Fatalf("animals.created = %d, want 1", total)
 	}
 }
+
+func TestCheckDuplicateNames(t *testing.T) {
+	db := setupAnimalTestDB(t)
+	member, group := createAnimalTestUser(t, db, "member", "member@example.com", false)
+	outsider, otherGroup := createAnimalTestUser(t, db, "outsider", "outsider@example.com", false)
+	rex := createTestAnimal(t, db, group.ID, "Rex", "Dog")
+	archived := createTestAnimal(t, db, group.ID, "REX", "Dog")
+	if err := db.Model(archived).Update("status", "archived").Error; err != nil {
+		t.Fatal(err)
+	}
+	createTestAnimal(t, db, group.ID, "Rexy", "Dog")
+	createTestAnimal(t, db, otherGroup.ID, "Rex", "Dog")
+
+	check := func(userID uint, name string) (int, DuplicateNameInfo) {
+		t.Helper()
+		c, w := setupAnimalTestContext(userID, false)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", group.ID)}}
+		c.Request = httptest.NewRequest("GET", "/check-duplicates?name="+name, nil)
+		CheckDuplicateNames(db)(c)
+		var found DuplicateNameInfo
+		if w.Code == http.StatusOK {
+			if err := json.Unmarshal(w.Body.Bytes(), &found); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return w.Code, found
+	}
+
+	// In any case and with any status, but only in this group and only the whole name.
+	code, found := check(member.ID, "rEx")
+	if code != http.StatusOK || found.Count != 2 || !found.HasDuplicates || len(found.Animals) != 2 {
+		t.Fatalf("got %d %+v, want the two animals named Rex", code, found)
+	}
+	ids := map[uint]bool{found.Animals[0].ID: true, found.Animals[1].ID: true}
+	if !ids[rex.ID] || !ids[archived.ID] {
+		t.Errorf("got animals %v, want %d and %d", ids, rex.ID, archived.ID)
+	}
+
+	if code, found = check(member.ID, "Rexy"); code != http.StatusOK || found.Count != 1 || found.HasDuplicates {
+		t.Errorf("a name that is there once: got %d %+v", code, found)
+	}
+	if code, _ = check(member.ID, ""); code != http.StatusBadRequest {
+		t.Errorf("no name: got %d, want 400", code)
+	}
+	if code, _ = check(outsider.ID, "Rex"); code != http.StatusForbidden {
+		t.Errorf("someone outside the group: got %d, want 403", code)
+	}
+}

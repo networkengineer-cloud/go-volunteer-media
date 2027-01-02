@@ -215,7 +215,7 @@
 
 .btn-view-gallery-large {
   padding: 0.7rem 1.5rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 6px;
@@ -235,7 +235,7 @@
 
 .btn-edit {
   padding: 0.7rem 1.5rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 6px;
@@ -282,6 +282,7 @@
 
 .comments-header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
 }
@@ -333,7 +334,7 @@
 
 .btn-view-gallery {
   padding: 0.6rem 1.2rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   text-decoration: none;
   border-radius: 6px;
@@ -442,7 +443,7 @@
 }
 
 .tag-filter.active {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
@@ -511,7 +512,7 @@
 }
 
 [data-theme='dark'] .tag-multi-select option:checked {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
 }
 
@@ -669,7 +670,7 @@
 
 .btn-post {
   padding: 0.7rem 2rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 6px;
@@ -875,7 +876,7 @@
   justify-content: center;
   gap: 0.5rem;
   padding: 0.875rem 2rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 8px;
@@ -936,7 +937,7 @@
   right: 2rem;
   width: 48px;
   height: 48px;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 50%;
@@ -1501,7 +1502,7 @@
 }
 
 .btn-manage-scripts:hover {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: #fff;
 }
 
@@ -1616,7 +1617,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.7rem 1.5rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   text-decoration: none;
   border: none;
@@ -1733,7 +1734,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 1rem;
-  background: var(--brand, #0e6c55);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 6px;
@@ -1757,14 +1758,6 @@
 .btn-download-protocol:focus {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
-}
-
-[data-theme='dark'] .btn-download-protocol {
-  background: var(--teal, #14b8a6);
-}
-
-[data-theme='dark'] .btn-download-protocol:hover {
-  background: var(--teal-600, #0d9488);
 }
 
 .protocol-modal-header h2 {

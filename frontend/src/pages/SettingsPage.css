@@ -134,7 +134,7 @@
 
 .btn-save {
   padding: 0.875rem 2rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 8px;

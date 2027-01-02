@@ -37,7 +37,7 @@
 }
 
 .btn-zoom:hover:not(:disabled) {
-  background-color: var(--brand);
+  background-color: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
@@ -59,7 +59,7 @@
 }
 
 .btn-reset-zoom:hover {
-  background-color: var(--brand);
+  background-color: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
