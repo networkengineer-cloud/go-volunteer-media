@@ -55,7 +55,7 @@
 
 .schedule-tab__view-toggle-btn--active,
 .schedule-tab__view-toggle-btn--active:hover {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: var(--brand-contrast);
 }
 

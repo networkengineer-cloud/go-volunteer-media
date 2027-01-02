@@ -4,9 +4,6 @@ import { test, expect, openAs } from './helpers/data';
 
 /** A group's documents in today's look, against the real API. The new look's are in new-look-files. */
 
-// The page is wider than a phone.
-test.use({ viewport: { width: 1280, height: 800 } });
-
 const PDF = Buffer.from('%PDF-1.4 test');
 
 test('an admin uploads a group\'s first document, downloads it and deletes it', async ({ page, data }) => {

@@ -24,6 +24,7 @@
 
 .group-header-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1.5rem;
   margin-bottom: 0.75rem;
@@ -252,7 +253,7 @@
 
 .btn-view-full-feed {
   padding: 0.5rem 1rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-radius: 8px;
   font-size: 0.875rem;
@@ -292,7 +293,7 @@
 }
 
 .quick-actions-bar__button--primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   box-shadow: 0 2px 4px rgba(0, 163, 173, 0.2);
 }
@@ -407,7 +408,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.625rem 1.25rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   text-decoration: none;
   border-radius: 8px;
@@ -451,6 +452,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  max-width: 100%; /* a list is as wide as its longest option */
 }
 
 .filter-group label {
@@ -1006,7 +1008,7 @@
 }
 
 .quick-filter-btn.active {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
   color: white;
   box-shadow: var(--shadow-md);
@@ -1338,7 +1340,7 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   display: flex;
   align-items: center;
@@ -1424,7 +1426,7 @@
 }
 
 .member-card .btn-view-profile:hover {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
@@ -1700,7 +1702,7 @@
   flex: 1;
   text-align: center;
   padding: 0.3rem 0;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: var(--brand-contrast);
   border: none;
   border-radius: var(--radius-md);

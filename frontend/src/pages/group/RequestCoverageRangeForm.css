@@ -124,7 +124,7 @@
 .request-coverage-range-form__submit-btn {
   padding: 0.625rem 1.25rem;
   font-size: 0.9375rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: var(--brand-contrast, white);
   border: none;
   border-radius: 8px;

@@ -70,7 +70,7 @@
    at two classes each, dark mode was a load-order coin flip that could
    leave this showing that rule's dark fill instead of the brand one. */
 .needs-coverage-list-wrapper .needs-coverage-list__bulk-actions .needs-coverage-list__claim-selected {
-  background: var(--brand, #006b54);
+  background: var(--brand-fill);
   border-color: var(--brand, #006b54);
   color: var(--brand-contrast, #ffffff);
 }
@@ -207,7 +207,7 @@
    at two classes each, dark mode was a load-order coin flip that could
    leave this showing that rule's dark fill instead of the brand one. */
 .needs-coverage-list .needs-coverage-list__actions .needs-coverage-list__claim {
-  background: var(--brand, #006b54);
+  background: var(--brand-fill);
   border-color: var(--brand, #006b54);
   color: var(--brand-contrast, #ffffff);
 }

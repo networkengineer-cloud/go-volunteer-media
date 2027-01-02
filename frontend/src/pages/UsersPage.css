@@ -326,7 +326,7 @@
 }
 
 .user-action-btn:hover:not(:disabled) {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
 }
 
@@ -481,7 +481,7 @@
 }
 
 .users-table button.btn-primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
 }
 
@@ -704,7 +704,7 @@
 }
 
 .group-admin-toggle-btn.is-admin {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
@@ -721,7 +721,7 @@
 }
 
 .group-admin-toggle-btn.not-admin:hover:not(:disabled) {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
@@ -738,7 +738,7 @@
 }
 
 [data-theme="dark"] .group-admin-toggle-btn.is-admin:hover:not(:disabled) {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
 }
 
@@ -820,7 +820,7 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--teal) 100%);
+  background: linear-gradient(135deg, var(--brand-fill) 0%, var(--teal) 100%);
   color: white;
   font-weight: 700;
   font-size: 1.125rem;
@@ -877,7 +877,7 @@
 }
 
 .badge-admin {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
 }
 
@@ -1100,13 +1100,13 @@
 }
 
 .action-btn.secondary:hover:not(:disabled) {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
 
 .action-btn.primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border-color: var(--brand);
 }
@@ -1488,7 +1488,7 @@
 }
 
 .checkbox-input:checked + .checkbox-box {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
 }
 
@@ -1688,7 +1688,7 @@
 }
 
 .btn-primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   border-color: var(--brand);
   color: white;
 }

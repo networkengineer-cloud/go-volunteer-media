@@ -6,9 +6,6 @@ import { test, expect, openAs } from './helpers/data';
  * GroupsPage.test.tsx, and the new look's page in new-look-groups.
  */
 
-// The page is wider than a phone.
-test.use({ viewport: { width: 1280, height: 800 } });
-
 test('a site admin makes a group, changes it and deletes it', async ({ page, data }) => {
   const [name, renamed] = [data.unique('Zz Rabbits '), data.unique('Zz Hares ')];
   data.afterwards(async () => {

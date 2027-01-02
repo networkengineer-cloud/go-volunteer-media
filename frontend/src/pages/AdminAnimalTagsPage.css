@@ -139,7 +139,7 @@
 }
 
 .section-tab.active {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
 }
 
@@ -403,7 +403,7 @@
 
 /* Buttons */
 .btn-primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   padding: 0.75rem 1.25rem;

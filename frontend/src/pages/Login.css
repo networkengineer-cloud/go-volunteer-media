@@ -3,7 +3,7 @@
   justify-content: center;
   align-items: center;
   min-height: 100vh;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--navy) 100%);
+  background: linear-gradient(135deg, var(--brand-fill) 0%, var(--navy) 100%);
   padding: 1rem;
 }
 
@@ -186,7 +186,7 @@
 .btn-primary {
   width: 100%;
   padding: 0.875rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 8px;

@@ -43,21 +43,42 @@ test('the sign-in form can be used with a thumb', async ({ page }) => {
   }
 });
 
-// A group's page isn't here: its group picker and its animals' status filter are wider than a phone.
+const tooWide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
 test('no page is wider than the screen', async ({ page, data }) => {
   const animal = await data.animal();
   await data.note(animal, 'Good walk.');
-  const expectToFit = async (name: string) =>
-    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), name).toBeLessThanOrEqual(0);
   for (const path of ['/', '/login']) {
     await page.goto(path);
     await expect(page.getByRole('heading').first()).toBeVisible();
-    await expectToFit(path);
+    expect.soft(await tooWide(page), path).toBeLessThanOrEqual(0);
   }
   await openAs(page, testUsers.volunteer, `/groups/${data.modsquad}/animals/${animal.id}/view`);
   await expect(page.getByText('Good walk.')).toBeVisible();
-  await expectToFit('an animal');
+  expect.soft(await tooWide(page), 'an animal').toBeLessThanOrEqual(0);
   await page.goto('/settings');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expectToFit('settings');
+  expect.soft(await tooWide(page), 'settings').toBeLessThanOrEqual(0);
+});
+
+test('a group\'s feed is not wider than the screen', async ({ page, data }) => {
+  const note = data.unique('Good walk ');
+  await data.note(await data.animal(), note);
+  await openAs(page, await data.person([data.modsquad, (await data.group()).id]), `/groups/${data.modsquad}`);
+  await expect(page.getByText(note)).toBeVisible();
+  await expect(page.getByLabel('Switch to a different group')).toBeVisible();
+  expect(await tooWide(page)).toBeLessThanOrEqual(0);
+});
+
+test('a group\'s animals are not wider than the screen', async ({ page, data }) => {
+  const animal = await data.animal();
+  await openAs(page, await data.person(), `/groups/${data.modsquad}?view=animals`);
+  await expect(page.getByRole('heading', { name: animal.name })).toBeVisible();
+  expect(await tooWide(page)).toBeLessThanOrEqual(0);
+});
+
+test('the page to manage groups is not wider than the screen', async ({ page }) => {
+  await openAs(page, testUsers.admin, '/admin/groups');
+  await expect(page.getByRole('row', { name: 'modsquad' })).toBeVisible();
+  expect(await tooWide(page)).toBeLessThanOrEqual(0);
 });

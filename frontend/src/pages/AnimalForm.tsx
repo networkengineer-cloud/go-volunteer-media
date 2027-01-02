@@ -1555,7 +1555,7 @@ const TodaysAnimalForm: React.FC = () => {
                       position: 'absolute',
                       top: '0.5rem',
                       right: '0.5rem',
-                      background: 'var(--brand)',
+                      background: 'var(--brand-fill)',
                       color: 'white',
                       padding: '0.25rem 0.75rem',
                       borderRadius: '12px',

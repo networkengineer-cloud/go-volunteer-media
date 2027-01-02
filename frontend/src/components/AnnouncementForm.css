@@ -204,7 +204,7 @@
 }
 
 .announcement-form__button--primary {
-  background: var(--brand, #0e6c55);
+  background: var(--brand-fill);
   color: white;
 }
 

@@ -145,7 +145,7 @@
 }
 
 .btn-info {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
 }
 

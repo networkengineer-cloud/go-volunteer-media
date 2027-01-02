@@ -1,3 +1,4 @@
+import { testUsers } from './helpers/auth';
 import { test, expect, openAs } from './helpers/data';
 import { picture } from './helpers/picture';
 
@@ -47,7 +48,7 @@ test('a volunteer adds a photo, and looks through them with the keyboard', async
   await page.keyboard.press('Escape');
   await expect(lightbox).toBeHidden();
 
-  // Only their own can be deleted. The question that follows isn't answered here: it opens behind the photo.
+  // Only their own can be deleted.
   const remove = lightbox.getByRole('button', { name: 'Delete Photo' });
   await cards.filter({ hasText: 'The tan one' }).click();
   await expect(lightbox).toBeVisible();
@@ -55,4 +56,18 @@ test('a volunteer adds a photo, and looks through them with the keyboard', async
   await page.keyboard.press('Escape');
   await cards.filter({ hasText: 'My own' }).click();
   await expect(remove).toBeVisible();
+});
+
+test('an admin deletes a photo', async ({ page, data }) => {
+  const animal = await data.animal();
+  const path = `/groups/${data.modsquad}/animals/${animal.id}`;
+  await data.asAdmin('POST', `${path}/images`, {
+    multipart: { image: { name: 'tan.png', mimeType: 'image/png', buffer: await picture(page, 'tan') }, caption: 'The tan one' },
+  });
+  await openAs(page, testUsers.admin, `${path}/photos`);
+  await page.locator('.photo-card', { hasText: 'The tan one' }).click();
+  await page.getByRole('button', { name: 'Delete Photo' }).click();
+  await page.getByRole('dialog', { name: 'Delete Photo' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('No media has been shared')).toBeVisible();
+  expect(await data.asAdmin('GET', `${path}/images`)).toEqual([]);
 });

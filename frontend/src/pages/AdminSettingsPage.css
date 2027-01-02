@@ -108,7 +108,7 @@
 
 .link-card-button {
   padding: 0.625rem 1.25rem;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
   border: none;
   border-radius: 8px;

@@ -48,10 +48,9 @@ for (const theme of ['light', 'dark']) {
     });
 
     test('a group\'s feed can be read', async ({ page, data }) => {
-      const groups: { id: number }[] = await data.asAdmin('GET', '/groups');
       const note = data.unique('Good walk ');
       await data.note(await data.animal(), note);
-      await openAs(page, await data.person(groups.map(({ id }) => id)), `/groups/${data.modsquad}`);
+      await openAs(page, await data.person([data.modsquad, (await data.group()).id]), `/groups/${data.modsquad}`);
       await expect(page.getByText(note)).toBeVisible();
       await expectTheme(page);
       for (const text of [
@@ -85,7 +84,7 @@ for (const theme of ['light', 'dark']) {
         form.getByText('Upload Image'),
         form.getByText('JPG, PNG or GIF. Max 10MB.'),
         form.getByRole('button', { name: 'Cancel' }),
-        // Not the green button: white on the dark theme's --brand is 3:1, on every page.
+        form.locator('button[type="submit"]'),
       ]) expect.soft(await contrast(text), String(text)).toBeGreaterThan(READABLE);
     });
 

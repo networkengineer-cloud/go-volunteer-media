@@ -5,9 +5,6 @@ import { test, expect, openAs } from './helpers/data';
  * doesn't send a request for every letter is in GroupPage.test.tsx.
  */
 
-// The page is wider than a phone.
-test.use({ viewport: { width: 1280, height: 800 } });
-
 test('a volunteer filters a group\'s animals by status and name', async ({ page, data }) => {
   const name = data.unique('Zz Filter ');
   for (const status of ['available', 'bite_quarantine', 'foster', 'archived']) await data.animal({ name: `${name} ${status}`, status });
