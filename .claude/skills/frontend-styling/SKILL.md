@@ -96,6 +96,21 @@ Despite `--accent`'s comment saying "for CTAs", no button in the app fills with
 it. #312 used gold for the Claim button and #314 changed it back to green.
 Match the app, not the comment.
 
+The other colors split the same way, because text needs a contrast of 4.5:1:
+
+| For | Use | Not |
+|-----|-----|-----|
+| Behind white text, red | `--danger-fill`, hovered `--danger-fill-600` | `--danger` |
+| Text on a surface | `--danger-contrast`, `--warning-contrast`, `--success-text`, `--info-text`, `--purple-text` | `--danger`, `--warning`, … |
+| On amber (`--warning`) | `--accent-contrast` | white |
+| Faint text | `--text-tertiary` | `--neutral-400` |
+| A hovered link's text | `--link-hover` | `--brand-600` |
+
+A link that looks like a button needs its text color in its `:hover` rule too: `a:hover`
+in `index.css` outranks a single class. A tag filled with a color that someone chose gets
+its style from `filledTag` (`src/utils/tagColor.ts`). `tests/readable-text.spec.ts` checks
+all text on today's main pages in both themes.
+
 Shared badge tokens already exist — reuse them rather than re-deriving a tint:
 
 ```css

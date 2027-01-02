@@ -32,7 +32,7 @@
 }
 
 .age-picker__toggle:hover {
-  color: var(--brand-600);
+  color: var(--link-hover);
   text-decoration: underline;
 }
 

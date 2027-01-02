@@ -81,14 +81,14 @@
 }
 
 .button--danger {
-  background: var(--danger, #ef4444);
+  background: var(--danger-fill);
   color: #ffffff;
-  border-color: var(--danger, #ef4444);
+  border-color: var(--danger-fill);
 }
 
 .button--danger:hover:not(:disabled) {
-  background: var(--danger-600, #dc2626);
-  border-color: var(--danger-600, #dc2626);
+  background: var(--danger-fill-600);
+  border-color: var(--danger-fill-600);
   transform: translateY(-1px);
   box-shadow: 0 2px 8px rgba(239, 68, 68, 0.3);
 }

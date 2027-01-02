@@ -35,7 +35,7 @@
 }
 
 .required {
-  color: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .form-input,
@@ -279,7 +279,7 @@
 .btn-delete {
   background: none;
   border: none;
-  color: var(--danger);
+  color: var(--danger-contrast);
   cursor: pointer;
   padding: 0.5rem;
   border-radius: 4px;

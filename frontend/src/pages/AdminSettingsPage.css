@@ -121,6 +121,7 @@
 
 .link-card-button:hover {
   background: var(--brand-600);
+  color: white;
   transform: translateY(-1px);
 }
 

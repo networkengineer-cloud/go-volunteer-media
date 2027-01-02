@@ -9,6 +9,7 @@ import type { AxiosResponse } from 'axios';
 import { ToastProvider } from '../contexts/ToastContext';
 
 vi.mock('../hooks/useNewLook', () => ({ useNewLook: () => false }));
+vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ isAdmin: true }) }));
 
 // Mock the API client
 vi.mock('../api/client', () => ({
@@ -16,6 +17,8 @@ vi.mock('../api/client', () => ({
     getAllForAdmin: vi.fn(),
     bulkUpdate: vi.fn(),
     importCSV: vi.fn(),
+    exportCSV: vi.fn(),
+    exportCommentsCSV: vi.fn(),
   },
   groupsApi: {
     getAll: vi.fn(),
@@ -186,5 +189,16 @@ describe('BulkEditAnimalsPage', () => {
     expect(await screen.findByText('Line 4: invalid group_id')).toBeInTheDocument();
     expect((await dialog()).getByText('2 animals added')).toBeInTheDocument();
     expect(animalsApi.importCSV).toHaveBeenLastCalledWith(file);
+  });
+
+  it('says so when an export fails', async () => {
+    vi.mocked(animalsApi.exportCSV).mockRejectedValue(new Error('offline'));
+    vi.mocked(animalsApi.exportCommentsCSV).mockRejectedValue(new Error('offline'));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Export Animals' }));
+    expect(await screen.findByText('Failed to export CSV. Please try again.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Export Comments' }));
+    expect(await screen.findByText('Failed to export comments. Please try again.')).toBeInTheDocument();
   });
 });

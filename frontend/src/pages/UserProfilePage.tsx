@@ -7,6 +7,7 @@ import { formatDateLong, formatRelativeTime } from '../utils/dateUtils';
 import ProfilePage from '../components/newlook/profile/ProfilePage';
 import SkeletonLoader from '../components/SkeletonLoader';
 import { useNewLook } from '../hooks/useNewLook';
+import { filledTag } from '../utils/tagColor';
 import './UserProfilePage.css';
 
 const TodaysProfile: React.FC = () => {
@@ -214,7 +215,7 @@ const TodaysProfile: React.FC = () => {
                         <span
                           key={tag.id}
                           className="skill-tag skill-tag--profile"
-                          style={{ backgroundColor: tag.color }}
+                          style={filledTag(tag.color)}
                         >
                           {tag.name}
                         </span>

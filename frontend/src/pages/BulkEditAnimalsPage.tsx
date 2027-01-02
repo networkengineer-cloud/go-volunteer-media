@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { animalsApi, groupsApi } from '../api/client';
 import type { Animal, Group } from '../api/client';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { formatDateShort, formatQuarantineEndDate, calculateDaysSince, calculateAge, formatAge } from '../utils/dateUtils';
 import { formatAnimalStatus } from '../utils/animalUtils';
@@ -17,6 +18,7 @@ import './BulkEditAnimalsPage.css';
 
 const TodaysAnimals: React.FC = () => {
   const toast = useToast();
+  const { isAdmin } = useAuth();
   const [animals, setAnimals] = useState<Animal[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
@@ -260,11 +262,13 @@ const TodaysAnimals: React.FC = () => {
         <div className="page-container">
           <div className="page-header">
             <SkeletonLoader variant="text" width="300px" height="2rem" />
-            <div className="header-actions">
-              <SkeletonLoader variant="rectangular" width="120px" height="40px" />
-              <SkeletonLoader variant="rectangular" width="120px" height="40px" />
-              <SkeletonLoader variant="rectangular" width="120px" height="40px" />
-            </div>
+            {isAdmin && (
+              <div className="header-actions">
+                <SkeletonLoader variant="rectangular" width="120px" height="40px" />
+                <SkeletonLoader variant="rectangular" width="120px" height="40px" />
+                <SkeletonLoader variant="rectangular" width="120px" height="40px" />
+              </div>
+            )}
           </div>
           <div className="stats-grid">
             {[1, 2, 3, 4, 5, 6].map(i => (
@@ -307,32 +311,35 @@ const TodaysAnimals: React.FC = () => {
             <h1>Bulk Animal Management</h1>
             <p className="page-subtitle">Manage and update multiple animals at once</p>
           </div>
-          <div className="header-actions">
-            <button onClick={handleExportCommentsCSV} className="btn-secondary btn-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              Export Comments
-            </button>
-            <button onClick={handleExportCSV} className="btn-secondary btn-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              Export Animals
-            </button>
-            <button onClick={() => setShowImportModal(true)} className="btn-primary btn-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              Import CSV
-            </button>
-          </div>
+          {/* The API only lets site admins export and import. */}
+          {isAdmin && (
+            <div className="header-actions">
+              <button onClick={handleExportCommentsCSV} className="btn-secondary btn-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                Export Comments
+              </button>
+              <button onClick={handleExportCSV} className="btn-secondary btn-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                Export Animals
+              </button>
+              <button onClick={() => setShowImportModal(true)} className="btn-primary btn-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                Import CSV
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Statistics Dashboard */}

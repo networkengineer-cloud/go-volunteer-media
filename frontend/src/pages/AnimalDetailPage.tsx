@@ -22,6 +22,7 @@ import ManageScriptsModal from '../components/ManageScriptsModal';
 import Modal from '../components/Modal';
 import AnimalPage from '../components/newlook/animal/AnimalPage';
 import { useNewLook } from '../hooks/useNewLook';
+import { filledTag } from '../utils/tagColor';
 import './AnimalDetailPage.css';
 import '../components/ScriptsList.css';
 
@@ -726,7 +727,7 @@ const TodaysAnimalPage: React.FC = () => {
                       <span
                         key={tag.id}
                         className="animal-tag"
-                        style={{ backgroundColor: tag.color }}
+                        style={filledTag(tag.color)}
                         title={tag.category}
                       >
                         {tag.name}
@@ -1017,7 +1018,7 @@ const TodaysAnimalPage: React.FC = () => {
                   {comment.tags && comment.tags.length > 0 && (
                     <div className="comment-tags">
                       {comment.tags.map((tag) => (
-                        <span key={tag.id} className="tag-badge" style={{ backgroundColor: tag.color }}>
+                        <span key={tag.id} className="tag-badge" style={filledTag(tag.color)}>
                           {tag.name}
                         </span>
                       ))}
@@ -1075,10 +1076,8 @@ const TodaysAnimalPage: React.FC = () => {
                   <button
                     key={tag.id}
                     className={isActive ? 'tag-filter active' : 'tag-filter'}
-                    style={{ 
-                      borderColor: tag.color,
-                      backgroundColor: isActive ? tag.color : 'transparent',
-                      color: isActive ? 'white' : 'inherit'
+                    style={{
+                      ...(isActive ? filledTag(tag.color) : { backgroundColor: 'transparent', borderColor: tag.color, color: 'inherit' }),
                     }}
                     onClick={() => {
                       if (isActive) {
@@ -1201,7 +1200,7 @@ const TodaysAnimalPage: React.FC = () => {
                           {comment.tags && comment.tags.length > 0 && (
                             <div className="comment-tags">
                               {comment.tags.map((tag) => (
-                                <span key={tag.id} className="tag-badge" style={{ backgroundColor: tag.color }}>
+                                <span key={tag.id} className="tag-badge" style={filledTag(tag.color)}>
                                   {tag.name}
                                 </span>
                               ))}

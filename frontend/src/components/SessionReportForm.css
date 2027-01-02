@@ -85,7 +85,7 @@
 }
 
 .btn-dismiss-draft:hover {
-  background: var(--input-bg-hover, #f9fafb);
+  background: var(--neutral-50);
 }
 
 /* Draft Saved Indicator */
@@ -96,7 +96,7 @@
   margin-left: 0.75rem;
   padding: 0.25rem 0.75rem;
   background: rgba(16, 185, 129, 0.1);
-  color: var(--success);
+  color: var(--success-text);
   font-size: 0.875rem;
   font-weight: 500;
   border-radius: 9999px;
@@ -132,6 +132,7 @@
 .btn-mode-toggle {
   padding: 0.5rem 1rem;
   background: var(--input-bg, #f9fafb);
+  color: var(--text-primary);
   border: 1px solid var(--border-color, #d1d5db);
   border-radius: 6px;
   font-size: 0.875rem;
@@ -140,7 +141,7 @@
 }
 
 .btn-mode-toggle:hover {
-  background: var(--input-bg-hover, #f3f4f6);
+  background: var(--neutral-100);
   border-color: var(--brand);
 }
 
@@ -402,7 +403,7 @@
 
 .rating-option:hover {
   border-color: var(--brand);
-  background: var(--input-bg-hover, #f9fafb);
+  background: var(--neutral-50);
 }
 
 .rating-option.selected {
@@ -481,7 +482,7 @@ details[open] .tags-toggle::before {
 }
 
 .tag-checkbox-label:hover {
-  background: var(--input-bg-hover, #f9fafb);
+  background: var(--neutral-50);
 }
 
 .tag-checkbox-label input[type="checkbox"] {
@@ -511,7 +512,7 @@ details[open] .tags-toggle::before {
 .remove-tag {
   background: none;
   border: none;
-  color: white;
+  color: inherit;
   font-size: 1.125rem;
   cursor: pointer;
   padding: 0;
@@ -782,7 +783,7 @@ details[open] .tags-toggle::before {
 }
 
 .accordion-header:hover {
-  background: var(--input-bg-hover, #f3f4f6);
+  background: var(--neutral-100);
 }
 
 [data-theme="dark"] .accordion-header:hover {

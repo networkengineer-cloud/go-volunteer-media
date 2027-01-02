@@ -148,7 +148,7 @@
 }
 
 .back-link:hover {
-  color: var(--brand-600);
+  color: var(--link-hover);
   text-decoration: none;
 }
 
@@ -353,18 +353,13 @@
 .group-admin-link:hover {
   border-color: var(--brand);
   background: rgba(0, 163, 173, 0.05);
-  color: var(--brand);
+  color: var(--link-hover);
 }
 
 .group-admin-link svg {
   width: 14px;
   height: 14px;
   color: var(--brand);
-}
-
-[data-theme='dark'] .group-admin-link:hover {
-  border-color: var(--brand);
-  background: rgba(0, 163, 173, 0.1);
 }
 
 /* Screen reader only */
@@ -602,19 +597,19 @@
 
 .status.available {
   background: rgba(16, 185, 129, 0.1);
-  color: var(--success-600);
+  color: var(--success-text);
   border: 1px solid var(--success);
 }
 
 .status.adopted {
   background: rgba(59, 130, 246, 0.1);
-  color: var(--info-600);
+  color: var(--info-text);
   border: 1px solid var(--info);
 }
 
 .status.fostered {
   background: rgba(245, 158, 11, 0.1);
-  color: var(--warning-600);
+  color: var(--warning-contrast);
   border: 1px solid var(--warning);
 }
 
@@ -626,19 +621,19 @@
 
 .status.bite_quarantine {
   background: rgba(239, 68, 68, 0.1);
-  color: var(--danger-600);
+  color: var(--danger-contrast);
   border: 1px solid var(--danger);
 }
 
 .status.under_vet_care {
   background: rgba(202, 138, 4, 0.1);
-  color: #854d0e;
+  color: var(--warning-contrast);
   border: 1px solid #ca8a04;
 }
 
 .status.under_behavior_mod {
   background: color-mix(in srgb, var(--purple) 10%, transparent);
-  color: var(--purple-600);
+  color: var(--purple-text);
   border: 1px solid var(--purple);
 }
 
@@ -665,7 +660,7 @@
 
 .quarantine-end-text {
   font-size: 0.8125rem;
-  color: var(--danger-600);
+  color: var(--danger-contrast);
   font-weight: 600;
 }
 
@@ -675,7 +670,7 @@
 
 .status.foster {
   background: rgba(245, 158, 11, 0.1);
-  color: var(--warning-600);
+  color: var(--warning-contrast);
   border: 1px solid var(--warning);
 }
 
@@ -913,7 +908,7 @@
 }
 
 .animal-filter-clear:hover {
-  color: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .animal-dropdown {
@@ -959,7 +954,7 @@
 
 .btn-clear-filters {
   padding: 0.625rem 1rem;
-  background: var(--danger);
+  background: var(--danger-fill);
   color: white;
   border: none;
   border-radius: var(--radius-lg);
@@ -971,7 +966,7 @@
 }
 
 .btn-clear-filters:hover {
-  background: var(--danger-600);
+  background: var(--danger-fill-600);
   transform: translateY(-1px);
   box-shadow: var(--shadow-md);
 }
@@ -1219,13 +1214,13 @@
 }
 
 .activity-coverage-request-status--open {
-  color: var(--warning-600, #d97706);
+  color: var(--warning-contrast);
   background: var(--warning-badge-bg, color-mix(in srgb, var(--warning, #f59e0b) 18%, transparent));
   border: 1px solid var(--warning-badge-border, color-mix(in srgb, var(--warning, #f59e0b) 45%, transparent));
 }
 
 .activity-coverage-request-status--claimed {
-  color: var(--success-600, #059669);
+  color: var(--success-text);
   background: color-mix(in srgb, var(--success, #10b981) 18%, transparent);
   border: 1px solid color-mix(in srgb, var(--success, #10b981) 45%, transparent);
 }
@@ -1273,6 +1268,7 @@
 
 .btn-view-profile:hover {
   background: var(--brand-600);
+  color: white; /* not the color of a link that is hovered */
 }
 
 .load-more-container {
@@ -1386,12 +1382,7 @@
 
 .member-badge--site-admin {
   background: rgba(239, 68, 68, 0.1);
-  color: var(--danger);
-}
-
-[data-theme='dark'] .member-badge--site-admin {
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
+  color: var(--danger-contrast);
 }
 
 .member-badge--group-admin {
@@ -1399,8 +1390,10 @@
   color: var(--brand);
 }
 
-[data-theme='dark'] .member-badge--group-admin {
-  background: rgba(0, 163, 173, 0.2);
+/* --brand is too dark on a tint of itself */
+[data-theme='dark'] .member-badge--group-admin,
+[data-theme='dark'] .media-pill.has-media {
+  color: var(--teal);
 }
 
 .member-contact {
@@ -1486,7 +1479,7 @@
 .skill-tag__delete {
   background: none;
   border: none;
-  color: #fff;
+  color: inherit;
   cursor: pointer;
   padding: 0;
   line-height: 1;
@@ -1749,7 +1742,7 @@
 .document-card__icon-btn--danger {
   background: var(--neutral-50);
   border-color: var(--neutral-200);
-  color: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .document-card__icon-btn--danger:hover {
@@ -1827,7 +1820,7 @@
 .media-pill.no-media {
   background: var(--neutral-100);
   border: 1px solid var(--border);
-  color: var(--text-tertiary);
+  color: var(--neutral-600);
   cursor: default;
   pointer-events: none;
 }

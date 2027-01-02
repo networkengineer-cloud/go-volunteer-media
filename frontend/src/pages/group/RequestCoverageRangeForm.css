@@ -25,7 +25,7 @@
 }
 
 .request-coverage-range-form__warning {
-  color: var(--warning, #d97706);
+  color: var(--warning-contrast);
   font-size: 0.85rem;
 }
 

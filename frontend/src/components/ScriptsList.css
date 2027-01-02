@@ -237,12 +237,12 @@
 
 .script-actions .btn-danger {
   background: transparent;
-  color: var(--danger, #e53e3e);
+  color: var(--danger-contrast);
   border: 1px solid var(--danger, #e53e3e);
 }
 
 .script-actions .btn-danger:hover {
-  background: var(--danger, #e53e3e);
+  background: var(--danger-fill);
   color: white;
 }
 
@@ -418,12 +418,12 @@
 
 .script-viewer-actions .btn-danger {
   background: transparent;
-  color: var(--danger, #e53e3e);
+  color: var(--danger-contrast);
   border: 1px solid var(--danger, #e53e3e);
 }
 
 .script-viewer-actions .btn-danger:hover {
-  background: var(--danger, #e53e3e);
+  background: var(--danger-fill);
   color: white;
 }
 

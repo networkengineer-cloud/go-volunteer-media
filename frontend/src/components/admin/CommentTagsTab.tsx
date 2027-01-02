@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { commentTagsApi, statisticsApi, type CommentTag, type CommentTagStatistics } from '../../api/client';
 import { formatRelativeTime } from '../../utils/dateUtils';
+import { filledTag } from '../../utils/tagColor';
 import './CommentTagsTab.css';
 
 interface CommentTagsTabProps {
@@ -142,7 +143,7 @@ const CommentTagsTab: React.FC<CommentTagsTabProps> = ({ groupId }) => {
               return (
                 <div key={tag.id} className="tag-card">
                   <div className="tag-header">
-                    <div className="tag-preview" style={{ backgroundColor: tag.color }}>
+                    <div className="tag-preview" style={filledTag(tag.color)}>
                       {tag.name}
                     </div>
                     <button

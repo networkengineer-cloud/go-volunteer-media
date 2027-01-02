@@ -155,13 +155,13 @@
   height: 100%;
   min-height: 400px;
   gap: 1rem;
-  color: var(--danger);
+  color: var(--danger-contrast);
   padding: 2rem;
   text-align: center;
 }
 
 .protocol-viewer-error svg {
-  color: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .protocol-viewer-error p {

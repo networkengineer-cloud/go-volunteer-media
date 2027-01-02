@@ -173,7 +173,7 @@
 }
 
 .video-upload__error {
-  color: var(--danger, #ef4444);
+  color: var(--danger-contrast);
   font-size: var(--text-sm, 0.875rem);
   margin: 0;
 }

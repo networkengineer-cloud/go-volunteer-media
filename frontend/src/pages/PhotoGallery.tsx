@@ -284,6 +284,8 @@ const TodaysPhotoGallery: React.FC = () => {
                 if (file.type.startsWith('video/')) {
                   setPendingVideoFile(file);
                   setShowVideoUpload(true);
+                } else if (!file.type.startsWith('image/')) {
+                  showToast('Please select a photo or a video', 'error');
                 } else {
                   setEditingImageUrl(URL.createObjectURL(file));
                   setShowImageEditor(true);

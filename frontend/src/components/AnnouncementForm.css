@@ -43,7 +43,7 @@
 }
 
 .announcement-form__required {
-  color: var(--danger, #ef4444);
+  color: var(--danger-contrast);
 }
 
 .announcement-form__input,

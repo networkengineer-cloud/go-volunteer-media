@@ -32,7 +32,7 @@
 }
 
 .back-button:hover {
-  color: var(--brand-600, #0a5443);
+  color: var(--link-hover);
   gap: 0.75rem;
 }
 
@@ -242,7 +242,7 @@
 }
 
 .group-link:hover {
-  color: var(--brand-600, #0a5443);
+  color: var(--link-hover);
   text-decoration: underline;
 }
 
@@ -352,7 +352,7 @@
 }
 
 .animal-link:hover {
-  color: var(--brand-600, #0a5443);
+  color: var(--link-hover);
   text-decoration: underline;
 }
 

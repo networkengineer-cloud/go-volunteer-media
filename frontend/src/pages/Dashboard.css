@@ -192,7 +192,7 @@
 }
 
 .animal-link:hover {
-  color: var(--brand-600);
+  color: var(--link-hover);
 }
 
 .comment-animal-thumbnail {
@@ -276,7 +276,7 @@
 }
 
 .btn-link:hover {
-  color: var(--brand-600);
+  color: var(--link-hover);
 }
 
 .animals-grid {
@@ -340,7 +340,7 @@
 
 .status-bite_quarantine {
   background-color: rgba(239, 68, 68, 0.2);
-  color: var(--danger-600);
+  color: var(--danger-contrast);
 }
 
 .status-under_vet_care {
@@ -513,7 +513,7 @@
 .btn-delete {
   background: none;
   border: none;
-  color: var(--danger);
+  color: var(--danger-contrast);
   font-size: 1.5rem;
   cursor: pointer;
   padding: 0;

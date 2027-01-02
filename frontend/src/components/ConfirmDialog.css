@@ -55,7 +55,7 @@
 }
 
 .confirm-dialog--danger .confirm-dialog__icon svg {
-  color: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .confirm-dialog--warning .confirm-dialog__icon svg {
@@ -117,12 +117,12 @@
 }
 
 .btn-danger {
-  background: var(--danger);
+  background: var(--danger-fill);
   color: white;
 }
 
 .btn-danger:hover {
-  background: #dc2626;
+  background: var(--danger-fill-600);
 }
 
 .btn-danger:focus {
@@ -132,7 +132,7 @@
 
 .btn-warning {
   background: var(--warning);
-  color: white;
+  color: var(--accent-contrast);
 }
 
 .btn-warning:hover {

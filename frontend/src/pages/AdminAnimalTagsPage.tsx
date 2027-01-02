@@ -7,6 +7,7 @@ import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import SkeletonLoader from '../components/SkeletonLoader';
 import NewLookTags from '../components/newlook/admin/tags/TagsPage';
 import { useNewLook } from '../hooks/useNewLook';
+import { filledTag } from '../utils/tagColor';
 import './AdminAnimalTagsPage.css';
 
 type AnimalTag = ApiAnimalTag;
@@ -706,7 +707,7 @@ const TodaysTags: React.FC = () => {
                   behaviorTags.map(tag => (
                     <div key={tag.id} className="tag-card">
                       <div className="tag-display">
-                        <span className="tag-badge" style={{ backgroundColor: tag.color }}>
+                        <span className="tag-badge" style={filledTag(tag.color)}>
                           {tag.name}
                         </span>
                       </div>
@@ -740,7 +741,7 @@ const TodaysTags: React.FC = () => {
                   walkerStatusTags.map(tag => (
                     <div key={tag.id} className="tag-card">
                       <div className="tag-display">
-                        <span className="tag-badge" style={{ backgroundColor: tag.color }}>
+                        <span className="tag-badge" style={filledTag(tag.color)}>
                           {tag.name}
                         </span>
                       </div>
@@ -789,7 +790,7 @@ const TodaysTags: React.FC = () => {
               commentTags.map((tag) => (
                 <div key={tag.id} className="comment-tag-card">
                   <div className="tag-header">
-                    <div className="tag-preview" style={{ backgroundColor: tag.color }}>
+                    <div className="tag-preview" style={filledTag(tag.color)}>
                       {tag.name}
                     </div>
                     <button
@@ -839,7 +840,7 @@ const TodaysTags: React.FC = () => {
               skillTags.map((tag) => (
                 <div key={tag.id} className="comment-tag-card">
                   <div className="tag-header">
-                    <div className="tag-preview" style={{ backgroundColor: tag.color }}>
+                    <div className="tag-preview" style={filledTag(tag.color)}>
                       {tag.name}
                     </div>
                     <button

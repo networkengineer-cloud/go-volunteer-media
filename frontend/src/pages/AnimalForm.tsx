@@ -15,6 +15,7 @@ import ImageEditor from '../components/ImageEditor';
 import AnimalFormPage from '../components/newlook/animalForm/AnimalFormPage';
 import { useAuth } from '../hooks/useAuth';
 import { useNewLook } from '../hooks/useNewLook';
+import { filledTag } from '../utils/tagColor';
 import './Form.css';
 
 // Resolves the birth date to submit: an explicitly-set estimated_birth_date wins,
@@ -1117,10 +1118,10 @@ const TodaysAnimalForm: React.FC = () => {
                         />
                         <span
                           className="tag-label"
-                          style={{ 
-                            backgroundColor: selectedTagIds.includes(tag.id) ? tag.color : 'transparent',
-                            borderColor: tag.color,
-                            color: selectedTagIds.includes(tag.id) ? 'white' : tag.color
+                          style={{
+                            ...(selectedTagIds.includes(tag.id)
+                              ? filledTag(tag.color)
+                              : { backgroundColor: 'transparent', borderColor: tag.color, color: 'var(--text-primary)' }),
                           }}
                         >
                           {tag.name}
@@ -1143,10 +1144,10 @@ const TodaysAnimalForm: React.FC = () => {
                         />
                         <span
                           className="tag-label"
-                          style={{ 
-                            backgroundColor: selectedTagIds.includes(tag.id) ? tag.color : 'transparent',
-                            borderColor: tag.color,
-                            color: selectedTagIds.includes(tag.id) ? 'white' : tag.color
+                          style={{
+                            ...(selectedTagIds.includes(tag.id)
+                              ? filledTag(tag.color)
+                              : { backgroundColor: 'transparent', borderColor: tag.color, color: 'var(--text-primary)' }),
                           }}
                         >
                           {tag.name}
