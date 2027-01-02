@@ -36,8 +36,13 @@
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   flex-shrink: 0;
+}
+
+.header-actions button {
+  width: auto; /* Login.css makes every .btn-secondary as wide as it can be */
 }
 
 .btn-icon {
@@ -407,7 +412,7 @@
 
 .bulk-action-buttons .btn-primary {
   background: white;
-  color: var(--brand);
+  color: var(--brand-fill);
 }
 
 .bulk-action-buttons .btn-primary:hover {
@@ -921,6 +926,10 @@
 
 /* Responsive Design */
 @media (max-width: 1024px) {
+  .bulk-edit-page .page-header {
+    flex-wrap: wrap;
+  }
+
   .stats-grid {
     grid-template-columns: repeat(3, 1fr);
   }

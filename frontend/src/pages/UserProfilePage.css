@@ -465,10 +465,6 @@
   color: var(--text-tertiary);
 }
 
-[data-theme="dark"] .admin-badge {
-  background: var(--teal, #14b8a6);
-}
-
 [data-theme="dark"] .stat-card,
 [data-theme="dark"] .profile-section {
   background: var(--surface);

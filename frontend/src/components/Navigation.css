@@ -290,3 +290,14 @@
     padding: 0.5rem 0.75rem;
   }
 }
+
+/* An admin has the most links: closer together, they all fit. */
+@media (max-width: 900px) and (min-width: 769px) {
+  .nav-right {
+    gap: 0.5rem;
+  }
+
+  .nav-right a {
+    padding: 0.5rem 0.25rem;
+  }
+}

@@ -2,7 +2,7 @@
   max-width: 1400px;
   margin: 0 auto;
   padding: 2rem 1.5rem 3rem 1.5rem;
-  background: var(--background, #f9fafb);
+  background: var(--bg);
   min-height: 100vh;
 }
 
@@ -408,10 +408,6 @@
 
 [data-theme="dark"] .user-avatar {
   background: linear-gradient(135deg, var(--teal, #14b8a6) 0%, var(--teal-600, #0d9488) 100%);
-}
-
-[data-theme="dark"] .admin-badge {
-  background: var(--teal, #14b8a6);
 }
 
 [data-theme="dark"] .stat-link {

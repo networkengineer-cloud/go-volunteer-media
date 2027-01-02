@@ -71,6 +71,10 @@
   color: var(--text-secondary);
 }
 
+.group-selector .group-select {
+  min-width: 0; /* fits a phone, however long a group's name is */
+}
+
 .group-selector label {
   font-weight: 600;
   color: var(--text-primary);

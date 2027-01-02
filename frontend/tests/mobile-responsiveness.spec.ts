@@ -43,22 +43,22 @@ test('the sign-in form can be used with a thumb', async ({ page }) => {
   }
 });
 
-const tooWide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+// A small phone, a phone, and the narrowest tablet with the whole menu in the bar.
+async function expectToFit(page: Page, what: string) {
+  for (const width of [320, 375, 769]) {
+    await page.setViewportSize({ width, height: 800 });
+    // Not innerWidth: a phone's browser makes that as wide as the page.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${what} at ${width}px`)
+      .toBeLessThanOrEqual(0);
+  }
+}
 
-test('no page is wider than the screen', async ({ page, data }) => {
-  const animal = await data.animal();
-  await data.note(animal, 'Good walk.');
+test('the pages before signing in are not wider than the screen', async ({ page }) => {
   for (const path of ['/', '/login']) {
     await page.goto(path);
     await expect(page.getByRole('heading').first()).toBeVisible();
-    expect.soft(await tooWide(page), path).toBeLessThanOrEqual(0);
+    await expectToFit(page, path);
   }
-  await openAs(page, testUsers.volunteer, `/groups/${data.modsquad}/animals/${animal.id}/view`);
-  await expect(page.getByText('Good walk.')).toBeVisible();
-  expect.soft(await tooWide(page), 'an animal').toBeLessThanOrEqual(0);
-  await page.goto('/settings');
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  expect.soft(await tooWide(page), 'settings').toBeLessThanOrEqual(0);
 });
 
 test('a group\'s feed is not wider than the screen', async ({ page, data }) => {
@@ -67,18 +67,37 @@ test('a group\'s feed is not wider than the screen', async ({ page, data }) => {
   await openAs(page, await data.person([data.modsquad, (await data.group()).id]), `/groups/${data.modsquad}`);
   await expect(page.getByText(note)).toBeVisible();
   await expect(page.getByLabel('Switch to a different group')).toBeVisible();
-  expect(await tooWide(page)).toBeLessThanOrEqual(0);
+  await expectToFit(page, 'feed');
 });
 
-test('a group\'s animals are not wider than the screen', async ({ page, data }) => {
+test('a group\'s pages are not wider than the screen', async ({ page, data }) => {
   const animal = await data.animal();
-  await openAs(page, await data.person(), `/groups/${data.modsquad}?view=animals`);
+  await data.note(animal, 'Good walk.');
+  const group = `/groups/${data.modsquad}`;
+  // An admin gets everything a volunteer does, and more buttons.
+  await openAs(page, testUsers.admin, `${group}?view=animals`);
   await expect(page.getByRole('heading', { name: animal.name })).toBeVisible();
-  expect(await tooWide(page)).toBeLessThanOrEqual(0);
+  await expectToFit(page, 'animals');
+  await page.goto(`${group}?view=documents`);
+  await expect(page.getByRole('button', { name: 'Upload Document' })).toBeVisible();
+  await expectToFit(page, 'documents');
+  await page.goto(`${group}/animals/${animal.id}/view`);
+  await expect(page.getByText('Good walk.')).toBeVisible();
+  await expectToFit(page, 'an animal');
 });
 
-test('the page to manage groups is not wider than the screen', async ({ page }) => {
-  await openAs(page, testUsers.admin, '/admin/groups');
-  await expect(page.getByRole('row', { name: 'modsquad' })).toBeVisible();
-  expect(await tooWide(page)).toBeLessThanOrEqual(0);
-});
+for (const [path, heading] of Object.entries({
+  '/settings': 'Settings',
+  '/admin/dashboard': 'Admin Dashboard',
+  '/admin/groups': 'Manage Groups',
+  '/admin/animals': 'Bulk Animal Management',
+  '/admin/animal-tags': 'Tag Management',
+  '/users': 'Manage Users',
+})) {
+  test(`${path} is not wider than the screen`, async ({ page }) => {
+    await openAs(page, testUsers.admin, path);
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+    await expect(page.locator('[class*="skeleton"]')).toHaveCount(0);
+    await expectToFit(page, path);
+  });
+}

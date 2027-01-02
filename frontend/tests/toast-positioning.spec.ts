@@ -13,11 +13,12 @@ for (const [device, viewport] of Object.entries({
 })) {
   test(`a message is below the navigation on a ${device}, and closing it doesn't sign out`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    // Messages go away after 5 seconds.
     await page.clock.install();
     await loginAsVolunteer(page);
     const toast = page.getByRole('alert').filter({ hasText: 'Successfully logged in!' });
     await expect(toast).toBeVisible();
+    // It goes away by itself after 5 seconds, which isn't what closes it here.
+    await page.clock.pauseAt(Date.now() + 100);
     await toast.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished))); // it slides in
 
     const [message, navigation] = [await box(toast), await box(page.getByRole('navigation', { name: 'Main navigation' }))];

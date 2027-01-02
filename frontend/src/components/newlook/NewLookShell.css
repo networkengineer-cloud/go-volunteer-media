@@ -131,12 +131,6 @@
 }
 
 @media (max-width: 899px) {
-  /* Some of today's pages are wider than a phone. The browser would then lay out
-     the fixed bottom nav at that width, with More off the screen. */
-  .nl-main .header-actions {
-    flex-wrap: wrap;
-  }
-
   /* The dog page's button floats where the bottom nav is. */
   .nl-main .btn-scroll-to-top-floating {
     bottom: calc(var(--nl-bottom-nav-height) + 1rem);

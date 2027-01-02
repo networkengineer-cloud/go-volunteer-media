@@ -710,8 +710,8 @@
 }
 
 .group-admin-toggle-btn.is-admin:hover:not(:disabled) {
-  background: var(--brand-darker);
-  border-color: var(--brand-darker);
+  background: var(--brand-600);
+  border-color: var(--brand-600);
 }
 
 .group-admin-toggle-btn.not-admin {
@@ -732,25 +732,9 @@
 }
 
 /* Dark mode for group admin controls */
-[data-theme="dark"] .group-admin-toggle-btn.is-admin {
-  background: var(--teal);
-  border-color: var(--teal);
-}
-
-[data-theme="dark"] .group-admin-toggle-btn.is-admin:hover:not(:disabled) {
-  background: var(--brand-fill);
-  border-color: var(--brand);
-}
-
 [data-theme="dark"] .group-admin-toggle-btn.not-admin {
   background: var(--bg);
   color: var(--text-secondary);
-}
-
-[data-theme="dark"] .group-admin-toggle-btn.not-admin:hover:not(:disabled) {
-  background: var(--teal);
-  color: var(--text-primary);
-  border-color: var(--teal);
 }
 
 /* Mobile card view adjustments */
@@ -906,10 +890,6 @@
 
 [data-theme="dark"] .user-last-login--warning {
   color: var(--warning-400, #fbbf24);
-}
-
-[data-theme="dark"] .badge-admin {
-  background: var(--teal);
 }
 
 /* Groups Section - Simpler Layout */
